@@ -42,27 +42,28 @@ export default function Home() {
         .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
         .btn-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
 
-        /* Tablet - 768px se upar */
+        /* Tablet - 768px and above */
         @media (min-width: 768px) {
           .page-wrap { padding: 24px; }
           .header h1 { font-size: 34px !important; }
           .dash-title { font-size: 28px !important; letter-spacing: 5px; }
           .stats-grid { grid-template-columns: repeat(4, 1fr); gap: 14px; }
-          .btn-grid { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+          .btn-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; }
           .card h2 { font-size: 28px; }
           .btn { padding: 20px 6px !important; font-size: 15px !important; }
         }
 
-        /* Desktop - 1024px se upar - FULL PAGE */
+        /* Desktop - 1024px and above - FULL PAGE */
         @media (min-width: 1024px) {
           .page-wrap { max-width: 1280px; padding: 32px; }
           .header { padding: 28px !important; }
           .stats-grid { gap: 16px; }
+          .btn-grid { grid-template-columns: repeat(5, 1fr); gap: 14px; }
           .card { padding: 20px !important; }
           .menu-card { padding: 22px !important; }
         }
 
-        /* Chhota Mobile - 360px se neeche */
+        /* Small Mobile - below 360px */
         @media (max-width: 360px) {
           .page-wrap { padding: 10px; }
           .dash-title { font-size: 18px !important; letter-spacing: 1px; }
@@ -72,34 +73,36 @@ export default function Home() {
 
       <div className="header" style={{background:'linear-gradient(135deg,#0f172a,#1e293b)',color:'#fff',padding:20,borderRadius:16,boxShadow:'0 10px 30px rgba(0,0,0,0.2)'}}>
         <h1 style={{margin:0,fontSize:26}}>📒 Bahi-Khata ERP</h1>
-        <p style={{margin:'6px 0 0',opacity:0.8}}>Rav Kirana Store - Complete Dukaan ERP</p>
+        <p style={{margin:'6px 0 0',opacity:0.8}}>Rav Kirana Store - Complete Shop ERP</p>
       </div>
 
       <div style={{textAlign:'center'}}>
         <span className="dash-title">✨ DASHBOARD ✨</span>
         <span className="dash-badge">● LIVE</span>
         <div className="dash-line"></div>
-        <p style={{margin:'0 0 4px',fontSize:12,color:'#64748b',letterSpacing:1}}>👆 DUKAAN KA POORA HISAB - EK JAGAH</p>
+        <p style={{margin:'0 0 4px',fontSize:12,color:'#64748b',letterSpacing:1}}>👆 FULL SHOP ACCOUNT - IN ONE PLACE</p>
       </div>
 
       <div className="stats-grid">
         <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>📦 Stock Items</small><h2 style={{margin:'4px 0 0'}}>{stats.products}</h2></div>
-        <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>👥 Grahak</small><h2 style={{margin:'4px 0 0'}}>{stats.customers}</h2></div>
-        <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>🔴 Total Udhaar</small><h2 style={{color:'red',margin:'4px 0 0'}}>₹{stats.udhaar}</h2></div>
-        <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>🟢 Total Jama</small><h2 style={{color:'green',margin:'4px 0 0'}}>₹{stats.jama}</h2></div>
+        <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>👥 Customers</small><h2 style={{margin:'4px 0 0'}}>{stats.customers}</h2></div>
+        <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>🔴 Total Credit</small><h2 style={{color:'red',margin:'4px 0 0'}}>₹{stats.udhaar}</h2></div>
+        <div className="card" style={{background:'#fff',padding:14,borderRadius:12}}><small>🟢 Total Received</small><h2 style={{color:'green',margin:'4px 0 0'}}>₹{stats.jama}</h2></div>
       </div>
 
+      {/* 5 Buttons - Daily Report Added */}
       <div className="btn-grid">
-        <a href="/products" className="btn" style={{background:'#0f172a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📦<br/>Stock Add</a>
-        <a href="/customers" className="btn" style={{background:'#0f172a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>👥<br/>Grahak Add</a>
+        <a href="/products" className="btn" style={{background:'#0f172a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📦<br/>Add Stock</a>
+        <a href="/customers" className="btn" style={{background:'#0f172a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>👥<br/>Add Customer</a>
         <a href="/billing" className="btn" style={{background:'#dc2626',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>🧾<br/>Billing</a>
-        <a href="/ledger" className="btn" style={{background:'#16a34a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📒<br/>Udhaar Bahi</a>
+        <a href="/ledger" className="btn" style={{background:'#16a34a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📒<br/>Credit Ledger</a>
+        <a href="/reports" className="btn" style={{background:'#7c3aed',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📊<br/>Daily Report</a>
       </div>
 
       <div className="menu-card" style={{background:'#fff',padding:14,borderRadius:12,marginTop:12}}>
         <h3 style={{margin:'0 0 8px'}}>🚀 Status</h3>
-        <p style={{margin:0,lineHeight:1.8}}>✅ Dashboard - Ho gaya<br/>✅ Stock & Grahak - Ho gaya<br/>✅ POS Billing - Ho gaya<br/>✅ Udhaar Bahi - Ho gaya</p>
-        <p style={{margin:'8px 0 0',fontSize:13,color:'#64748b'}}>Supabase se Live Data aa raha hai, iska matlab Connection sahi hai!</p>
+        <p style={{margin:0,lineHeight:1.8}}>✅ Dashboard - Done<br/>✅ Stock & Customers - Done<br/>✅ POS Billing - Done<br/>✅ Credit Ledger - Done<br/>✅ Daily Report - Done</p>
+        <p style={{margin:'8px 0 0',fontSize:13,color:'#64748b'}}>Live Data is coming from Supabase, means Connection is OK!</p>
       </div>
     </div>
   )
