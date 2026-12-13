@@ -23,27 +23,35 @@ export default function Billing() {
   }
   useEffect(() => { load() }, [])
 
-  // FIXED - Cash Bill ko Balance me mat gino
-  // Cash Bill ka Note "Bill - ..." se shuru hota hai aur type Jama hota hai
-  // Wo Maal kharida + Cash diya = Barabar, Advance nahi hai
-  // Isliye Balance me sirf Udhaar Bill + Purana Jama (Payment Received) gino
+  // ✅ FINAL FIX - Sab tarah ke Bill Note ko pakdega
+  // "Bill - Df x2" , "Cash Bill - Df x2" , "Cash Bill Df x2" - Sab Cash Sale hai
+  // "Payment Received - At Shop" me "Bill" nahi hai, wo Purana Jama hai
+  function isCashBill(r: any) {
+    const n = (r.note || '').toLowerCase()
+    return r.type === 'jama' && n.includes('bill')
+  }
+  function isCreditBill(r: any) {
+    const n = (r.note || '').toLowerCase()
+    return r.type === 'udhaar' && n.includes('bill')
+  }
+
   function custBalance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
     // Cash Bill wali Jama ko chhod do - wo Sale hai, Advance nahi
-    const jama = rows.filter((x: any) => x.type === 'jama' && !(x.note || '').startsWith('Bill -')).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    return { udhaar, jama, baki: udhaar - jama }
+    const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return { udhaar, jama, cashSales: cash, baki: udhaar - jama }
   }
 
-  // Cash Sale ka alag hisaab - History me dikhane ke liye
   function cashSales(cid: string) {
-    return ledger.filter((x: any) => x.customer_id === cid && x.type === 'jama' && (x.note || '').startsWith('Bill -')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return ledger.filter((x: any) => x.customer_id === cid && isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   }
 
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
   const disc = Number(discount) || 0
   const total = Math.max(0, subtotal - disc)
-  const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, baki: 0 }
+  const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, cashSales: 0, baki: 0 }
   const newBaki = payMode === 'udhaar' ? bal.baki + total : bal.baki
 
   const history = selectedCustomer ? ledger.filter((x: any) => x.customer_id === selectedCustomer.id) : []
@@ -78,11 +86,10 @@ export default function Billing() {
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
-    // Cash Bill ka Note "Bill - ..." se shuru hoga, taaki Balance me na gina jaye
-    // Udhaar Bill ka Note bhi "Bill - ..." hoga, par wo Udhaar hai, wo gina jayega
-    const note = `Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-    // customer_id rakha hai taaki History me dikhe ki is Grahak ne ye kharida
-    // Par Balance me Cash Bill gina nahi jayega (custBalance me filter hai)
+    // ✅ Aage se Note ekdum clear hoga - Cash ho toh "Cash Bill -", Udhaar ho toh "Credit Bill -"
+    const note = payMode === 'cash'
+      ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
     const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
@@ -220,10 +227,11 @@ export default function Billing() {
               <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Phone: {selectedCustomer.phone || 'No Phone'} • Cash Purchases: ₹{cashSales(selectedCustomer.id)} • Credit ₹{bal.udhaar} • Jama (Old Dues) ₹{bal.jama} • <b style={{ color: bal.baki > 0 ? '#dc2626' : '#16a34a' }}>Balance ₹{bal.baki}</b></p>
               {history.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center' }}>Is Grahak ki abhi koi History nahi hai.</p>}
               {history.map((h: any) => {
-                const isCashBill = h.type === 'jama' && (h.note || '').startsWith('Bill -')
+                const cash = isCashBill(h)
+                const cred = isCreditBill(h)
                 return (
-                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9', background: isCashBill ? '#f0fdf4' : 'transparent', borderRadius: 8, paddingLeft: 8, paddingRight: 8 }}>
-                    <div><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{isCashBill ? '💵 Cash Sale' : h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
+                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9', background: cash ? '#f0fdf4' : cred ? '#fef2f2' : 'transparent', borderRadius: 8, paddingLeft: 8, paddingRight: 8 }}>
+                    <div><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
                     <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>₹{h.amount}</b>
                   </div>
                 )
