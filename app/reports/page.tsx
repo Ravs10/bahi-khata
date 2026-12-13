@@ -1,16 +1,20 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Reports() {
   const [ledger, setLedger] = useState<any[]>([])
   const [customers, setCustomers] = useState<any[]>([])
   const [mode, setMode] = useState<'today' | 'yesterday' | 'custom'>('today')
   const [customDate, setCustomDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
-    const { data: c } = await supabase.from('customers').select('*')
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
+    const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId)
     setLedger(l || []); setCustomers(c || [])
   }
   useEffect(() => { load() }, [])
@@ -20,9 +24,6 @@ export default function Reports() {
     return d.toISOString().slice(0, 10)
   }
 
-  // ✅ FINAL FIX - startsWith nahi, includes('bill')
-  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
-  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
   function isBill(r: any) { return (r.note || '').toLowerCase().includes('bill') }
@@ -57,7 +58,7 @@ export default function Reports() {
   const fmtDate = new Date(targetDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   function shareReport() {
-    const msg = `📊 *RAV KIRANA STORE - DAILY REPORT*\n📅 ${fmtDate}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n🔴 Credit Sales: ₹${creditSales}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${dayBills}\n----------------------\nThank You 🙏`
+    const msg = `📊 *${shopName.toUpperCase()} - DAILY REPORT*\n📅 ${fmtDate}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n🔴 Credit Sales: ₹${creditSales}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${dayBills}\n----------------------\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
@@ -81,7 +82,7 @@ export default function Reports() {
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📊 Daily Report - Fixed</h1>
+          <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📊 Daily Report - {shopName}</h1>
           <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Sale vs Collection alag - Sahi Hisab</p>
         </div>
         <button onClick={shareReport} style={{ background: '#25D366', color: '#fff', padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 Share Report</button>
