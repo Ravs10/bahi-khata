@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Products() {
   const [list, setList] = useState<any[]>([])
@@ -13,16 +14,20 @@ export default function Products() {
   const [editName, setEditName] = useState('')
   const [editPrice, setEditPrice] = useState('')
   const [editStock, setEditStock] = useState('')
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data } = await supabase.from('products').select('*').order('created_at', { ascending: false })
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data } = await supabase.from('products').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setList(data || [])
   }
   useEffect(() => { load() }, [])
 
   async function add() {
     if (!name.trim() || !price) return alert('Enter Name and Price')
-    const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), stock: Number(stock || 0) }])
+    const shopId = getCurrentShopId()
+    const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), stock: Number(stock || 0), shop_id: shopId }])
     if (error) return alert(error.message)
     setName(''); setPrice(''); setStock(''); load()
   }
@@ -63,7 +68,7 @@ export default function Products() {
     const lows = list.filter((p: any) => Number(p.stock) <= 5)
     if (lows.length === 0) return alert('No Low Stock items!')
     const text = lows.map((p: any) => `${Number(p.stock) <= 0 ? '❌ OUT' : '⚠️ LOW'} - ${p.name} (${p.stock} left)`).join('\n')
-    window.open(`https://wa.me/?text=${encodeURIComponent(`📦 *RAV KIRANA - LOW STOCK*\n----------------------\n${text}\n----------------------\nPlease arrange stock. 🙏`)}`, '_blank')
+    window.open(`https://wa.me/?text=${encodeURIComponent(`📦 *${shopName.toUpperCase()} - LOW STOCK*\n----------------------\n${text}\n----------------------\nPlease arrange stock. 🙏`)}`, '_blank')
   }
 
   const totalValue = list.reduce((a: number, b: any) => a + Number(b.price) * Number(b.stock), 0)
@@ -75,7 +80,6 @@ export default function Products() {
   if (filter === 'low') filtered = filtered.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   if (filter === 'out') filtered = filtered.filter((p: any) => Number(p.stock) <= 0)
   if (filter === 'ok') filtered = filtered.filter((p: any) => Number(p.stock) > 5)
-  // Low wale sabse upar, fir Out, fir OK
   filtered = [...filtered].sort((a: any, b: any) => Number(a.stock) - Number(b.stock))
 
   function getStatus(p: any) {
@@ -111,7 +115,7 @@ export default function Products() {
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Manager - Advance</h1>
+      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Manager - {shopName}</h1>
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Edit, +/-, Delete - All Direct From List</p>
 
       <div className="top-stats">
@@ -121,7 +125,6 @@ export default function Products() {
         <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>✅ OK Stock</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>{okList.length}</h2></div>
       </div>
 
-      {/* LOW STOCK BANNER */}
       {(lowList.length + outList.length) > 0 && (
         <div className="anim" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 14, borderRadius: 14, marginTop: 12 }}>
           <b className="blink" style={{ color: '#dc2626' }}>🔴 LOW STOCK ALERT - {lowList.length + outList.length} Items Need Restocking!</b>
@@ -174,8 +177,6 @@ export default function Products() {
                         <div><b style={{ fontSize: 16 }}>📦 {p.name}</b><div style={{ fontSize: 13, color: '#dc2626', fontWeight: 'bold' }}>₹{p.price} • Value ₹{Number(p.price) * Number(p.stock)}</div></div>
                         <span style={{ fontSize: 11, background: s.bg, color: '#fff', padding: '4px 8px', borderRadius: 10, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{s.label}</span>
                       </div>
-
-                      {/* + / - CONTROLS - Direct in List */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, background: '#fff', padding: 8, borderRadius: 10, border: '1px solid #e2e8f0' }}>
                         <button onClick={() => changeStock(p, -1)} className="small-btn qty-btn" style={{ background: '#fee2e2', color: '#dc2626' }}>−</button>
                         <button onClick={() => changeStock(p, -5)} className="small-btn" style={{ background: '#fff7ed', color: '#ea580c', padding: '8px 10px', fontSize: 12 }}>-5</button>
@@ -186,8 +187,6 @@ export default function Products() {
                         <button onClick={() => changeStock(p, 5)} className="small-btn" style={{ background: '#dcfce7', color: '#16a34a', padding: '8px 10px', fontSize: 12 }}>+5</button>
                         <button onClick={() => changeStock(p, 1)} className="small-btn qty-btn" style={{ background: '#dcfce7', color: '#16a34a' }}>+</button>
                       </div>
-
-                      {/* EDIT / DELETE */}
                       <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                         <button onClick={() => startEdit(p)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>✏️ Edit Name / Price / Stock</button>
                         <button onClick={() => del(p.id, p.name)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12 }}>🗑️ Remove</button>
