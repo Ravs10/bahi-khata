@@ -12,15 +12,16 @@ export default function Home() {
       const { data: cus } = await supabase.from('customers').select('*')
       const { data: led } = await supabase.from('ledger').select('*')
       const ledger = led || []
-      const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').startsWith('Bill -')
-      const isCreditBill = (x: any) => x.type === 'udhaar' && (x.note || '').startsWith('Bill -')
-      // FIXED - Cash Bill ko Jama me mat gino
+      // ✅ FINAL FIX - startsWith nahi, includes('bill')
+      // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
+      // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
+      const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill')
+      const isCreditBill = (x: any) => x.type === 'udhaar' && (x.note || '').toLowerCase().includes('bill')
       const cashSales = ledger.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const creditSales = ledger.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const oldCollection = ledger.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const udhaar = ledger.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-      const jama = oldCollection // Sirf Purana Jama - Cash Sale nahi
-      // Pending - Har Customer ka Udhaar - Purana Jama (Cash Sale nahi gina)
+      const jama = oldCollection
       let pending = 0, pendingCount = 0
       ;(cus || []).forEach((c: any) => {
         const rows = ledger.filter((x: any) => x.customer_id === c.id)
@@ -29,7 +30,6 @@ export default function Home() {
         const baki = u - j
         if (baki > 0) { pending += baki; pendingCount++ }
       })
-      // Today Sales
       const today = new Date().toISOString().slice(0, 10)
       const todayRows = ledger.filter((x: any) => (x.created_at || '').slice(0, 10) === today)
       const todaySales = todayRows.filter((x: any) => isCashBill(x) || isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -133,8 +133,8 @@ export default function Home() {
       </div>
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
-        <h3 style={{ margin: '0 0 8px' }}>🚀 Status - All Fixed</h3>
-        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Fixed (Cash Sale vs Collection alag)<br />✅ Billing - Fixed (Cash Bill Balance me nahi)<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock & Customers - Done</p>
+        <h3 style={{ margin: '0 0 8px' }}>🚀 Status - All Fixed FINAL</h3>
+        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Fixed (includes Bill)<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done</p>
         <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.cashSales + stats.creditSales} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
       </div>
     </div>
