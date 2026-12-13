@@ -12,11 +12,13 @@ export default function Billing() {
   const [payMode, setPayMode] = useState<'cash' | 'udhaar'>('cash')
   const [lastBill, setLastBill] = useState<any>(null)
   const [discount, setDiscount] = useState('')
+  const [tab, setTab] = useState<'add' | 'cart' | 'history'>('add')
+  const [visibleCount, setVisibleCount] = useState(30)
 
   async function load() {
     const { data: p } = await supabase.from('products').select('*').order('name')
     const { data: c } = await supabase.from('customers').select('*').order('name')
-    const { data: l } = await supabase.from('ledger').select('*')
+    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
     setProducts(p || []); setCustomers(c || []); setLedger(l || [])
   }
   useEffect(() => { load() }, [])
@@ -25,20 +27,24 @@ export default function Billing() {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
     const jama = rows.filter((x: any) => x.type === 'jama').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    return udhaar - jama
+    return { udhaar, jama, baki: udhaar - jama }
   }
 
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
   const disc = Number(discount) || 0
   const total = Math.max(0, subtotal - disc)
-  const oldBaki = selectedCustomer ? custBalance(selectedCustomer.id) : 0
-  const newBaki = payMode === 'udhaar' ? oldBaki + total : oldBaki
+  const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, baki: 0 }
+  const newBaki = payMode === 'udhaar' ? bal.baki + total : bal.baki
+
+  // Customer ki Full History
+  const history = selectedCustomer ? ledger.filter((x: any) => x.customer_id === selectedCustomer.id) : []
+  const historyTotal = history.reduce((a: number, b: any) => a + Number(b.amount), 0)
 
   function addToCart(p: any) {
     if (Number(p.stock) <= 0) return alert(`${p.name} is Out of Stock!`)
     const found = cart.find((x: any) => x.id === p.id)
     if (found) {
-      if (found.qty >= Number(p.stock)) return alert(`Only ${p.stock} left in stock!`)
+      if (found.qty >= Number(p.stock)) return alert(`Only ${p.stock} left!`)
       setCart(cart.map((x: any) => x.id === p.id ? { ...x, qty: x.qty + 1 } : x))
     } else setCart([...cart, { ...p, qty: 1 }])
   }
@@ -60,93 +66,85 @@ export default function Billing() {
   }
 
   async function checkout() {
-    if (cart.length === 0) return alert('Cart is empty - First tap an item above!')
+    if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
     const note = `Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-    const { error } = await supabase.from('ledger').insert([{
-      customer_id: selectedCustomer ? selectedCustomer.id : null,
-      type: payMode === 'cash' ? 'jama' : 'udhaar',
-      amount: total,
-      note
-    }])
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id)
     }
     if (error) return alert(error.message)
-    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki, newBaki }
-    setLastBill(bill); setCart([]); setDiscount(''); load()
+    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki: bal.baki, newBaki }
+    setLastBill(bill); setCart([]); setDiscount(''); setTab('cart'); load()
     alert(`✅ Bill Saved - ₹${total}`)
-    setTimeout(() => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) }, 300)
   }
 
   function sendWhatsApp() {
     if (!lastBill) return
-    if (!lastBill.phone) return alert('Customer phone not found. Select a customer with phone number.')
+    if (!lastBill.phone) return alert('Customer phone not found.')
     const itemsLine = lastBill.items.map((x: any) => `• ${x.name} x${x.qty} = ₹${Number(x.price) * Number(x.qty)}`).join('\n')
-    const msg = `🧾 *RAV KIRANA STORE*\n----------------------\nBill No: ${lastBill.id}\nDate: ${lastBill.date.toLocaleDateString('en-IN')}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\nSubtotal: ₹${lastBill.subtotal}\n${lastBill.discount > 0 ? `Discount: -₹${lastBill.discount}\n` : ''}*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash Received ✅' : 'Credit (Udhaar) 🔴'}\n${lastBill.mode === 'udhaar' ? `Old Balance: ₹${lastBill.oldBaki}\nNew Balance: ₹${lastBill.newBaki}` : ''}\n\nThank You! Visit Again 🙏`
+    const msg = `🧾 *RAV KIRANA STORE*\nBill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}\n\nThank You! 🙏`
     const phone = lastBill.phone.replace(/\D/g, '')
-    const finalPhone = phone.length === 10 ? '91' + phone : phone
-    window.open(`https://wa.me/${finalPhone}?text=${encodeURIComponent(msg)}`, '_blank')
+    window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`, '_blank')
   }
-
   function printBill() { window.print() }
-  function clearCart() { if (confirm('Clear cart?')) { setCart([]); setDiscount('') } }
-  function goToCart() { document.getElementById('cart-box')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30) }
 
-  const filteredProducts = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
-  const lowProducts = products.filter((p: any) => Number(p.stock) <= 5)
+  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
+  const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
 
   return (
     <div className="page-wrap">
       <style>{`
-                * { box-sizing: border-box; }
-        body { margin:0; background:#eef2f7; }
+        * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; padding-bottom:90px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
-        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
-        @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
         .anim { animation: fadeUp 0.4s ease; }
-        .blink { animation: blink 1.2s ease-in-out infinite; }
-        .floating-bar { animation: slideUp 0.3s ease; }
-        .prod { transition: all 0.2s ease; cursor:pointer; }
-        .prod:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.12); }
-        .prod:active { transform: scale(0.97); }
+        .tab-btn { cursor:pointer; } .tab-btn.active { background:#0f172a !important; color:#fff !important; }
+        .prod { transition: all 0.2s ease; cursor:pointer; } .prod:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.12); } .prod:active { transform: scale(0.97); }
         .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
-        .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition:all 0.15s; }
-        .small-btn:active { transform: scale(0.92); }
-        .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:12px; }
+        .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; } .small-btn:active { transform: scale(0.92); }
         .prod-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
         @media (min-width: 768px) { .page-wrap { padding: 24px; padding-bottom:90px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
-        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .layout { grid-template-columns: 1.6fr 1fr; align-items:start; } .cart-box { position: sticky; top: 20px; } .floating-bar { display:none !important; } }
-        @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; color: #000; } .no-print { display: none !important; } }
+        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .floating-bar { display:none !important; } }
+        @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
       `}</style>
 
       <div className="no-print">
         <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-        <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🧾 Billing - POS Advance</h1>
-        <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Tap Item to Add • Cart me hi Qty Badlo • Customer ka Baki Dekho</p>
+        <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🧾 Billing - Step Wise</h1>
+        <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo → Step 3: Cart me Bill Banao</p>
       </div>
 
+      {/* STEP 1 - CUSTOMER */}
       <div className="no-print anim" style={{ background: '#fff', padding: 14, borderRadius: 14, marginTop: 12, display: 'grid', gap: 10 }}>
-        <select value={selectedCustomer?.id || ''} onChange={e => setSelectedCustomer(customers.find((c: any) => c.id === e.target.value) || null)} className="input">
+        <label style={{ fontSize: 13, fontWeight: 'bold' }}>Step 1 - Customer Select Karo:</label>
+        <select value={selectedCustomer?.id || ''} onChange={e => selectCustomer(customers.find((c: any) => c.id === e.target.value) || null)} className="input">
           <option value="">Walk-in Customer (No Name)</option>
-          {customers.map((c: any) => <option key={c.id} value={c.id}>{c.name} - {c.phone || 'No Phone'} - Baki ₹{custBalance(c.id)}</option>)}
+          {customers.map((c: any) => { const b = custBalance(c.id); return <option key={c.id} value={c.id}>{c.name} - {c.phone || 'No Phone'} - Baki ₹{b.baki}</option> })}
         </select>
         {selectedCustomer && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-            <span style={{ background: oldBaki > 0 ? '#fef2f2' : '#f0fdf4', color: oldBaki > 0 ? '#dc2626' : '#16a34a', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>{oldBaki > 0 ? `🔴 Old Balance: ₹${oldBaki} Pending` : '✅ Old Balance: Clear'}</span>
-            {payMode === 'udhaar' && <span style={{ background: '#fffbeb', color: '#d97706', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>After This Bill: ₹{newBaki}</span>}
-            <a href="/customers" style={{ color: '#0f172a', fontWeight: 'bold' }}>View Full History →</a>
+            <span style={{ background: bal.baki > 0 ? '#fef2f2' : '#f0fdf4', color: bal.baki > 0 ? '#dc2626' : '#16a34a', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>{bal.baki > 0 ? `🔴 Old Balance: ₹${bal.baki}` : '✅ Balance Clear'}</span>
+            <span style={{ background: '#f1f5f9', padding: '6px 12px', borderRadius: 20 }}>Total Bills: {history.length} • Total Business: ₹{historyTotal}</span>
           </div>
         )}
-        {lowProducts.length > 0 && <div style={{ fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}><span className="blink">🔴 Low Stock: {lowProducts.length} items</span> - Red wale pe dhyan do</div>}
       </div>
 
-      <div className="layout no-print">
-        <div>
-          <input className="input" placeholder="🔍 Search Item..." value={search} onChange={e => setSearch(e.target.value)} />
+      {/* TABS - 3 Tabs */}
+      <div className="no-print" style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+        <button onClick={() => setTab('add')} className={`tab-btn ${tab === 'add' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📦 1. Add Products<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>Total Stock List</small></button>
+        <button onClick={() => setTab('cart')} className={`tab-btn ${tab === 'cart' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: tab === 'cart' ? '#0f172a' : '#fff', fontWeight: 'bold', position: 'relative' }}>🛒 2. Cart & Bill<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>{cart.length} Items - ₹{total}</small>{cart.length > 0 && <span style={{ position: 'absolute', top: -6, right: -2, background: '#dc2626', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20 }}>{cart.length}</span>}</button>
+        <button onClick={() => setTab('history')} className={`tab-btn ${tab === 'history' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📜 3. Purchase History<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>{selectedCustomer ? selectedCustomer.name : 'Select Customer'}</small></button>
+      </div>
+
+      {/* TAB 1 - ADD PRODUCTS - Total Stock List se Cart me Add */}
+      {tab === 'add' && (
+        <div className="no-print anim" style={{ marginTop: 12 }}>
+          <input className="input" placeholder="🔍 Search from Total Stock List..." value={search} onChange={e => setSearch(e.target.value)} />
+          <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Step 2 - Yaha se jo Grahak ne abhi kharida hai, usko tap karke Cart me add karo. Cart me add hote hi wo Billing ke liye ready ho jayega.</p>
           <div className="prod-grid">
             {filteredProducts.map((p: any) => {
               const isOut = Number(p.stock) <= 0
@@ -154,95 +152,95 @@ export default function Billing() {
               const inCart = cart.find((x: any) => x.id === p.id)?.qty || 0
               return (
                 <div key={p.id} onClick={() => addToCart(p)} className="prod anim" style={{ background: isOut ? '#fef2f2' : isLow ? '#fffbeb' : '#fff', padding: 12, borderRadius: 12, border: `2px solid ${isOut || isLow ? '#dc2626' : '#e2e8f0'}`, borderLeft: `5px solid ${isOut ? '#dc2626' : isLow ? '#f59e0b' : '#16a34a'}`, opacity: isOut ? 0.6 : 1, position: 'relative' }}>
-                  {inCart > 0 && <span style={{ position: 'absolute', top: -6, right: -6, background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 'bold', padding: '3px 8px', borderRadius: 20 }}>In Cart: {inCart}</span>}
+                  {inCart > 0 && <span style={{ position: 'absolute', top: -6, right: -6, background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 'bold', padding: '3px 8px', borderRadius: 20 }}>✓ In Cart: {inCart}</span>}
                   <b style={{ fontSize: 14, display: 'block' }}>{p.name}</b>
                   <span style={{ color: '#dc2626', fontWeight: 'bold' }}>₹{p.price}</span>
-                  <span style={{ fontSize: 11, display: 'block', color: isOut ? '#dc2626' : isLow ? '#d97706' : '#64748b', fontWeight: 'bold' }}>{isOut ? '❌ OUT OF STOCK' : isLow ? `⚠️ LOW - Only ${p.stock} Left` : `Stock: ${p.stock}`}</span>
-                  <div style={{ fontSize: 12, marginTop: 4, fontWeight: 'bold', color: isOut ? '#dc2626' : '#0f172a' }}>{isOut ? 'OUT' : '+ ADD'}</div>
+                  <span style={{ fontSize: 11, display: 'block', color: isOut ? '#dc2626' : isLow ? '#d97706' : '#64748b', fontWeight: 'bold' }}>{isOut ? '❌ OUT' : isLow ? `⚠️ LOW - ${p.stock} Left` : `Stock: ${p.stock}`}</span>
+                  <div style={{ fontSize: 12, marginTop: 4, fontWeight: 'bold' }}>{isOut ? 'OUT' : '+ ADD TO CART'}</div>
                 </div>
               )
             })}
           </div>
-          {filteredProducts.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center', marginTop: 20 }}>No item found. Add from Stock Page.</p>}
+          {filteredProducts.length === 0 && <p style={{ textAlign: 'center', color: '#94a3b8', marginTop: 20 }}>No item found.</p>}
+          {!search && allFiltered.length > visibleCount && <button onClick={() => setVisibleCount(visibleCount + 30)} style={{ width: '100%', marginTop: 12, background: '#fff', border: '1px solid #ddd', padding: 13, borderRadius: 10, fontWeight: 'bold', cursor: 'pointer' }}>↓ Load More - {allFiltered.length - visibleCount} Remaining</button>}
+          {cart.length > 0 && <button onClick={() => setTab('cart')} style={{ width: '100%', marginTop: 12, background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Next → Go to Cart & Bill ({cart.length} Items - ₹{total})</button>}
         </div>
+      )}
 
-        {/* CART - id added */}
-        <div id="cart-box" className="cart-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: '0' }}>🛒 Cart - {selectedCustomer?.name || 'Walk-in'}</h3>
-            {cart.length > 0 && <button onClick={clearCart} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', fontSize: 12 }}>🗑️ Clear</button>}
-          </div>
-          {cart.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Cart is empty. Tap any item above ↑</p>}
+      {/* TAB 2 - CART & BILL - Sirf Cart wale hi dikhenge */}
+      {tab === 'cart' && (
+        <div className="no-print anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
+          <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || 'Walk-in Customer'}</h3>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai. 1000 wali list yaha nahi aayegi.</p>
+          {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>← Go to Add Products</button></div>}
           {cart.map((x: any) => (
-            <div key={x.id} style={{ padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><b>{x.name}</b><b>₹{Number(x.price) * Number(x.qty)}</b></div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-                <button onClick={() => changeQty(x.id, -1)} className="small-btn" style={{ width: 32, height: 32, background: '#fee2e2', color: '#dc2626', fontSize: 16 }}>−</button>
-                <input type="number" value={x.qty} onChange={e => setQtyDirect(x.id, e.target.value)} style={{ width: 50, textAlign: 'center', fontWeight: 'bold', padding: '6px 4px', borderRadius: 8, border: '1px solid #ddd' }} />
-                <button onClick={() => changeQty(x.id, 1)} className="small-btn" style={{ width: 32, height: 32, background: '#dcfce7', color: '#16a34a', fontSize: 16 }}>+</button>
-                <span style={{ fontSize: 12, color: '#64748b' }}>₹{x.price} each</span>
-                <button onClick={() => setCart(cart.filter((y: any) => y.id !== x.id))} className="small-btn" style={{ marginLeft: 'auto', background: '#fee2e2', color: '#dc2626', padding: '6px 10px' }}>✕</button>
+            <div key={x.id} style={{ padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}><b>📦 {x.name}</b><b>₹{Number(x.price) * Number(x.qty)}</b></div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                <button onClick={() => changeQty(x.id, -1)} className="small-btn" style={{ width: 36, height: 36, background: '#fee2e2', color: '#dc2626', fontSize: 18 }}>−</button>
+                <input type="number" value={x.qty} onChange={e => setQtyDirect(x.id, e.target.value)} style={{ width: 60, textAlign: 'center', fontWeight: 'bold', padding: '8px 4px', borderRadius: 8, border: '1px solid #ddd', fontSize: 16 }} />
+                <button onClick={() => changeQty(x.id, 1)} className="small-btn" style={{ width: 36, height: 36, background: '#dcfce7', color: '#16a34a', fontSize: 18 }}>+</button>
+                <span style={{ fontSize: 12, color: '#64748b' }}>₹{x.price} each • Stock: {products.find((p: any) => p.id === x.id)?.stock}</span>
+                <button onClick={() => setCart(cart.filter((y: any) => y.id !== x.id))} className="small-btn" style={{ marginLeft: 'auto', background: '#fee2e2', color: '#dc2626', padding: '8px 12px' }}>✕ Remove</button>
               </div>
             </div>
           ))}
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 10 }}><span>Subtotal</span><b>₹{subtotal}</b></div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
-            <span style={{ fontSize: 13 }}>Discount ₹</span>
-            <input type="number" placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd' }} />
-            <button onClick={() => setDiscount('')} className="small-btn" style={{ background: '#f1f5f9', padding: '8px 10px' }}>Clear</button>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 6 }}><span>Discount</span><b style={{ color: '#16a34a' }}>-₹{disc}</b></div>
-          <h2 style={{ margin: '10px 0' }}>Total: ₹{total}</h2>
-          {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 10px' }}>Old Baki ₹{oldBaki} {payMode === 'udhaar' ? `→ New Baki ₹${newBaki}` : '(Cash - Baki same rahega)'}</p>}
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => setPayMode('cash')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
-            <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
-          </div>
-          <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: cart.length === 0 ? '#94a3b8' : '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{cart.length === 0 ? '🛒 Cart Empty - Tap Item Above ↑' : `✅ Complete Bill - ₹${total} (${cart.length} items)`}</button>
+          {cart.length > 0 && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 12 }}><span>Subtotal</span><b>₹{subtotal}</b></div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 13 }}>Discount ₹</span><input type="number" placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd' }} /></div>
+              <h2 style={{ margin: '12px 0' }}>Total: ₹{total}</h2>
+              {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode === 'udhaar' ? `→ New Balance ₹${newBaki}` : ''}</p>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => setPayMode('cash')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
+                <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
+              </div>
+              <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Complete Bill - ₹{total} ({cart.length} Items)</button>
+            </>
+          )}
         </div>
-      </div>
+      )}
 
+      {/* TAB 3 - PURCHASE HISTORY - Usi Page pe */}
+      {tab === 'history' && (
+        <div className="no-print anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
+          {!selectedCustomer ? (
+            <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Pehle upar se Customer chuno, fir uski poori History dikhegi.</p></div>
+          ) : (
+            <>
+              <h3 style={{ margin: '0 0 4px' }}>📜 {selectedCustomer.name} - Full Purchase History</h3>
+              <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Phone: {selectedCustomer.phone || 'No Phone'} • Total Entries: {history.length} • Credit ₹{bal.udhaar} • Received ₹{bal.jama} • <b style={{ color: bal.baki > 0 ? '#dc2626' : '#16a34a' }}>Balance ₹{bal.baki}</b></p>
+              {history.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center' }}>Is Grahak ki abhi koi History nahi hai. Pehla Bill banao.</p>}
+              {history.map((h: any) => (
+                <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
+                  <div><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
+                  <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>₹{h.amount}</b>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* BILL PRINT */}
       {lastBill && (
         <div className="anim" style={{ marginTop: 14, display: 'grid', gap: 12 }}>
           <div className="print-bill" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%' }}>
-            <div style={{ textAlign: 'center' }}>
-              <h2 style={{ margin: 0 }}>RAV KIRANA STORE</h2>
-              <p style={{ margin: '4px 0', fontSize: 12, color: '#64748b' }}>Bill No: {lastBill.id} | {lastBill.date.toLocaleString('en-IN')}</p>
-              <p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer} {lastBill.phone ? `(${lastBill.phone})` : ''}</p>
-              <hr />
-            </div>
-            {lastBill.items.map((x: any) => (
-              <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}>
-                <span>{x.name} x {x.qty} @ ₹{x.price}</span>
-                <b>₹{Number(x.price) * Number(x.qty)}</b>
-              </div>
-            ))}
-            <hr />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>Subtotal</span><span>₹{lastBill.subtotal}</span></div>
-            {lastBill.discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>Discount</span><span>-₹{lastBill.discount}</span></div>}
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
-            <p style={{ textAlign: 'center', fontSize: 12, margin: '10px 0 0' }}>Payment: {lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit (Udhaar) 🔴'}<br />{lastBill.mode === 'udhaar' ? `Old Balance ₹${lastBill.oldBaki} → New Balance ₹${lastBill.newBaki}` : ''}<br />Thank You! Visit Again 🙏</p>
+            <div style={{ textAlign: 'center' }}><h2 style={{ margin: 0 }}>RAV KIRANA STORE</h2><p style={{ margin: '4px 0', fontSize: 12, color: '#64748b' }}>Bill No: {lastBill.id} | {lastBill.date.toLocaleString('en-IN')}</p><p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer}</p><hr /></div>
+            {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
+            <hr /><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
+            <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏</p>
           </div>
-          <div className="no-print" style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <div className="no-print" style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
             <button onClick={printBill} style={{ background: '#0f172a', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print Bill</button>
-            <button onClick={sendWhatsApp} style={{ background: '#25D366', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 Send on WhatsApp</button>
+            <button onClick={sendWhatsApp} style={{ background: '#25D366', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 WhatsApp</button>
           </div>
         </div>
       )}
 
-      {/* FLOATING CART BAR - Mobile pe hamesha neeche dikhega */}
-      <div className="no-print floating-bar" style={{ position: 'fixed', bottom: 12, left: 12, right: 12, zIndex: 99, background: cart.length === 0 ? '#fef3c7' : '#0f172a', color: cart.length === 0 ? '#92400e' : '#fff', padding: '12px 14px', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.4)', border: cart.length === 0 ? '1px solid #fde68a' : 'none' }}>
-        {cart.length === 0 ? (
-          <>
-            <b style={{ fontSize: 13 }}>👆 Upar se Item dabao - Cart me aa jayega</b>
-            <span style={{ fontSize: 20 }}>🛒</span>
-          </>
-        ) : (
-          <>
-            <div><b style={{ fontSize: 15 }}>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ').slice(0, 45)}{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ').length > 45 ? '...' : ''}</div></div>
-            <button onClick={goToCart} style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap', marginLeft: 8 }}>View Cart ↓</button>
-          </>
-        )}
+      {/* FLOATING BAR */}
+      <div className="no-print floating-bar" style={{ position: 'fixed', bottom: 12, left: 12, right: 12, zIndex: 99, background: cart.length === 0 ? '#fef3c7' : '#0f172a', color: cart.length === 0 ? '#92400e' : '#fff', padding: '12px 14px', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.4)' }}>
+        {cart.length === 0 ? <><b style={{ fontSize: 13 }}>👆 Add Products Tab se Item dabao</b><span>🛒</span></> : <><div><b>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')}</div></div><button onClick={() => setTab('cart')} style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', marginLeft: 8 }}>Go to Cart →</button></>}
       </div>
     </div>
   )
