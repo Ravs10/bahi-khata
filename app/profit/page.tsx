@@ -18,24 +18,22 @@ export default function Profit() {
   }
   useEffect(() => { load() }, [])
 
-  // FIXED - Cash Bill vs Purana Jama alag karo
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
-  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').startsWith('Bill -') }
+  // ✅ FINAL FIX - startsWith nahi, includes('bill')
+  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
+  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
+  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
 
   const monthRows = ledger.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
   const monthExp = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
 
-  // Sale - Is Mahine jo Maal becha
   const cashSales = monthRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditSales = monthRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const totalSales = cashSales + creditSales
-  // Purana Udhaar Wasooli - Is Mahine ki Sale nahi hai
   const oldCollection = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  // Baaki Udhaar jo Billing ke bahar Ledger se diya (Note me Bill nahi hai)
   const otherUdhaar = monthRows.filter((x: any) => x.type === 'udhaar' && !isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const totalUdhaar = creditSales + otherUdhaar
   const totalJama = cashSales + oldCollection
-  // Profit = Sale - Expense (Collection ko Profit me mat jodo)
   const totalBusiness = totalSales
   const totalExpense = monthExp.reduce((a: number, b: any) => a + Number(b.amount), 0)
   const profit = totalBusiness - totalExpense
