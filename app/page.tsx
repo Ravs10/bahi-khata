@@ -1,20 +1,22 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../lib/shop'
 
 export default function Home() {
   const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
   const [lowCount, setLowCount] = useState(0)
   const [lowNames, setLowNames] = useState<string[]>([])
+  const [shopName, setShopName] = useState('Rav Kirana Store')
+
   useEffect(() => {
+    setShopName(getCurrentShopName())
     async function load() {
-      const { data: pro } = await supabase.from('products').select('*')
-      const { data: cus } = await supabase.from('customers').select('*')
-      const { data: led } = await supabase.from('ledger').select('*')
+      const shopId = getCurrentShopId()
+      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId)
+      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId)
+      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId)
       const ledger = led || []
-      // ✅ FINAL FIX - startsWith nahi, includes('bill')
-      // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
-      // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
       const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill')
       const isCreditBill = (x: any) => x.type === 'udhaar' && (x.note || '').toLowerCase().includes('bill')
       const cashSales = ledger.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -72,15 +74,12 @@ export default function Home() {
       `}</style>
 
       <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
-       import { getCurrentShopName } from '../lib/shop'
-
-// Header ke andar, h1 ke upar
-<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-  <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 {getCurrentShopName()}</span>
-  <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>
-</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 {shopName}</span>
+          <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>
+        </div>
         <h1 style={{ margin: 0, fontSize: 26 }}>📒 Bahi-Khata ERP</h1>
-        <p style={{ margin: '6px 0 0', opacity: 0.8 }}>Rav Kirana Store - Complete Shop ERP</p>
+        <p style={{ margin: '6px 0 0', opacity: 0.8 }}>{shopName} - Complete Shop ERP</p>
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>📅 Today Sales ₹{stats.todaySales} (Cash ₹{stats.todayCash})</span>
           <span style={{ background: '#dc2626', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🔴 Pending ₹{stats.pending} ({stats.pendingCount} Customers)</span>
@@ -136,13 +135,13 @@ export default function Home() {
         <a href="/stock-report" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📦<br />Stock Report</a>
         <a href="/reminders" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🔔<br />Reminder {stats.pendingCount > 0 ? `(${stats.pendingCount})` : ''}</a>
         <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📥<br />Download Report</a>
-       <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
-     <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>
+        <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
+        <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>
       </div>
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
-        <h3 style={{ margin: '0 0 8px' }}>🚀 Status - All Fixed FINAL</h3>
-        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Fixed (includes Bill)<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done</p>
+        <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
+        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done</p>
         <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.cashSales + stats.creditSales} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
       </div>
     </div>
