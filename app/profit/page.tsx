@@ -56,7 +56,8 @@ export default function Profit() {
 
   async function addExpense() {
     if (!title.trim() || !amount) return alert('Title aur Amount bharo')
-    const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount), note: '' }])
+    // Sahi wali
+const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount) }])
     if (error) return alert(error.message)
     setTitle(''); setAmount(''); setShowAdd(false); load()
     alert('✅ Kharcha Add Ho Gaya')
