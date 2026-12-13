@@ -23,9 +23,12 @@ export default function DownloadReport() {
     return d.toISOString().slice(0, 10)
   }
 
-  // FIXED - Cash Bill vs Purana Jama alag
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
-  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').startsWith('Bill -') }
+  // ✅ FINAL FIX - startsWith nahi, includes('bill')
+  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
+  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
+  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
+  function isBill(r: any) { return (r.note || '').toLowerCase().includes('bill') }
   function getTypeLabel(r: any) {
     if (isCashBill(r)) return 'Cash Sale'
     if (isCreditBill(r)) return 'Credit Sale'
@@ -44,7 +47,6 @@ export default function DownloadReport() {
     return d >= start && d <= end
   })
 
-  // Sale vs Collection alag
   const cashSales = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditSales = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const otherUdhaar = rows.filter((x: any) => x.type === 'udhaar' && !isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -53,7 +55,7 @@ export default function DownloadReport() {
   const totalUdhaar = creditSales + otherUdhaar
   const totalJama = cashSales + oldCollection
   const cashInHand = cashSales + oldCollection
-  const billsCount = rows.filter((x: any) => (x.note || '').startsWith('Bill -')).length
+  const billsCount = rows.filter((x: any) => isBill(x)).length
 
   const getCust = (id: string) => customers.find((c: any) => c.id === id)?.name || 'Walk-in Customer'
 
