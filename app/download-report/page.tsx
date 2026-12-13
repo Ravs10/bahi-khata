@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function DownloadReport() {
   const [ledger, setLedger] = useState<any[]>([])
@@ -9,11 +10,14 @@ export default function DownloadReport() {
   const [mode, setMode] = useState<'today' | 'yesterday' | 'month' | 'custom' | 'all'>('month')
   const [fromDate, setFromDate] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10))
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
-    const { data: c } = await supabase.from('customers').select('*')
-    const { data: p } = await supabase.from('products').select('*').order('name')
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
+    const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId)
+    const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name')
     setLedger(l || []); setCustomers(c || []); setProducts(p || [])
   }
   useEffect(() => { load() }, [])
@@ -23,9 +27,6 @@ export default function DownloadReport() {
     return d.toISOString().slice(0, 10)
   }
 
-  // ✅ FINAL FIX - startsWith nahi, includes('bill')
-  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
-  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
   function isBill(r: any) { return (r.note || '').toLowerCase().includes('bill') }
@@ -70,7 +71,7 @@ export default function DownloadReport() {
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url; a.download = `Rav-Kirana-Report-${start}-to-${end}.csv`
+    a.href = url; a.download = `${shopName.replace(/\s+/g, '-')}-Report-${start}-to-${end}.csv`
     a.click(); URL.revokeObjectURL(url)
     alert('✅ CSV Downloaded!')
   }
@@ -78,9 +79,9 @@ export default function DownloadReport() {
   function printReport() { window.print() }
 
   async function shareReport() {
-    const text = `🧾 *RAV KIRANA STORE - REPORT*\n📅 ${start} to ${end}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n🔴 Credit Sales: ₹${creditSales}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${billsCount} • Entries: ${rows.length}\n----------------------\nThank You 🙏`
+    const text = `🧾 *${shopName.toUpperCase()} - REPORT*\n📅 ${start} to ${end}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n🔴 Credit Sales: ₹${creditSales}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${billsCount} • Entries: ${rows.length}\n----------------------\nThank You 🙏`
     if (navigator.share) {
-      try { await navigator.share({ title: 'Rav Kirana Report', text }); return } catch (e) { }
+      try { await navigator.share({ title: `${shopName} Report`, text }); return } catch (e) { }
     }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank')
   }
@@ -116,7 +117,7 @@ export default function DownloadReport() {
 
       <div className="no-print">
         <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-        <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📥 Download / Share Report - Fixed</h1>
+        <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📥 Download / Share Report - {shopName}</h1>
         <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Sale vs Collection alag - CSV / PDF me bhi sahi aayega</p>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -153,7 +154,7 @@ export default function DownloadReport() {
 
       <div className="print-area" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 14 }}>
         <div style={{ textAlign: 'center' }}>
-          <h2 style={{ margin: 0 }}>RAV KIRANA STORE</h2>
+          <h2 style={{ margin: 0 }}>{shopName.toUpperCase()}</h2>
           <p style={{ margin: '4px 0', fontSize: 13, color: '#64748b' }}>Report: {label} ({start} to {end})</p>
           <p style={{ margin: '4px 0', fontSize: 13 }}>Cash Sale ₹{cashSales} | Credit Sale ₹{creditSales} | Total Sales ₹{totalSales} | Old Collection ₹{oldCollection} | Cash In Hand ₹{cashInHand} | Bills {billsCount}</p>
         </div>
@@ -173,7 +174,7 @@ export default function DownloadReport() {
             {rows.length === 0 && <tr><td colSpan={5} style={{ padding: 20, textAlign: 'center', color: '#94a3b8' }}>No entries in this date range</td></tr>}
           </tbody>
         </table>
-        <p style={{ textAlign: 'center', fontSize: 11, color: '#94a3b8', marginTop: 10 }}>Generated from Bahi-Khata ERP • Rav Kirana Store • Cash Sale + Credit Sale = Total Sales, Old Collection is NOT Sale</p>
+        <p style={{ textAlign: 'center', fontSize: 11, color: '#94a3b8', marginTop: 10 }}>Generated from Bahi-Khata ERP • {shopName} • Cash Sale + Credit Sale = Total Sales, Old Collection is NOT Sale</p>
       </div>
     </div>
   )
