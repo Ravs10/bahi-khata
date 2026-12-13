@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Customers() {
   const [customers, setCustomers] = useState<any[]>([])
@@ -15,10 +16,13 @@ export default function Customers() {
   const [showPay, setShowPay] = useState<string | null>(null)
   const [payAmount, setPayAmount] = useState('')
   const [payType, setPayType] = useState<'jama' | 'udhaar'>('jama')
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: c } = await supabase.from('customers').select('*').order('created_at', { ascending: false })
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setCustomers(c || []); setLedger(l || [])
   }
   useEffect(() => { load() }, [])
@@ -32,7 +36,8 @@ export default function Customers() {
 
   async function addCustomer() {
     if (!name.trim()) return alert('Enter Customer Name')
-    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: phone.trim() }])
+    const shopId = getCurrentShopId()
+    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: phone.trim(), shop_id: shopId }])
     if (error) return alert(error.message)
     setName(''); setPhone(''); load()
   }
@@ -54,11 +59,12 @@ export default function Customers() {
     setEditingId(null); load()
   }
 
-  // Jama / Udhaar Direct from List
   async function savePay(c: any) {
     if (!payAmount || Number(payAmount) <= 0) return alert('Enter Amount')
+    const shopId = getCurrentShopId()
     const { error } = await supabase.from('ledger').insert([{
       customer_id: c.id,
+      shop_id: shopId,
       type: payType,
       amount: Number(payAmount),
       note: payType === 'jama' ? `Payment Received - ${c.name}` : `Credit Given - ${c.name}`
@@ -77,8 +83,8 @@ export default function Customers() {
     if (!c.phone) return alert('No phone number')
     const b = balance(c.id)
     const msg = b.baki > 0
-      ? `🙏 *Namaste ${c.name} Ji*\n\n*RAV KIRANA STORE* se bol raha hu.\n\nAapka *₹${b.baki}* ka hisab baki hai.\nUdhaar: ₹${b.udhaar} | Jama: ₹${b.jama}\n\nKripya jama kar dijiyega. 🙏`
-      : `🙏 *Namaste ${c.name} Ji*\n\n*RAV KIRANA STORE* se bol raha hu.\n\nAapka hisab *Clear* hai. Dhanyavaad! 🙏\nVisit Again!`
+      ? `🙏 *Namaste ${c.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\nAapka *₹${b.baki}* ka hisab baki hai.\nUdhaar: ₹${b.udhaar} | Jama: ₹${b.jama}\n\nKripya jama kar dijiyega. 🙏`
+      : `🙏 *Namaste ${c.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\nAapka hisab *Clear* hai. Dhanyavaad! 🙏\nVisit Again!`
     const ph = String(c.phone).replace(/\D/g, '')
     const final = ph.length === 10 ? '91' + ph : ph
     window.open(`https://wa.me/${final}?text=${encodeURIComponent(msg)}`, '_blank')
@@ -128,7 +134,7 @@ export default function Customers() {
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>👥 Customer Manager - Advance</h1>
+      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>👥 Customer Manager - {shopName}</h1>
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Add Payment, Edit, Call, WhatsApp - All Direct From List</p>
 
       <div className="top-stats">
@@ -189,8 +195,6 @@ export default function Customers() {
                       <div style={{ display: 'flex', gap: 8, fontSize: 12, color: '#64748b', marginTop: 8, background: '#fff', padding: '8px 10px', borderRadius: 8 }}>
                         <span>Credit <b style={{ color: '#dc2626' }}>₹{c.udhaar}</b></span><span>|</span><span>Received <b style={{ color: '#16a34a' }}>₹{c.jama}</b></span><span>|</span><span>Balance <b style={{ color: s.text }}>₹{c.baki}</b></span>
                       </div>
-
-                      {/* PAY BOX */}
                       {isPayOpen ? (
                         <div style={{ background: '#fff', padding: 10, borderRadius: 10, marginTop: 8, display: 'grid', gap: 8, border: '1px solid #e2e8f0' }}>
                           <div style={{ display: 'flex', gap: 6 }}>
@@ -211,7 +215,6 @@ export default function Customers() {
                           <button onClick={() => callCustomer(c.phone)} className="small-btn" style={{ background: '#0ea5e9', color: '#fff', padding: '9px 10px', fontSize: 12 }}>📞</button>
                         </div>
                       )}
-
                       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                         <button onClick={() => startEdit(c)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: '8px 6px', fontSize: 12 }}>✏️ Edit Name / Phone</button>
                         <button onClick={() => del(c.id, c.name)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 12px', fontSize: 12 }}>🗑️ Remove</button>
