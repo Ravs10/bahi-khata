@@ -99,6 +99,7 @@ export default function Home() {
         <a href="/ledger" className="btn" style={{background:'#16a34a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📒<br/>Credit Ledger</a>
         <a href="/reports" className="btn" style={{background:'#7c3aed',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📊<br/>Daily Report</a>
         <a href="/stock-report" className="btn" style={{background:'#ea580c',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📦<br/>Stock Report</a>
+        <a href="/download-report" className="btn" style={{background:'#0284c7',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📥<br/>Download Report</a>
       </div>
 
       <div className="menu-card" style={{background:'#fff',padding:14,borderRadius:12,marginTop:12}}>
