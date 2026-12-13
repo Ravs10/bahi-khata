@@ -72,6 +72,13 @@ export default function Home() {
       `}</style>
 
       <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
+       import { getCurrentShopName } from '../lib/shop'
+
+// Header ke andar, h1 ke upar
+<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+  <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 {getCurrentShopName()}</span>
+  <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>
+</div>
         <h1 style={{ margin: 0, fontSize: 26 }}>📒 Bahi-Khata ERP</h1>
         <p style={{ margin: '6px 0 0', opacity: 0.8 }}>Rav Kirana Store - Complete Shop ERP</p>
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
@@ -129,7 +136,8 @@ export default function Home() {
         <a href="/stock-report" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📦<br />Stock Report</a>
         <a href="/reminders" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🔔<br />Reminder {stats.pendingCount > 0 ? `(${stats.pendingCount})` : ''}</a>
         <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📥<br />Download Report</a>
-        <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
+       <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
+     <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>
       </div>
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
