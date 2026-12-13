@@ -26,12 +26,15 @@ export default function Ledger() {
   }
   useEffect(() => { load() }, [])
 
-  // FIXED - Cash Bill ko Balance me mat gino
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
+  // ✅ FINAL FIX - startsWith nahi, includes('bill') - Sab pakdega
+  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
+  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Purana Jama hai
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
+  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
+
   function balance(customerId: string) {
     const rows = ledger.filter((x: any) => x.customer_id === customerId)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    // Cash Bill wali Jama ko chhod do - wo Sale hai, Advance nahi
     const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const cashSales = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     return { udhaar, jama, cashSales, baki: udhaar - jama, rows }
@@ -210,6 +213,7 @@ export default function Ledger() {
               </div>
               {selHistory.map((r: any) => {
                 const cash = isCashBill(r)
+                const cred = isCreditBill(r)
                 return (
                   <div key={r.id} style={{ background: cash ? '#f0fdf4' : r.type === 'udhaar' ? '#fef2f2' : '#f0fdf4', borderLeft: `4px solid ${cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#16a34a'}`, padding: '10px 8px', borderRadius: 8, marginBottom: 6 }}>
                     {editingId === r.id ? (
@@ -224,7 +228,7 @@ export default function Ledger() {
                       </div>
                     ) : (
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div style={{ fontSize: 13 }}><b>{cash ? '💵 Cash Sale' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(r.created_at).toLocaleDateString('en-IN')} {new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small style={{ color: '#334155' }}>{r.note || ''}</small></div>
+                        <div style={{ fontSize: 13 }}><b>{cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(r.created_at).toLocaleDateString('en-IN')} {new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small style={{ color: '#334155' }}>{r.note || ''}</small></div>
                         <div style={{ textAlign: 'right' }}><b style={{ color: r.type === 'udhaar' ? 'red' : 'green' }}>{r.type === 'udhaar' ? '-' : '+'}₹{r.amount}</b><div style={{ display: 'flex', gap: 4, marginTop: 4 }}><button onClick={() => startEdit(r)} className="small-btn" style={{ background: '#fff', border: '1px solid #ddd', padding: '4px 8px', fontSize: 11 }}>✏️</button><button onClick={() => delEntry(r.id)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', fontSize: 11 }}>🗑️</button></div></div>
                       </div>
                     )}
