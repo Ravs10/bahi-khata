@@ -20,27 +20,27 @@ export default function Reports() {
     return d.toISOString().slice(0, 10)
   }
 
-  // FIXED - Cash Bill vs Purana Jama alag
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
-  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').startsWith('Bill -') }
+  // ✅ FINAL FIX - startsWith nahi, includes('bill')
+  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
+  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
+  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
+  function isBill(r: any) { return (r.note || '').toLowerCase().includes('bill') }
 
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
   const dayRows = ledger.filter((x: any) => (x.created_at || '').slice(0, 10) === targetDate)
 
-  // Sale - Us din jo Maal becha
   const cashSales = dayRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditSales = dayRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const otherUdhaar = dayRows.filter((x: any) => x.type === 'udhaar' && !isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  // Purana Jama - Us din wasool hua, Sale nahi hai
   const oldCollection = dayRows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
 
   const dayUdhaar = creditSales + otherUdhaar
   const dayJama = cashSales + oldCollection
   const totalSales = cashSales + creditSales
   const cashInHand = cashSales + oldCollection
-  const dayBills = dayRows.filter((x: any) => (x.note || '').startsWith('Bill -')).length
+  const dayBills = dayRows.filter((x: any) => isBill(x)).length
 
-  // Per Customer - Cash / Credit / Collection alag
   const perCustomer = customers.map((c: any) => {
     const rows = dayRows.filter((x: any) => x.customer_id === c.id)
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
