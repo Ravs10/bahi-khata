@@ -137,6 +137,7 @@ export default function Home() {
         <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📥<br />Download Report</a>
         <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
         <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>
+        <a href="/all-shops" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📊<br />All Shops Report</a>
       </div>
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
