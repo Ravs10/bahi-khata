@@ -94,6 +94,7 @@ export default function Home() {
       <div className="btn-grid">
         <a href="/products" className="btn" style={{background:'#0f172a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📦<br/>Add Stock</a>
         <a href="/customers" className="btn" style={{background:'#0f172a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>👥<br/>Add Customer</a>
+        <a href="/reminders" className="btn" style={{background:'#f59e0b',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>🔔<br/>Reminder</a>
         <a href="/billing" className="btn" style={{background:'#dc2626',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>🧾<br/>Billing</a>
         <a href="/ledger" className="btn" style={{background:'#16a34a',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📒<br/>Credit Ledger</a>
         <a href="/reports" className="btn" style={{background:'#7c3aed',color:'#fff',padding:'14px 6px',borderRadius:12,fontWeight:'bold',fontSize:13}}>📊<br/>Daily Report</a>
