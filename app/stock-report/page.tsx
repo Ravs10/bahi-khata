@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function StockReport() {
   const [ledger, setLedger] = useState<any[]>([])
@@ -8,10 +9,13 @@ export default function StockReport() {
   const [mode, setMode] = useState<'today' | 'yesterday' | 'custom' | 'all'>('today')
   const [customDate, setCustomDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [search, setSearch] = useState('')
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
-    const { data: p } = await supabase.from('products').select('*').order('name')
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
+    const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name')
     setLedger(l || []); setProducts(p || [])
   }
   useEffect(() => { load() }, [])
@@ -23,23 +27,18 @@ export default function StockReport() {
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
   const dayRows = mode === 'all' ? ledger : ledger.filter((x: any) => (x.created_at || '').slice(0, 10) === targetDate)
 
-  // ✅ FINAL FIX - Sab tarah ke Bill Note ko pakdega
   function isBill(r: any) { return (r.note || '').toLowerCase().includes('bill') }
   function isCashBill(r: any) { return r.type === 'jama' && isBill(r) }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
 
-  // ✅ FIXED parse - "Cash Bill -", "Credit Bill -", "Bill -" - Sab kaat dega
   function parseItems() {
     const map: any = {}
     dayRows.forEach((row: any) => {
       if (!isBill(row)) return
       let note = row.note || ''
-      // "Cash Bill - Df x2" -> "Df x2" , "Bill - Df x2" -> "Df x2"
-      // "Bill" ke baad wala " - " dhoondh ke kaato
       const idx = note.toLowerCase().indexOf('bill')
-      let after = note.slice(idx + 4) // "Bill" ke baad
-      after = after.replace(/^\s*-\s*/, '') // shuru ka " - " hata do
-      // "(Discount ₹10)" hata do - wo Item nahi hai
+      let after = note.slice(idx + 4)
+      after = after.replace(/^\s*-\s*/, '')
       after = after.split('(Discount')[0]
       const parts = after.split(',').map((s: string) => s.trim()).filter(Boolean)
       parts.forEach((part: string) => {
@@ -58,7 +57,6 @@ export default function StockReport() {
 
   const soldItems = parseItems().sort((a: any, b: any) => b.qty - a.qty)
   const totalQtySold = soldItems.reduce((a: number, b: any) => a + b.qty, 0)
-  // ✅ FIXED - Total Revenue = Sirf Bill wale (Cash + Credit Sale), Old Collection nahi
   const totalRevenue = dayRows.filter((x: any) => isBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const cashRevenue = dayRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditRevenue = dayRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -85,7 +83,7 @@ export default function StockReport() {
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Report - Fixed</h1>
+      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Report - {shopName}</h1>
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Which Item Sold How Much - Cash + Credit Bill se - Old Collection nahi gina</p>
 
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
