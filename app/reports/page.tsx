@@ -20,53 +20,73 @@ export default function Reports() {
     return d.toISOString().slice(0, 10)
   }
 
+  // FIXED - Cash Bill vs Purana Jama alag
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
+  function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').startsWith('Bill -') }
+
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
-
   const dayRows = ledger.filter((x: any) => (x.created_at || '').slice(0, 10) === targetDate)
-  const dayUdhaar = dayRows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const dayJama = dayRows.filter((x: any) => x.type === 'jama').reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const dayBills = dayRows.length
 
-  // Per Customer for that day
+  // Sale - Us din jo Maal becha
+  const cashSales = dayRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const creditSales = dayRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const otherUdhaar = dayRows.filter((x: any) => x.type === 'udhaar' && !isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // Purana Jama - Us din wasool hua, Sale nahi hai
+  const oldCollection = dayRows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+
+  const dayUdhaar = creditSales + otherUdhaar
+  const dayJama = cashSales + oldCollection
+  const totalSales = cashSales + creditSales
+  const cashInHand = cashSales + oldCollection
+  const dayBills = dayRows.filter((x: any) => (x.note || '').startsWith('Bill -')).length
+
+  // Per Customer - Cash / Credit / Collection alag
   const perCustomer = customers.map((c: any) => {
     const rows = dayRows.filter((x: any) => x.customer_id === c.id)
-    const u = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const j = rows.filter((x: any) => x.type === 'jama').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    return { ...c, u, j, rows }
-  }).filter((c: any) => c.u > 0 || c.j > 0)
+    const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const cred = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const coll = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return { ...c, cash, u: cred, j: coll, totalSale: cash + cred, rows }
+  }).filter((c: any) => c.cash > 0 || c.u > 0 || c.j > 0)
+    .sort((a: any, b: any) => b.totalSale - a.totalSale)
 
-  // All History for that day
+  const walkInRows = dayRows.filter((x: any) => !x.customer_id)
+  const walkInCash = walkInRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const walkInCredit = walkInRows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+
   const fmtDate = new Date(targetDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+
+  function shareReport() {
+    const msg = `📊 *RAV KIRANA STORE - DAILY REPORT*\n📅 ${fmtDate}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n🔴 Credit Sales: ₹${creditSales}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${dayBills}\n----------------------\nThank You 🙏`
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
+  }
 
   return (
     <div className="page-wrap">
       <style>{`
-        * { box-sizing: border-box; }
-        body { margin:0; background:#eef2f7; }
+        * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
         .anim { animation: fadeUp 0.4s ease; }
-        .tab { transition: all 0.2s ease; cursor:pointer; }
-        .tab.active { background:#0f172a !important; color:#fff !important; transform: scale(1.03); }
-        .card { transition: all 0.2s ease; }
-        .card:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.1); }
+        .tab { transition: all 0.2s ease; cursor:pointer; } .tab.active { background:#0f172a !important; color:#fff !important; transform: scale(1.03); }
+        .card { transition: all 0.2s ease; } .card:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.1); }
         .input-date { padding:11px; border-radius:10px; border:1px solid #ddd; font-size:14px; background:#fff; }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:14px; }
-        .top-stats { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:10px; margin-top:12px; }
-        @media (min-width: 768px) { .page-wrap { padding: 24px; } }
-        @media (min-width: 1024px) {
-          .page-wrap { padding: 32px; }
-          .layout { grid-template-columns: 1fr 1fr; align-items:start; }
-        }
-        @media (max-width: 640px) { .top-stats { grid-template-columns: 1fr 1fr; } }
+        .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+        @media (min-width: 768px) { .page-wrap { padding: 24px; } .top-stats { grid-template-columns: repeat(4,1fr); } }
+        @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1fr; align-items:start; } }
         @media (max-width: 360px) { .page-wrap { padding: 10px; } }
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📊 Daily Report</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Today / Yesterday / Any Date - Full Hisab</p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📊 Daily Report - Fixed</h1>
+          <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Sale vs Collection alag - Sahi Hisab</p>
+        </div>
+        <button onClick={shareReport} style={{ background: '#25D366', color: '#fff', padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 Share Report</button>
+      </div>
 
-      {/* Tabs */}
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <button onClick={() => setMode('today')} className={`tab ${mode === 'today' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📅 Today</button>
         <button onClick={() => setMode('yesterday')} className={`tab ${mode === 'yesterday' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>⏪ Yesterday</button>
@@ -76,43 +96,51 @@ export default function Reports() {
 
       <h2 style={{ margin: '16px 0 0', fontSize: 18 }}>🗓️ {fmtDate}</h2>
 
-      {/* Top Stats */}
       <div className="top-stats">
-        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Bills</small><h2 style={{ margin: '4px 0 0' }}>{dayBills}</h2></div>
-        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Cash Received</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{dayJama}</h2></div>
-        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Credit Given</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{dayUdhaar}</h2></div>
-        <div className="card anim" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 16, borderRadius: 14 }}><small style={{ opacity: 0.8 }}>Total Business</small><h2 style={{ margin: '4px 0 0' }}>₹{dayUdhaar + dayJama}</h2></div>
+        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💵 Cash Sales</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{cashSales}</h2><small style={{ color: '#64748b' }}>Cash me Maal becha</small></div>
+        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🔴 Credit Sales</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{creditSales}</h2><small style={{ color: '#64748b' }}>Udhaar me Maal becha</small></div>
+        <div className="card anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14 }}><small style={{ color: '#16a34a' }}>🟢 Old Collection</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{oldCollection}</h2><small style={{ color: '#64748b' }}>Purana Udhaar wasool - Sale nahi</small></div>
+        <div className="card anim" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 16, borderRadius: 14 }}><small style={{ opacity: 0.8 }}>Total Sales (Cash + Credit)</small><h2 style={{ margin: '4px 0 0' }}>₹{totalSales}</h2><small style={{ opacity: 0.8 }}>Bills: {dayBills} • Cash In Hand ₹{cashInHand}</small></div>
       </div>
 
       <div className="layout">
-        {/* Per Customer */}
         <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
           <h3 style={{ margin: '0 0 10px' }}>👥 Customer Wise - {mode === 'today' ? 'Today' : mode === 'yesterday' ? 'Yesterday' : customDate}</h3>
-          {perCustomer.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No entry on this date.</p>}
+          {walkInCash + walkInCredit > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px dashed #ddd', background: '#f8fafc', borderRadius: 8, paddingLeft: 8, paddingRight: 8 }}>
+              <div><b>🚶 Walk-in Customer</b><br /><small style={{ color: '#64748b' }}>Naam nahi chuna tha</small></div>
+              <div style={{ textAlign: 'right', fontSize: 13 }}><div style={{ color: '#16a34a' }}>Cash Sale ₹{walkInCash}</div><div style={{ color: '#dc2626' }}>Credit ₹{walkInCredit}</div></div>
+            </div>
+          )}
+          {perCustomer.length === 0 && walkInCash + walkInCredit === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No entry on this date.</p>}
           {perCustomer.map((c: any) => (
             <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <div><b>{c.name}</b><br /><small style={{ color: '#64748b' }}>{c.phone || ''} • {c.rows.length} entries</small></div>
+              <div><b>{c.name}</b><br /><small style={{ color: '#64748b' }}>{c.phone || ''} • {c.rows.length} entries • Sale ₹{c.totalSale}</small></div>
               <div style={{ textAlign: 'right', fontSize: 13 }}>
+                <div style={{ color: '#16a34a' }}>Cash Sale ₹{c.cash}</div>
                 <div style={{ color: '#dc2626' }}>Credit ₹{c.u}</div>
-                <div style={{ color: '#16a34a' }}>Received ₹{c.j}</div>
+                {c.j > 0 && <div style={{ color: '#0284c7' }}>Old Collection ₹{c.j}</div>}
               </div>
             </div>
           ))}
         </div>
 
-        {/* All Entries */}
         <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
           <h3 style={{ margin: '0 0 10px' }}>🧾 All Bills / Entries - That Day</h3>
           {dayRows.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No bills on this date.</p>}
           {dayRows.map((r: any) => {
             const cust = customers.find((c: any) => c.id === r.customer_id)
+            const cash = isCashBill(r)
+            const cred = isCreditBill(r)
+            const label = cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : r.type === 'udhaar' ? '🔴 Other Udhaar' : '🟢 Old Collection'
+            const color = cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#0284c7'
             return (
               <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
                 <span>
-                  <b>{r.type === 'udhaar' ? '🔴 Credit' : '🟢 Cash'}</b> - {cust?.name || 'Walk-in Customer'}<br />
+                  <b>{label}</b> - {cust?.name || 'Walk-in Customer'}<br />
                   <small style={{ color: '#64748b' }}>{r.note || ''}<br />{new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>
                 </span>
-                <b style={{ color: r.type === 'udhaar' ? '#dc2626' : '#16a34a', fontSize: 15 }}>{r.type === 'udhaar' ? '-' : '+'}₹{r.amount}</b>
+                <b style={{ color, fontSize: 15 }}>{r.type === 'udhaar' ? '-' : '+'}₹{r.amount}</b>
               </div>
             )
           })}
