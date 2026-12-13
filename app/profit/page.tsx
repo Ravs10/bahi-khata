@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Profit() {
   const [ledger, setLedger] = useState<any[]>([])
@@ -10,17 +11,17 @@ export default function Profit() {
   const [category, setCategory] = useState('Purchase - Stock')
   const [amount, setAmount] = useState('')
   const [showAdd, setShowAdd] = useState(false)
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
-    const { data: e } = await supabase.from('expenses').select('*').order('created_at', { ascending: false })
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
+    const { data: e } = await supabase.from('expenses').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setLedger(l || []); setExpenses(e || [])
   }
   useEffect(() => { load() }, [])
 
-  // ✅ FINAL FIX - startsWith nahi, includes('bill')
-  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
-  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Old Collection hai
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
 
@@ -71,7 +72,8 @@ export default function Profit() {
 
   async function addExpense() {
     if (!title.trim() || !amount) return alert('Please enter Title and Amount')
-    const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount) }])
+    const shopId = getCurrentShopId()
+    const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount), shop_id: shopId }])
     if (error) return alert(error.message)
     setTitle(''); setAmount(''); setShowAdd(false); load()
     alert('✅ Expense Added Successfully')
@@ -100,7 +102,7 @@ export default function Profit() {
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url; a.download = `Rav-Kirana-Profit-${month}.csv`
+    a.href = url; a.download = `${shopName.replace(/\s+/g, '-')}-Profit-${month}.csv`
     a.click(); URL.revokeObjectURL(url)
     alert('✅ Profit CSV Downloaded!')
   }
@@ -109,7 +111,7 @@ export default function Profit() {
 
   async function shareProfit() {
     const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
-    const msg = `💰 *RAV KIRANA STORE - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nCash Sales: ₹${cashSales}\nCredit Sales: ₹${creditSales}\nTotal Sales: ₹${totalSales}\nOld Collection: ₹${oldCollection} (Profit me nahi gina)\nTotal Expense: ₹${totalExpense}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\nCash In Hand: ₹${cashInHand}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
+    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nCash Sales: ₹${cashSales}\nCredit Sales: ₹${creditSales}\nTotal Sales: ₹${totalSales}\nOld Collection: ₹${oldCollection} (Profit me nahi gina)\nTotal Expense: ₹${totalExpense}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\nCash In Hand: ₹${cashInHand}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
     if (navigator.share) {
       try { await navigator.share({ title: 'Monthly Profit Report', text: msg }); return } catch (e) { }
     }
@@ -147,7 +149,7 @@ export default function Profit() {
         <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>💰 Monthly Profit - Fixed</h1>
+            <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>💰 Monthly Profit - {shopName}</h1>
             <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Profit = Sale - Expense • Old Collection Profit me nahi gina</p>
           </div>
           <input type="month" value={month} onChange={e => setMonth(e.target.value)} className="input" style={{ width: 'auto' }} />
@@ -190,7 +192,7 @@ export default function Profit() {
 
       <div className="print-area" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 14 }}>
         <div style={{ textAlign: 'center' }}>
-          <h2 style={{ margin: 0 }}>RAV KIRANA STORE</h2>
+          <h2 style={{ margin: 0 }}>{shopName.toUpperCase()}</h2>
           <p style={{ margin: '4px 0', fontSize: 13, color: '#64748b' }}>Monthly Profit Report - {new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</p>
           <p style={{ margin: '4px 0', fontSize: 13 }}>Cash Sale ₹{cashSales} + Credit Sale ₹{creditSales} = Sales ₹{totalBusiness} | Expense ₹{totalExpense} | <b>Net Profit ₹{profit} ({margin}%)</b> | Old Collection ₹{oldCollection} (Not in Profit)</p>
         </div>
