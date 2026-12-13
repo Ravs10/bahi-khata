@@ -16,8 +16,10 @@ export default function Reminders() {
   }
   useEffect(() => { load() }, [])
 
-  // FIXED - Cash Bill ko Jama me mat gino, warna Juli jaisa Cash wala bhi Pending/Advance me gadbad hoga
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
+  // ✅ FINAL FIX - startsWith nahi, includes('bill')
+  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
+  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Purana Jama hai
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function balance(customerId: string) {
     const rows = ledger.filter((x: any) => x.customer_id === customerId)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
