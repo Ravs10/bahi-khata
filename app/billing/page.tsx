@@ -60,7 +60,7 @@ export default function Billing() {
   }
 
   async function checkout() {
-    if (cart.length === 0) return alert('Cart is empty')
+    if (cart.length === 0) return alert('Cart is empty - First tap an item above!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
     const note = `Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
@@ -78,6 +78,7 @@ export default function Billing() {
     const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki, newBaki }
     setLastBill(bill); setCart([]); setDiscount(''); load()
     alert(`✅ Bill Saved - ₹${total}`)
+    setTimeout(() => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) }, 300)
   }
 
   function sendWhatsApp() {
@@ -92,6 +93,7 @@ export default function Billing() {
 
   function printBill() { window.print() }
   function clearCart() { if (confirm('Clear cart?')) { setCart([]); setDiscount('') } }
+  function goToCart() { document.getElementById('cart-box')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 
   const filteredProducts = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
   const lowProducts = products.filter((p: any) => Number(p.stock) <= 5)
@@ -99,13 +101,15 @@ export default function Billing() {
   return (
     <div className="page-wrap">
       <style>{`
-        * { box-sizing: border-box; }
+                * { box-sizing: border-box; }
         body { margin:0; background:#eef2f7; }
-        .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; font-family:system-ui; }
+        .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; padding-bottom:90px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
+        @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
         .anim { animation: fadeUp 0.4s ease; }
         .blink { animation: blink 1.2s ease-in-out infinite; }
+        .floating-bar { animation: slideUp 0.3s ease; }
         .prod { transition: all 0.2s ease; cursor:pointer; }
         .prod:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.12); }
         .prod:active { transform: scale(0.97); }
@@ -114,8 +118,8 @@ export default function Billing() {
         .small-btn:active { transform: scale(0.92); }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:12px; }
         .prod-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
-        @media (min-width: 768px) { .page-wrap { padding: 24px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
-        @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1.6fr 1fr; align-items:start; } .cart-box { position: sticky; top: 20px; } }
+        @media (min-width: 768px) { .page-wrap { padding: 24px; padding-bottom:90px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
+        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .layout { grid-template-columns: 1.6fr 1fr; align-items:start; } .cart-box { position: sticky; top: 20px; } .floating-bar { display:none !important; } }
         @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; color: #000; } .no-print { display: none !important; } }
       `}</style>
 
@@ -125,7 +129,6 @@ export default function Billing() {
         <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Tap Item to Add • Cart me hi Qty Badlo • Customer ka Baki Dekho</p>
       </div>
 
-      {/* CUSTOMER SELECT + BALANCE - NEW */}
       <div className="no-print anim" style={{ background: '#fff', padding: 14, borderRadius: 14, marginTop: 12, display: 'grid', gap: 10 }}>
         <select value={selectedCustomer?.id || ''} onChange={e => setSelectedCustomer(customers.find((c: any) => c.id === e.target.value) || null)} className="input">
           <option value="">Walk-in Customer (No Name)</option>
@@ -163,12 +166,13 @@ export default function Billing() {
           {filteredProducts.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center', marginTop: 20 }}>No item found. Add from Stock Page.</p>}
         </div>
 
-        <div className="cart-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
+        {/* CART - id added */}
+        <div id="cart-box" className="cart-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 style={{ margin: '0' }}>🛒 Cart - {selectedCustomer?.name || 'Walk-in'}</h3>
             {cart.length > 0 && <button onClick={clearCart} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', fontSize: 12 }}>🗑️ Clear</button>}
           </div>
-          {cart.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Cart is empty. Tap any item.</p>}
+          {cart.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Cart is empty. Tap any item above ↑</p>}
           {cart.map((x: any) => (
             <div key={x.id} style={{ padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><b>{x.name}</b><b>₹{Number(x.price) * Number(x.qty)}</b></div>
@@ -194,7 +198,7 @@ export default function Billing() {
             <button onClick={() => setPayMode('cash')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
             <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
           </div>
-          <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Complete Bill - ₹{total} ({cart.length} items)</button>
+          <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: cart.length === 0 ? '#94a3b8' : '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{cart.length === 0 ? '🛒 Cart Empty - Tap Item Above ↑' : `✅ Complete Bill - ₹${total} (${cart.length} items)`}</button>
         </div>
       </div>
 
@@ -225,6 +229,21 @@ export default function Billing() {
           </div>
         </div>
       )}
+
+      {/* FLOATING CART BAR - Mobile pe hamesha neeche dikhega */}
+      <div className="no-print floating-bar" style={{ position: 'fixed', bottom: 12, left: 12, right: 12, zIndex: 99, background: cart.length === 0 ? '#fef3c7' : '#0f172a', color: cart.length === 0 ? '#92400e' : '#fff', padding: '12px 14px', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.4)', border: cart.length === 0 ? '1px solid #fde68a' : 'none' }}>
+        {cart.length === 0 ? (
+          <>
+            <b style={{ fontSize: 13 }}>👆 Upar se Item dabao - Cart me aa jayega</b>
+            <span style={{ fontSize: 20 }}>🛒</span>
+          </>
+        ) : (
+          <>
+            <div><b style={{ fontSize: 15 }}>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ').slice(0, 45)}{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ').length > 45 ? '...' : ''}</div></div>
+            <button onClick={goToCart} style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap', marginLeft: 8 }}>View Cart ↓</button>
+          </>
+        )}
+      </div>
     </div>
   )
 }
