@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Ledger() {
   const [customers, setCustomers] = useState<any[]>([])
@@ -18,17 +19,17 @@ export default function Ledger() {
   const [editNote, setEditNote] = useState('')
   const [editType, setEditType] = useState<'udhaar' | 'jama'>('udhaar')
   const [historyFilter, setHistoryFilter] = useState<'all' | 'udhaar' | 'jama' | 'cash'>('all')
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: c } = await supabase.from('customers').select('*').order('name')
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('name')
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setCustomers(c || []); setLedger(l || [])
   }
   useEffect(() => { load() }, [])
 
-  // ✅ FINAL FIX - startsWith nahi, includes('bill') - Sab pakdega
-  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
-  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Purana Jama hai
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
 
@@ -42,14 +43,16 @@ export default function Ledger() {
 
   async function doJama() {
     if (!selected || !jamaAmt) return alert('Enter Amount')
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, type: 'jama', amount: Number(jamaAmt), note: jamaNote || 'Payment Received - At Shop' }])
+    const shopId = getCurrentShopId()
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, shop_id: shopId, type: 'jama', amount: Number(jamaAmt), note: jamaNote || 'Payment Received - At Shop' }])
     if (error) return alert(error.message)
     alert(`✅ ₹${jamaAmt} Received - ${selected.name}`); setJamaAmt(''); setJamaNote(''); load()
   }
 
   async function doUdhaar() {
     if (!selected || !udhaarAmt) return alert('Enter Amount')
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, type: 'udhaar', amount: Number(udhaarAmt), note: udhaarNote || 'Credit Given - At Shop' }])
+    const shopId = getCurrentShopId()
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, shop_id: shopId, type: 'udhaar', amount: Number(udhaarAmt), note: udhaarNote || 'Credit Given - At Shop' }])
     if (error) return alert(error.message)
     alert(`🔴 ₹${udhaarAmt} Udhaar Added - ${selected.name}`); setUdhaarAmt(''); setUdhaarNote(''); setShowAddUdhaar(false); load()
   }
@@ -72,7 +75,7 @@ export default function Ledger() {
     if (!selected || !selected.phone) return alert('No phone number')
     const b = balance(selected.id)
     if (b.baki <= 0) return alert(`${selected.name} ka koi Baki nahi hai. Cash Purchases ₹${b.cashSales} alag se hai. Reminder ki zaroorat nahi.`)
-    const msg = `🙏 *Namaste ${selected.name} Ji*\n\n*RAV KIRANA STORE* se bol raha hu.\n\nAapka *₹${b.baki}* ka hisab baki hai.\nUdhaar: ₹${b.udhaar} | Jama: ₹${b.jama}\n\nKripya jama kar dijiyega. 🙏`
+    const msg = `🙏 *Namaste ${selected.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\nAapka *₹${b.baki}* ka hisab baki hai.\nUdhaar: ₹${b.udhaar} | Jama: ₹${b.jama}\n\nKripya jama kar dijiyega. 🙏`
     const ph = String(selected.phone).replace(/\D/g, '')
     window.open(`https://wa.me/${ph.length === 10 ? '91' + ph : ph}?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -132,7 +135,7 @@ export default function Ledger() {
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📒 Credit Ledger - Advance</h1>
+      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📒 Credit Ledger - {shopName}</h1>
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Select Customer → See Full Account → Receive / Add Udhaar / Edit / WhatsApp</p>
 
       <div className="top-stats">
