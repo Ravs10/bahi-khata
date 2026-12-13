@@ -23,11 +23,21 @@ export default function Billing() {
   }
   useEffect(() => { load() }, [])
 
+  // FIXED - Cash Bill ko Balance me mat gino
+  // Cash Bill ka Note "Bill - ..." se shuru hota hai aur type Jama hota hai
+  // Wo Maal kharida + Cash diya = Barabar, Advance nahi hai
+  // Isliye Balance me sirf Udhaar Bill + Purana Jama (Payment Received) gino
   function custBalance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const jama = rows.filter((x: any) => x.type === 'jama').reduce((a: number, b: any) => a + Number(b.amount), 0)
+    // Cash Bill wali Jama ko chhod do - wo Sale hai, Advance nahi
+    const jama = rows.filter((x: any) => x.type === 'jama' && !(x.note || '').startsWith('Bill -')).reduce((a: number, b: any) => a + Number(b.amount), 0)
     return { udhaar, jama, baki: udhaar - jama }
+  }
+
+  // Cash Sale ka alag hisaab - History me dikhane ke liye
+  function cashSales(cid: string) {
+    return ledger.filter((x: any) => x.customer_id === cid && x.type === 'jama' && (x.note || '').startsWith('Bill -')).reduce((a: number, b: any) => a + Number(b.amount), 0)
   }
 
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
@@ -36,7 +46,6 @@ export default function Billing() {
   const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, baki: 0 }
   const newBaki = payMode === 'udhaar' ? bal.baki + total : bal.baki
 
-  // Customer ki Full History
   const history = selectedCustomer ? ledger.filter((x: any) => x.customer_id === selectedCustomer.id) : []
   const historyTotal = history.reduce((a: number, b: any) => a + Number(b.amount), 0)
 
@@ -69,7 +78,11 @@ export default function Billing() {
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
+    // Cash Bill ka Note "Bill - ..." se shuru hoga, taaki Balance me na gina jaye
+    // Udhaar Bill ka Note bhi "Bill - ..." hoga, par wo Udhaar hai, wo gina jayega
     const note = `Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+    // customer_id rakha hai taaki History me dikhe ki is Grahak ne ye kharida
+    // Par Balance me Cash Bill gina nahi jayega (custBalance me filter hai)
     const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
@@ -118,7 +131,6 @@ export default function Billing() {
         <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo → Step 3: Cart me Bill Banao</p>
       </div>
 
-      {/* STEP 1 - CUSTOMER */}
       <div className="no-print anim" style={{ background: '#fff', padding: 14, borderRadius: 14, marginTop: 12, display: 'grid', gap: 10 }}>
         <label style={{ fontSize: 13, fontWeight: 'bold' }}>Step 1 - Customer Select Karo:</label>
         <select value={selectedCustomer?.id || ''} onChange={e => selectCustomer(customers.find((c: any) => c.id === e.target.value) || null)} className="input">
@@ -127,24 +139,22 @@ export default function Billing() {
         </select>
         {selectedCustomer && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-            <span style={{ background: bal.baki > 0 ? '#fef2f2' : '#f0fdf4', color: bal.baki > 0 ? '#dc2626' : '#16a34a', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>{bal.baki > 0 ? `🔴 Old Balance: ₹${bal.baki}` : '✅ Balance Clear'}</span>
-            <span style={{ background: '#f1f5f9', padding: '6px 12px', borderRadius: 20 }}>Total Bills: {history.length} • Total Business: ₹{historyTotal}</span>
+            <span style={{ background: bal.baki > 0 ? '#fef2f2' : '#f0fdf4', color: bal.baki > 0 ? '#dc2626' : '#16a34a', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>{bal.baki > 0 ? `🔴 Old Balance: ₹${bal.baki}` : '✅ Balance Clear (Cash Bills Not Counted)'}</span>
+            <span style={{ background: '#f1f5f9', padding: '6px 12px', borderRadius: 20 }}>Cash Purchases: ₹{cashSales(selectedCustomer.id)} • Udhaar: ₹{bal.udhaar} • Jama (Old Dues): ₹{bal.jama}</span>
           </div>
         )}
       </div>
 
-      {/* TABS - 3 Tabs */}
       <div className="no-print" style={{ display: 'flex', gap: 8, marginTop: 14 }}>
         <button onClick={() => setTab('add')} className={`tab-btn ${tab === 'add' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📦 1. Add Products<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>Total Stock List</small></button>
         <button onClick={() => setTab('cart')} className={`tab-btn ${tab === 'cart' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: tab === 'cart' ? '#0f172a' : '#fff', fontWeight: 'bold', position: 'relative' }}>🛒 2. Cart & Bill<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>{cart.length} Items - ₹{total}</small>{cart.length > 0 && <span style={{ position: 'absolute', top: -6, right: -2, background: '#dc2626', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20 }}>{cart.length}</span>}</button>
         <button onClick={() => setTab('history')} className={`tab-btn ${tab === 'history' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📜 3. Purchase History<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>{selectedCustomer ? selectedCustomer.name : 'Select Customer'}</small></button>
       </div>
 
-      {/* TAB 1 - ADD PRODUCTS - Total Stock List se Cart me Add */}
       {tab === 'add' && (
         <div className="no-print anim" style={{ marginTop: 12 }}>
           <input className="input" placeholder="🔍 Search from Total Stock List..." value={search} onChange={e => setSearch(e.target.value)} />
-          <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Step 2 - Yaha se jo Grahak ne abhi kharida hai, usko tap karke Cart me add karo. Cart me add hote hi wo Billing ke liye ready ho jayega.</p>
+          <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Step 2 - Yaha se jo Grahak ne abhi kharida hai, usko tap karke Cart me add karo.</p>
           <div className="prod-grid">
             {filteredProducts.map((p: any) => {
               const isOut = Number(p.stock) <= 0
@@ -167,11 +177,10 @@ export default function Billing() {
         </div>
       )}
 
-      {/* TAB 2 - CART & BILL - Sirf Cart wale hi dikhenge */}
       {tab === 'cart' && (
         <div className="no-print anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || 'Walk-in Customer'}</h3>
-          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai. 1000 wali list yaha nahi aayegi.</p>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai.</p>
           {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>← Go to Add Products</button></div>}
           {cart.map((x: any) => (
             <div key={x.id} style={{ padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
@@ -190,7 +199,7 @@ export default function Billing() {
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 12 }}><span>Subtotal</span><b>₹{subtotal}</b></div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 13 }}>Discount ₹</span><input type="number" placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd' }} /></div>
               <h2 style={{ margin: '12px 0' }}>Total: ₹{total}</h2>
-              {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode === 'udhaar' ? `→ New Balance ₹${newBaki}` : ''}</p>}
+              {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode === 'udhaar' ? `→ New Balance ₹${newBaki}` : '(Cash - Balance will NOT change)'}</p>}
               <div style={{ display: 'flex', gap: 8 }}>
                 <button onClick={() => setPayMode('cash')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
                 <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
@@ -201,7 +210,6 @@ export default function Billing() {
         </div>
       )}
 
-      {/* TAB 3 - PURCHASE HISTORY - Usi Page pe */}
       {tab === 'history' && (
         <div className="no-print anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           {!selectedCustomer ? (
@@ -209,20 +217,22 @@ export default function Billing() {
           ) : (
             <>
               <h3 style={{ margin: '0 0 4px' }}>📜 {selectedCustomer.name} - Full Purchase History</h3>
-              <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Phone: {selectedCustomer.phone || 'No Phone'} • Total Entries: {history.length} • Credit ₹{bal.udhaar} • Received ₹{bal.jama} • <b style={{ color: bal.baki > 0 ? '#dc2626' : '#16a34a' }}>Balance ₹{bal.baki}</b></p>
-              {history.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center' }}>Is Grahak ki abhi koi History nahi hai. Pehla Bill banao.</p>}
-              {history.map((h: any) => (
-                <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
-                  <div><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
-                  <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>₹{h.amount}</b>
-                </div>
-              ))}
+              <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Phone: {selectedCustomer.phone || 'No Phone'} • Cash Purchases: ₹{cashSales(selectedCustomer.id)} • Credit ₹{bal.udhaar} • Jama (Old Dues) ₹{bal.jama} • <b style={{ color: bal.baki > 0 ? '#dc2626' : '#16a34a' }}>Balance ₹{bal.baki}</b></p>
+              {history.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center' }}>Is Grahak ki abhi koi History nahi hai.</p>}
+              {history.map((h: any) => {
+                const isCashBill = h.type === 'jama' && (h.note || '').startsWith('Bill -')
+                return (
+                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9', background: isCashBill ? '#f0fdf4' : 'transparent', borderRadius: 8, paddingLeft: 8, paddingRight: 8 }}>
+                    <div><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{isCashBill ? '💵 Cash Sale' : h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
+                    <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>₹{h.amount}</b>
+                  </div>
+                )
+              })}
             </>
           )}
         </div>
       )}
 
-      {/* BILL PRINT */}
       {lastBill && (
         <div className="anim" style={{ marginTop: 14, display: 'grid', gap: 12 }}>
           <div className="print-bill" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%' }}>
@@ -238,7 +248,6 @@ export default function Billing() {
         </div>
       )}
 
-      {/* FLOATING BAR */}
       <div className="no-print floating-bar" style={{ position: 'fixed', bottom: 12, left: 12, right: 12, zIndex: 99, background: cart.length === 0 ? '#fef3c7' : '#0f172a', color: cart.length === 0 ? '#92400e' : '#fff', padding: '12px 14px', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.4)' }}>
         {cart.length === 0 ? <><b style={{ fontSize: 13 }}>👆 Add Products Tab se Item dabao</b><span>🛒</span></> : <><div><b>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')}</div></div><button onClick={() => setTab('cart')} style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', marginLeft: 8 }}>Go to Cart →</button></>}
       </div>
