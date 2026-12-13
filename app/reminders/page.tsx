@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Reminders() {
   const [customers, setCustomers] = useState<any[]>([])
@@ -8,17 +9,17 @@ export default function Reminders() {
   const [search, setSearch] = useState('')
   const [sent, setSent] = useState<string[]>([])
   const [filter, setFilter] = useState<'all' | 'high' | 'old'>('all')
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: c } = await supabase.from('customers').select('*').order('name')
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('name')
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setCustomers(c || []); setLedger(l || [])
   }
   useEffect(() => { load() }, [])
 
-  // ✅ FINAL FIX - startsWith nahi, includes('bill')
-  // "Bill - Df x2" ✅ , "Cash Bill - Df x2" ✅ , "Credit Bill - Df x2" ✅
-  // "Payment Received - At Shop" ❌ - Isme Bill word hi nahi, ye Purana Jama hai
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function balance(customerId: string) {
     const rows = ledger.filter((x: any) => x.customer_id === customerId)
@@ -38,7 +39,7 @@ export default function Reminders() {
   function sendReminder(c: any, baki: number) {
     if (!c.phone) return alert('Phone number not found for ' + c.name)
     const b = balance(c.id)
-    const msg = `🙏 *Namaste ${c.name} Ji*\n\n*RAV KIRANA STORE* se bol raha hu.\n\nAapka *₹${baki}* ka hisab baki hai.\n\nUdhaar: ₹${b.udhaar}\nJama (Old Dues): ₹${b.jama}\n*Baki: ₹${baki}*\n${b.lastDate ? `Last Entry: ${new Date(b.lastDate).toLocaleDateString('en-IN')}\n` : ''}\nKripya jab time mile, dukaan pe aa kar jama kar dijiyega.\n\nDhanyavaad 🙏\n*Rav Kirana Store*`
+    const msg = `🙏 *Namaste ${c.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\nAapka *₹${baki}* ka hisab baki hai.\n\nUdhaar: ₹${b.udhaar}\nJama (Old Dues): ₹${b.jama}\n*Baki: ₹${baki}*\n${b.lastDate ? `Last Entry: ${new Date(b.lastDate).toLocaleDateString('en-IN')}\n` : ''}\nKripya jab time mile, dukaan pe aa kar jama kar dijiyega.\n\nDhanyavaad 🙏\n*${shopName}*`
     const phone = String(c.phone).replace(/\D/g, '')
     const finalPhone = phone.length === 10 ? '91' + phone : phone
     window.open(`https://wa.me/${finalPhone}?text=${encodeURIComponent(msg)}`, '_blank')
@@ -96,7 +97,7 @@ export default function Reminders() {
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🔔 Udhaar Reminder - Advance</h1>
+      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🔔 Udhaar Reminder - {shopName}</h1>
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Send Payment Reminder on WhatsApp in 1 Click • Cash Bills Not Counted</p>
 
       <div className="top-stats">
