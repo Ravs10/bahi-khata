@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
 
 export default function Billing() {
   const [products, setProducts] = useState<any[]>([])
@@ -14,11 +15,14 @@ export default function Billing() {
   const [discount, setDiscount] = useState('')
   const [tab, setTab] = useState<'add' | 'cart' | 'history'>('add')
   const [visibleCount, setVisibleCount] = useState(30)
+  const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
-    const { data: p } = await supabase.from('products').select('*').order('name')
-    const { data: c } = await supabase.from('customers').select('*').order('name')
-    const { data: l } = await supabase.from('ledger').select('*').order('created_at', { ascending: false })
+    const shopId = getCurrentShopId()
+    setShopName(getCurrentShopName())
+    const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name')
+    const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('name')
+    const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setProducts(p || []); setCustomers(c || []); setLedger(l || [])
   }
   useEffect(() => { load() }, [])
@@ -50,7 +54,6 @@ export default function Billing() {
   const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, cashSales: 0, baki: 0 }
   const newBaki = payMode === 'udhaar' ? bal.baki + total : bal.baki
 
-  // ✅ FIXED - Walk-in History - selectedCustomer null ho toh customer_id = null wale dikhao
   const history = selectedCustomer
     ? ledger.filter((x: any) => x.customer_id === selectedCustomer.id)
     : ledger.filter((x: any) => !x.customer_id)
@@ -91,7 +94,8 @@ export default function Billing() {
     const note = payMode === 'cash'
       ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
+    const shopId = getCurrentShopId()
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id)
@@ -106,7 +110,7 @@ export default function Billing() {
     if (!lastBill) return
     if (!lastBill.phone) return alert('Customer phone not found.')
     const itemsLine = lastBill.items.map((x: any) => `• ${x.name} x${x.qty} = ₹${Number(x.price) * Number(x.qty)}`).join('\n')
-    const msg = `🧾 *RAV KIRANA STORE*\nBill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}\n\nThank You! 🙏`
+    const msg = `🧾 *${shopName.toUpperCase()}*\nBill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}\n\nThank You! 🙏`
     const phone = lastBill.phone.replace(/\D/g, '')
     window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -135,7 +139,7 @@ export default function Billing() {
 
       <div className="no-print">
         <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-        <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🧾 Billing - Step Wise</h1>
+        <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🧾 Billing - {shopName}</h1>
         <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo → Step 3: Cart me Bill Banao</p>
       </div>
 
@@ -248,14 +252,13 @@ export default function Billing() {
               </div>
             )
           })}
-          {!selectedCustomer && history.length > 0 && <p style={{ fontSize: 12, color: '#64748b', marginTop: 12, background: '#fffbeb', padding: 10, borderRadius: 8 }}>💡 Tip: Agar Walk-in Grahak baar-baar aata hai, toh uska Naam Customers me Add kar lo, fir uski History naam se dikhegi.</p>}
         </div>
       )}
 
       {lastBill && (
         <div className="anim" style={{ marginTop: 14, display: 'grid', gap: 12 }}>
           <div className="print-bill" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%' }}>
-            <div style={{ textAlign: 'center' }}><h2 style={{ margin: 0 }}>RAV KIRANA STORE</h2><p style={{ margin: '4px 0', fontSize: 12, color: '#64748b' }}>Bill No: {lastBill.id} | {lastBill.date.toLocaleString('en-IN')}</p><p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer}</p><hr /></div>
+            <div style={{ textAlign: 'center' }}><h2 style={{ margin: 0 }}>{shopName.toUpperCase()}</h2><p style={{ margin: '4px 0', fontSize: 12, color: '#64748b' }}>Bill No: {lastBill.id} | {lastBill.date.toLocaleString('en-IN')}</p><p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer}</p><hr /></div>
             {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
             <hr /><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
             <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏</p>
