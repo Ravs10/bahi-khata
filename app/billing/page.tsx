@@ -16,10 +16,20 @@ export default function Billing() {
   const [tab, setTab] = useState<'add' | 'cart' | 'history'>('add')
   const [visibleCount, setVisibleCount] = useState(30)
   const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [shopPhone, setShopPhone] = useState('')
+  const [shopAddress, setShopAddress] = useState('')
+  const [shopOwner, setShopOwner] = useState('')
 
   async function load() {
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
+    const { data: shopData } = await supabase.from('shops').select('*').eq('id', shopId).single()
+    if (shopData) {
+      setShopName(shopData.shop_name || getCurrentShopName())
+      setShopPhone(shopData.phone || '')
+      setShopAddress(shopData.address || '')
+      setShopOwner(shopData.owner_name || '')
+    }
     const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name')
     const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('name')
     const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
@@ -101,7 +111,7 @@ export default function Billing() {
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id)
     }
     if (error) return alert(error.message)
-    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki: bal.baki, newBaki }
+    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
     setLastBill(bill); setCart([]); setDiscount(''); setTab('cart'); load()
     alert(`✅ Bill Saved - ₹${total}`)
   }
@@ -110,7 +120,10 @@ export default function Billing() {
     if (!lastBill) return
     if (!lastBill.phone) return alert('Customer phone not found.')
     const itemsLine = lastBill.items.map((x: any) => `• ${x.name} x${x.qty} = ₹${Number(x.price) * Number(x.qty)}`).join('\n')
-    const msg = `🧾 *${shopName.toUpperCase()}*\nBill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}\n\nThank You! 🙏`
+    const sName = lastBill.shopName || shopName
+    const sPhone = lastBill.shopPhone || shopPhone
+    const sAddr = lastBill.shopAddress || shopAddress
+    const msg = `🧾 *${sName.toUpperCase()}*\n${sAddr ? `${sAddr}\n` : ''}${sPhone ? `📞 ${sPhone}\n` : ''}Bill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}\n\nThank You! 🙏`
     const phone = lastBill.phone.replace(/\D/g, '')
     window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -140,7 +153,8 @@ export default function Billing() {
       <div className="no-print">
         <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
         <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>🧾 Billing - {shopName}</h1>
-        <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo → Step 3: Cart me Bill Banao</p>
+        <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>{shopAddress}{shopAddress && shopPhone ? ' • ' : ''}{shopPhone ? `📞 ${shopPhone}` : ''}</p>
+        <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo → Step 3: Cart me Bill Banao</p>
       </div>
 
       <div className="no-print anim" style={{ background: '#fff', padding: 14, borderRadius: 14, marginTop: 12, display: 'grid', gap: 10 }}>
@@ -258,10 +272,17 @@ export default function Billing() {
       {lastBill && (
         <div className="anim" style={{ marginTop: 14, display: 'grid', gap: 12 }}>
           <div className="print-bill" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%' }}>
-            <div style={{ textAlign: 'center' }}><h2 style={{ margin: 0 }}>{shopName.toUpperCase()}</h2><p style={{ margin: '4px 0', fontSize: 12, color: '#64748b' }}>Bill No: {lastBill.id} | {lastBill.date.toLocaleString('en-IN')}</p><p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer}</p><hr /></div>
+            <div style={{ textAlign: 'center' }}>
+              <h2 style={{ margin: 0 }}>{(lastBill.shopName || shopName).toUpperCase()}</h2>
+              <p style={{ margin: '2px 0', fontSize: 12, color: '#64748b' }}>{lastBill.shopAddress || shopAddress}{((lastBill.shopAddress || shopAddress) && (lastBill.shopPhone || shopPhone)) ? ' | ' : ''}{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
+              <p style={{ margin: '4px 0', fontSize: 12, color: '#64748b' }}>Bill No: {lastBill.id} | {lastBill.date.toLocaleString('en-IN')}</p>
+              <p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer}</p>
+              <hr />
+            </div>
             {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
             <hr /><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
-            <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏</p>
+            {lastBill.discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Discount</span><span>-₹{lastBill.discount}</span></div>}
+            <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
           </div>
           <div className="no-print" style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
             <button onClick={printBill} style={{ background: '#0f172a', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print Bill</button>
