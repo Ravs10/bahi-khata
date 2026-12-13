@@ -17,7 +17,7 @@ export default function Ledger() {
   const [editAmt, setEditAmt] = useState('')
   const [editNote, setEditNote] = useState('')
   const [editType, setEditType] = useState<'udhaar' | 'jama'>('udhaar')
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'udhaar' | 'jama'>('all')
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'udhaar' | 'jama' | 'cash'>('all')
 
   async function load() {
     const { data: c } = await supabase.from('customers').select('*').order('name')
@@ -26,11 +26,15 @@ export default function Ledger() {
   }
   useEffect(() => { load() }, [])
 
+  // FIXED - Cash Bill ko Balance me mat gino
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').startsWith('Bill -') }
   function balance(customerId: string) {
     const rows = ledger.filter((x: any) => x.customer_id === customerId)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const jama = rows.filter((x: any) => x.type === 'jama').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    return { udhaar, jama, baki: udhaar - jama, rows }
+    // Cash Bill wali Jama ko chhod do - wo Sale hai, Advance nahi
+    const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const cashSales = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return { udhaar, jama, cashSales, baki: udhaar - jama, rows }
   }
 
   async function doJama() {
@@ -64,7 +68,7 @@ export default function Ledger() {
   function whatsappReminder() {
     if (!selected || !selected.phone) return alert('No phone number')
     const b = balance(selected.id)
-    if (b.baki <= 0) return alert(`${selected.name} ka koi Baki nahi hai. Advance ₹${Math.abs(b.baki)} pada hai. Reminder bhejne ki zaroorat nahi.`)
+    if (b.baki <= 0) return alert(`${selected.name} ka koi Baki nahi hai. Cash Purchases ₹${b.cashSales} alag se hai. Reminder ki zaroorat nahi.`)
     const msg = `🙏 *Namaste ${selected.name} Ji*\n\n*RAV KIRANA STORE* se bol raha hu.\n\nAapka *₹${b.baki}* ka hisab baki hai.\nUdhaar: ₹${b.udhaar} | Jama: ₹${b.jama}\n\nKripya jama kar dijiyega. 🙏`
     const ph = String(selected.phone).replace(/\D/g, '')
     window.open(`https://wa.me/${ph.length === 10 ? '91' + ph : ph}?text=${encodeURIComponent(msg)}`, '_blank')
@@ -80,15 +84,21 @@ export default function Ledger() {
   if (filter === 'clear') filtered = filtered.filter((c: any) => balance(c.id).baki <= 0)
   filtered = [...filtered].sort((a: any, b: any) => balance(b.id).baki - balance(a.id).baki)
 
-  // FIXED - Total Pending = Sirf Positive Baki ka jod, Advance alag
   const totalBaki = customers.reduce((a: number, c: any) => a + Math.max(0, balance(c.id).baki), 0)
   const totalAdvance = customers.reduce((a: number, c: any) => a + Math.max(0, -balance(c.id).baki), 0)
   const totalUdhaar = customers.reduce((a: number, c: any) => a + balance(c.id).udhaar, 0)
   const totalJama = customers.reduce((a: number, c: any) => a + balance(c.id).jama, 0)
+  const totalCashSales = customers.reduce((a: number, c: any) => a + balance(c.id).cashSales, 0)
   const pendingCount = customers.filter((c: any) => balance(c.id).baki > 0).length
   const advanceCount = customers.filter((c: any) => balance(c.id).baki < 0).length
 
-  const selHistory = selected ? balance(selected.id).rows.filter((r: any) => historyFilter === 'all' ? true : r.type === historyFilter) : []
+  const selHistory = selected ? balance(selected.id).rows.filter((r: any) => {
+    if (historyFilter === 'all') return true
+    if (historyFilter === 'cash') return isCashBill(r)
+    if (historyFilter === 'udhaar') return r.type === 'udhaar'
+    if (historyFilter === 'jama') return r.type === 'jama' && !isCashBill(r)
+    return true
+  }) : []
 
   function getCardStyle(baki: number) {
     if (baki > 1000) return { bg: '#fef2f2', border: '#dc2626', label: `🔴 HIGH PENDING ₹${baki}` }
@@ -123,15 +133,15 @@ export default function Ledger() {
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Select Customer → See Full Account → Receive / Add Udhaar / Edit / WhatsApp</p>
 
       <div className="top-stats">
-        <div style={{ background: 'linear-gradient(135deg,#dc2626,#b91c1c)', color: '#fff', padding: 16, borderRadius: 14 }}><small style={{ opacity: 0.9 }}>Total Pending To Collect</small><h2 style={{ margin: '4px 0 0', fontSize: 28 }}>₹{totalBaki}</h2><small style={{ opacity: 0.8 }}>{pendingCount} customers pending • Advance ₹{totalAdvance} ({advanceCount} customers)</small></div>
-        <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Credit Given</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#dc2626' }}>₹{totalUdhaar}</h2></div>
-        <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Received</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#16a34a' }}>₹{totalJama}</h2></div>
+        <div style={{ background: 'linear-gradient(135deg,#dc2626,#b91c1c)', color: '#fff', padding: 16, borderRadius: 14 }}><small style={{ opacity: 0.9 }}>Total Pending To Collect</small><h2 style={{ margin: '4px 0 0', fontSize: 28 }}>₹{totalBaki}</h2><small style={{ opacity: 0.8 }}>{pendingCount} customers pending • Advance ₹{totalAdvance} ({advanceCount})</small></div>
+        <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Credit Given</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#dc2626' }}>₹{totalUdhaar}</h2><small style={{ color: '#64748b' }}>Cash Sales ₹{totalCashSales} (Not in Balance)</small></div>
+        <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Received (Old Dues)</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#16a34a' }}>₹{totalJama}</h2><small style={{ color: '#64748b' }}>Cash Bills excluded</small></div>
       </div>
 
       {pendingCount > 0 && (
         <div className="anim" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 12, marginTop: 12 }}>
           <b className="blink" style={{ color: '#dc2626' }}>🔴 {pendingCount} Customers Have Pending - ₹{totalBaki} To Collect!</b>
-          {totalAdvance > 0 && <div style={{ fontSize: 12, color: '#0284c7', marginTop: 4, fontWeight: 'bold' }}>🔵 Note: ₹{totalAdvance} Advance (Extra Paid) alag se pada hai, usko Pending me se ghataaya nahi gaya hai.</div>}
+          {totalAdvance > 0 && <div style={{ fontSize: 12, color: '#0284c7', marginTop: 4, fontWeight: 'bold' }}>🔵 Note: ₹{totalAdvance} Advance alag se pada hai.</div>}
         </div>
       )}
 
@@ -141,7 +151,7 @@ export default function Ledger() {
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button onClick={() => setFilter('all')} className={`filter-btn ${filter === 'all' ? 'active' : ''}`} style={{ padding: '8px 14px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>All ({customers.length})</button>
             <button onClick={() => setFilter('pending')} className={`filter-btn ${filter === 'pending' ? 'active' : ''}`} style={{ padding: '8px 14px', borderRadius: 20, border: '1px solid #fecaca', background: '#fef2f2', fontWeight: 'bold', color: '#dc2626' }}>🔴 Pending ({pendingCount})</button>
-            <button onClick={() => setFilter('clear')} className={`filter-btn ${filter === 'clear' ? 'active' : ''}`} style={{ padding: '8px 14px', borderRadius: 20, border: '1px solid #bbf7d0', background: '#f0fdf4', fontWeight: 'bold', color: '#16a34a' }}>✅ Clear / Advance</button>
+            <button onClick={() => setFilter('clear')} className={`filter-btn ${filter === 'clear' ? 'active' : ''}`} style={{ padding: '8px 14px', borderRadius: 20, border: '1px solid #bbf7d0', background: '#f0fdf4', fontWeight: 'bold', color: '#16a34a' }}>✅ Clear</button>
           </div>
           <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
             {filtered.map((c: any) => {
@@ -149,7 +159,7 @@ export default function Ledger() {
               const s = getCardStyle(b.baki)
               return (
                 <div key={c.id} onClick={() => setSelected(c)} className={`cus anim ${selected?.id === c.id ? 'active' : ''}`} style={{ background: s.bg, padding: 14, borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: `2px solid ${s.border}`, borderLeft: `6px solid ${s.border}` }}>
-                  <div><b style={{ fontSize: 16 }}>👤 {c.name}</b><br /><small style={{ color: '#64748b' }}>{c.phone || 'No Phone'} • Credit ₹{b.udhaar} • Received ₹{b.jama}</small><br /><span style={{ fontSize: 11, fontWeight: 'bold', color: b.baki > 0 ? '#dc2626' : b.baki < 0 ? '#0284c7' : '#16a34a' }}>{s.label}</span></div>
+                  <div><b style={{ fontSize: 16 }}>👤 {c.name}</b><br /><small style={{ color: '#64748b' }}>{c.phone || 'No Phone'} • Credit ₹{b.udhaar} • Received ₹{b.jama} • Cash Sale ₹{b.cashSales}</small><br /><span style={{ fontSize: 11, fontWeight: 'bold', color: b.baki > 0 ? '#dc2626' : b.baki < 0 ? '#0284c7' : '#16a34a' }}>{s.label}</span></div>
                   <div style={{ textAlign: 'right' }}><div style={{ fontSize: 12, color: '#64748b' }}>{b.baki > 0 ? 'Pending' : b.baki < 0 ? 'Advance' : 'Balance'}</div><b style={{ color: b.baki > 0 ? 'red' : b.baki < 0 ? '#0284c7' : 'green', fontSize: 18 }}>₹{b.baki}</b></div>
                 </div>
               )
@@ -162,14 +172,14 @@ export default function Ledger() {
           {selected ? (
             <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
-                <div><h3 style={{ margin: '0 0 4px' }}>👤 {selected.name} - Account</h3><p style={{ margin: '0 0 12px', fontSize: 13, color: '#64748b' }}>Credit ₹{balance(selected.id).udhaar} | Received ₹{balance(selected.id).jama} | <b style={{ color: balance(selected.id).baki > 0 ? 'red' : balance(selected.id).baki < 0 ? '#0284c7' : 'green' }}>Balance ₹{balance(selected.id).baki} {balance(selected.id).baki < 0 ? '(Advance)' : balance(selected.id).baki > 0 ? '(Pending)' : '(Clear)'}</b></p></div>
+                <div><h3 style={{ margin: '0 0 4px' }}>👤 {selected.name} - Account</h3><p style={{ margin: '0 0 12px', fontSize: 13, color: '#64748b' }}>Credit ₹{balance(selected.id).udhaar} | Received (Old) ₹{balance(selected.id).jama} | Cash Sale ₹{balance(selected.id).cashSales} | <b style={{ color: balance(selected.id).baki > 0 ? 'red' : balance(selected.id).baki < 0 ? '#0284c7' : 'green' }}>Balance ₹{balance(selected.id).baki} {balance(selected.id).baki < 0 ? '(Advance)' : balance(selected.id).baki > 0 ? '(Pending)' : '(Clear)'}</b></p></div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button onClick={callCustomer} className="small-btn" style={{ background: '#0ea5e9', color: '#fff', padding: '8px 10px' }}>📞</button>
                   <button onClick={whatsappReminder} className="small-btn" style={{ background: '#25D366', color: '#fff', padding: '8px 10px' }}>💬</button>
                 </div>
               </div>
 
-              <p style={{ fontSize: 12, fontWeight: 'bold', margin: '0 0 6px' }}>🟢 Receive Payment:</p>
+              <p style={{ fontSize: 12, fontWeight: 'bold', margin: '0 0 6px' }}>🟢 Receive Payment (Old Udhaar):</p>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input className="input" placeholder="Amount - e.g. 500" type="number" value={jamaAmt} onChange={e => setJamaAmt(e.target.value)} style={{ flex: 1 }} />
                 <button onClick={doJama} style={{ background: '#16a34a', color: '#fff', padding: '12px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap' }}>✅ Receive</button>
@@ -178,7 +188,6 @@ export default function Ledger() {
               <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                 {[100, 200, 500, 1000].map((amt: number) => <button key={amt} onClick={() => setJamaAmt(String(amt))} className="small-btn" style={{ background: '#f1f5f9', padding: '6px 12px', fontSize: 12 }}>₹{amt}</button>)}
                 {balance(selected.id).baki > 0 && <button onClick={() => setJamaAmt(String(balance(selected.id).baki))} className="small-btn" style={{ background: '#dcfce7', color: '#16a34a', padding: '6px 12px', fontSize: 12 }}>Full ₹{balance(selected.id).baki}</button>}
-                {balance(selected.id).baki < 0 && <span style={{ fontSize: 12, color: '#0284c7', fontWeight: 'bold', padding: '6px 0' }}>🔵 Iska ₹{Math.abs(balance(selected.id).baki)} Advance pada hai, Full button nahi dikhega.</span>}
               </div>
 
               <button onClick={() => setShowAddUdhaar(!showAddUdhaar)} style={{ width: '100%', marginTop: 10, background: '#fff', border: '1px dashed #dc2626', color: '#dc2626', padding: 10, borderRadius: 10, fontWeight: 'bold', cursor: 'pointer' }}>{showAddUdhaar ? '❌ Close Udhaar Form' : '➕ + Add Udhaar (Credit) For This Customer'}</button>
@@ -192,32 +201,36 @@ export default function Ledger() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 8px' }}>
                 <h4 style={{ margin: 0 }}>📜 History</h4>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   <button onClick={() => setHistoryFilter('all')} className="small-btn" style={{ background: historyFilter === 'all' ? '#0f172a' : '#f1f5f9', color: historyFilter === 'all' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>All</button>
+                  <button onClick={() => setHistoryFilter('cash')} className="small-btn" style={{ background: historyFilter === 'cash' ? '#16a34a' : '#f1f5f9', color: historyFilter === 'cash' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>💵 Cash Sale</button>
                   <button onClick={() => setHistoryFilter('udhaar')} className="small-btn" style={{ background: historyFilter === 'udhaar' ? '#dc2626' : '#f1f5f9', color: historyFilter === 'udhaar' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>Udhaar</button>
                   <button onClick={() => setHistoryFilter('jama')} className="small-btn" style={{ background: historyFilter === 'jama' ? '#16a34a' : '#f1f5f9', color: historyFilter === 'jama' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>Jama</button>
                 </div>
               </div>
-              {selHistory.map((r: any) => (
-                <div key={r.id} style={{ background: r.type === 'udhaar' ? '#fef2f2' : '#f0fdf4', borderLeft: `4px solid ${r.type === 'udhaar' ? '#dc2626' : '#16a34a'}`, padding: '10px 8px', borderRadius: 8, marginBottom: 6 }}>
-                  {editingId === r.id ? (
-                    <div style={{ display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button onClick={() => setEditType('udhaar')} className="small-btn" style={{ flex: 1, background: editType === 'udhaar' ? '#dc2626' : '#f1f5f9', color: editType === 'udhaar' ? '#fff' : '#000', padding: 8 }}>🔴 Udhaar</button>
-                        <button onClick={() => setEditType('jama')} className="small-btn" style={{ flex: 1, background: editType === 'jama' ? '#16a34a' : '#f1f5f9', color: editType === 'jama' ? '#fff' : '#000', padding: 8 }}>🟢 Jama</button>
+              {selHistory.map((r: any) => {
+                const cash = isCashBill(r)
+                return (
+                  <div key={r.id} style={{ background: cash ? '#f0fdf4' : r.type === 'udhaar' ? '#fef2f2' : '#f0fdf4', borderLeft: `4px solid ${cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#16a34a'}`, padding: '10px 8px', borderRadius: 8, marginBottom: 6 }}>
+                    {editingId === r.id ? (
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button onClick={() => setEditType('udhaar')} className="small-btn" style={{ flex: 1, background: editType === 'udhaar' ? '#dc2626' : '#f1f5f9', color: editType === 'udhaar' ? '#fff' : '#000', padding: 8 }}>🔴 Udhaar</button>
+                          <button onClick={() => setEditType('jama')} className="small-btn" style={{ flex: 1, background: editType === 'jama' ? '#16a34a' : '#f1f5f9', color: editType === 'jama' ? '#fff' : '#000', padding: 8 }}>🟢 Jama</button>
+                        </div>
+                        <input className="input" type="number" value={editAmt} onChange={e => setEditAmt(e.target.value)} />
+                        <input className="input" value={editNote} onChange={e => setEditNote(e.target.value)} />
+                        <div style={{ display: 'flex', gap: 6 }}><button onClick={() => saveEdit(r.id)} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 8 }}>✅ Save</button><button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 8 }}>Cancel</button></div>
                       </div>
-                      <input className="input" type="number" value={editAmt} onChange={e => setEditAmt(e.target.value)} />
-                      <input className="input" value={editNote} onChange={e => setEditNote(e.target.value)} />
-                      <div style={{ display: 'flex', gap: 6 }}><button onClick={() => saveEdit(r.id)} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 8 }}>✅ Save</button><button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 8 }}>Cancel</button></div>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ fontSize: 13 }}><b>{r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received'}</b><br /><small style={{ color: '#64748b' }}>{new Date(r.created_at).toLocaleDateString('en-IN')} {new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small style={{ color: '#334155' }}>{r.note || ''}</small></div>
-                      <div style={{ textAlign: 'right' }}><b style={{ color: r.type === 'udhaar' ? 'red' : 'green' }}>{r.type === 'udhaar' ? '-' : '+'}₹{r.amount}</b><div style={{ display: 'flex', gap: 4, marginTop: 4 }}><button onClick={() => startEdit(r)} className="small-btn" style={{ background: '#fff', border: '1px solid #ddd', padding: '4px 8px', fontSize: 11 }}>✏️</button><button onClick={() => delEntry(r.id)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', fontSize: 11 }}>🗑️</button></div></div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    ) : (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ fontSize: 13 }}><b>{cash ? '💵 Cash Sale' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(r.created_at).toLocaleDateString('en-IN')} {new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small style={{ color: '#334155' }}>{r.note || ''}</small></div>
+                        <div style={{ textAlign: 'right' }}><b style={{ color: r.type === 'udhaar' ? 'red' : 'green' }}>{r.type === 'udhaar' ? '-' : '+'}₹{r.amount}</b><div style={{ display: 'flex', gap: 4, marginTop: 4 }}><button onClick={() => startEdit(r)} className="small-btn" style={{ background: '#fff', border: '1px solid #ddd', padding: '4px 8px', fontSize: 11 }}>✏️</button><button onClick={() => delEntry(r.id)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', fontSize: 11 }}>🗑️</button></div></div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
               {selHistory.length === 0 && <p style={{ fontSize: 13, color: '#94a3b8' }}>No entries yet</p>}
             </div>
           ) : (
