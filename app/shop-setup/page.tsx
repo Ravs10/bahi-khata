@@ -19,6 +19,28 @@ export default function ShopSetup() {
   const [staffMsg, setStaffMsg] = useState('')
 
   async function load() {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { window.location.href = '/login'; return }
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+
+    // STAFF / MANAGER hai toh SIRF uski dukaan dikhao
+    if (profile?.role === 'staff') {
+      const { data: members } = await supabase.from('shop_members').select('shop_id').eq('user_id', user.id)
+      const shopIds = (members || []).map((m: any) => m.shop_id)
+      if (shopIds.length === 0) { setShops([]); return }
+      const { data } = await supabase.from('shops').select('*').in('id', shopIds).order('created_at')
+      setShops(data || [])
+      if (data) {
+        for (const s of data) {
+          const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
+          setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
+        }
+      }
+      return
+    }
+
+    // OWNER hai toh sab dukaan dikhao
     const { data } = await supabase.from('shops').select('*').order('created_at')
     setShops(data || [])
     if (data) {
