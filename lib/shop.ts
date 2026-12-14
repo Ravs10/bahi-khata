@@ -1,4 +1,3 @@
-// Staff ko sirf uski dukaan - Owner ko sab dukaan
 export function getCurrentShopId() {
   if (typeof window === 'undefined') return ''
   return localStorage.getItem('current_shop_id') || ''
@@ -13,21 +12,36 @@ export function setCurrentShop(name: string, id: string) {
   window.location.href = '/'
 }
 
-// Staff Login karte hi uski dukaan Auto-Set ho jaye - Koi aur dukaan khol hi na paye
+// Kaun hai? Owner / Manager / Staff - shop_members se pakka pata chalega
+export async function getMyRole(supabase: any) {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { role: 'guest', email: '', name: '', shopIds: [] }
+  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  const { data: members } = await supabase.from('shop_members').select('shop_id, role').eq('user_id', user.id)
+  // Agar shop_members me hai - Toh wo Manager/Staff hai - Chahe profile me kuch bhi likha ho
+  if (members && members.length > 0) {
+    return { role: members[0].role || 'manager', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: members.map((m: any) => m.shop_id), userId: user.id }
+  }
+  return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id }
+}
+
 export async function fixShopForCurrentUser(supabase: any) {
+  const my = await getMyRole(supabase)
+  if (my.role === 'owner') return
+  if (my.shopIds.length === 0) return
+  // Manager hai - Uski dukaan pe lock karo - Dusri dukaan khul hi nahi sakti
+  if (getCurrentShopId() !== my.shopIds[0]) {
+    const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
+    setCurrentShop(shop?.shop_name || 'My Shop', my.shopIds[0])
+  }
+}
+
+// Manager ka kaam - Owner Approval ke liye bhejo
+export async function requestApproval(supabase: any, shopId: string, actionType: string, actionData: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  if (!profile) return
-  if (profile.role === 'owner') return // Owner ko sab chalega - Kuch mat karo
-
-  // Staff / Manager hai - Uski dukaan kaunsi hai?
-  const { data: members } = await supabase.from('shop_members').select('shop_id, shops:shop_id (shop_name)').eq('user_id', user.id)
-  if (!members || members.length === 0) return
-  const myShop = members[0]
-  const current = getCurrentShopId()
-  // Agar uski dukaan alag hai ya khali hai - Toh uski wali dukaan pe lock kar do
-  if (current !== myShop.shop_id) {
-    setCurrentShop((myShop.shops as any)?.shop_name || 'My Shop', myShop.shop_id)
-  }
+  const my = await getMyRole(supabase)
+  if (my.role === 'owner') return { approved: true } // Owner ko approval nahi chahiye
+  await supabase.from('approval_requests').insert([{ shop_id: shopId, requested_by: user.id, action_type: actionType, action_data: actionData, status: 'pending' }])
+  return { approved: false }
 }
