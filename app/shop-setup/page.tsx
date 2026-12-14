@@ -12,10 +12,21 @@ export default function ShopSetup() {
   const [owner, setOwner] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<any>(null)
+  const [members, setMembers] = useState<any>({})
+  const [staffEmail, setStaffEmail] = useState('')
+  const [staffShop, setStaffShop] = useState('')
+  const [staffRole, setStaffRole] = useState('manager')
+  const [staffMsg, setStaffMsg] = useState('')
 
   async function load() {
     const { data } = await supabase.from('shops').select('*').order('created_at')
     setShops(data || [])
+    if (data) {
+      for (const s of data) {
+        const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
+        setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
+      }
+    }
   }
   useEffect(() => { load() }, [])
 
@@ -57,6 +68,37 @@ export default function ShopSetup() {
     load()
   }
 
+  // STAFF / MANAGER ADD KARO - Email se
+  async function addStaff() {
+    if (!staffShop) return alert('Pehle Dukaan Chuno - Kis dukaan ka Manager banana hai?')
+    if (!staffEmail.trim()) return alert('Staff ka Email daalo')
+    setStaffMsg('Dhoondh raha hu...')
+    const { data: prof } = await supabase.from('profiles').select('*').eq('email', staffEmail.trim().toLowerCase()).single()
+    if (!prof) {
+      setStaffMsg('')
+      return alert(`❌ ${staffEmail} se koi Account nahi mila! Pehle usko bolo - Signup kare - Fir wapas aake Add karo`)
+    }
+    const { error } = await supabase.from('shop_members').insert([{ shop_id: staffShop, user_id: prof.id, role: staffRole }])
+    if (error) {
+      setStaffMsg('')
+      return alert(error.message.includes('duplicate') ? 'Ye Staff pehle se is dukaan me hai!' : error.message)
+    }
+    // Staff ka Profile me Owner set karo - Taaki uska Data Owner se link ho
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user) await supabase.from('profiles').update({ owner_id: user.id, role: 'staff' }).eq('id', prof.id)
+    setStaffMsg('')
+    setStaffEmail('')
+    alert(`✅ ${prof.full_name || prof.email} ko ${shops.find((s: any) => s.id === staffShop)?.shop_name} ka ${staffRole === 'manager' ? 'Manager 👔' : 'Staff 👷'} bana diya!`)
+    load()
+  }
+
+  async function removeStaff(memberId: string, staffName: string) {
+    if (!confirm(`Are you sure? ${staffName} ko is dukaan se hatana hai?`)) return
+    await supabase.from('shop_members').delete().eq('id', memberId)
+    alert('✅ Staff hat gaya')
+    load()
+  }
+
   const currentId = typeof window !== 'undefined' ? getCurrentShopId() : ''
 
   return (
@@ -78,22 +120,51 @@ export default function ShopSetup() {
           <button onClick={createShop} style={{ flex: 1, background: editingId ? '#0f172a' : '#16a34a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{editingId ? '✅ Save Changes' : '✅ Dukaan Banao'}</button>
           {editingId && <button onClick={resetForm} style={{ background: '#e2e8f0', padding: '14px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>❌ Cancel</button>}
         </div>
-        {editingId && <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Edit kar rahe ho - Upar wala Form me change karke Save dabao. Phone / Address badalne se Bill me bhi naya wala aayega.</p>}
+      </div>
+
+      {/* STAFF / MANAGER ADD KARO */}
+      <div style={{ background: '#fef3c7', padding: 16, borderRadius: 14, marginTop: 12, border: '1px solid #f59e0b' }}>
+        <h3 style={{ margin: '0 0 4px' }}>👔 Staff / Manager Add Karo</h3>
+        <p style={{ margin: '0 0 12px', fontSize: 12, color: '#92400e' }}>Step 1: Staff ko bolo - Signup kare apne Email se • Step 2: Yaha uska Email daal ke Dukaan chuno • Step 3: Add dabao - Uske baad wo sirf wahi Dukaan dekhega</p>
+        <select value={staffShop} onChange={e => setStaffShop(e.target.value)} style={{ width: '100%', padding: 12, borderRadius: 10, border: '1px solid #ddd', marginBottom: 8 }}>
+          <option value="">-- Kis Dukaan ka Manager banana hai? --</option>
+          {shops.map((s: any) => <option key={s.id} value={s.id}>{s.shop_name}</option>)}
+        </select>
+        <input placeholder="Staff ka Email - Jaise ramesh@gmail.com" value={staffEmail} onChange={e => setStaffEmail(e.target.value)} style={{ width: '100%', padding: 12, borderRadius: 10, border: '1px solid #ddd', marginBottom: 8 }} />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <select value={staffRole} onChange={e => setStaffRole(e.target.value)} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd' }}>
+            <option value="manager">👔 Manager - Dukaan Sambhalega</option>
+            <option value="staff">👷 Staff - Sirf Bill / Kaam Karega</option>
+          </select>
+          <button onClick={addStaff} style={{ flex: 1, background: '#0f172a', color: '#fff', padding: 12, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Add Staff</button>
+        </div>
+        {staffMsg && <p style={{ fontSize: 12, margin: '8px 0 0' }}>{staffMsg}</p>}
       </div>
 
       <h3 style={{ margin: '16px 0 8px' }}>Meri Dukaane ({shops.length})</h3>
       {shops.map((s: any) => (
-        <div key={s.id} style={{ background: currentId === s.id ? '#f0fdf4' : '#fff', border: currentId === s.id ? '2px solid #16a34a' : '1px solid #e2e8f0', padding: 14, borderRadius: 12, marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div style={{ flex: 1 }}><b>🏪 {s.shop_name}</b> {currentId === s.id && <span style={{ background: '#16a34a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20 }}>● ACTIVE</span>}<br /><small style={{ color: '#64748b' }}>{s.shop_type} • {s.phone || 'No Phone'} • {s.address || ''}</small><br /><small style={{ color: '#94a3b8', fontSize: 10 }}>ID: {s.id}</small></div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            {currentId !== s.id && <button onClick={() => setCurrentShop(s.shop_name, s.id)} style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Switch →</button>}
-            <button onClick={() => startEdit(s)} style={{ background: '#fef3c7', color: '#92400e', padding: '8px 12px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✏️ Edit</button>
-            <button onClick={() => setDeleteTarget(s)} style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>🗑️</button>
+        <div key={s.id} style={{ background: currentId === s.id ? '#f0fdf4' : '#fff', border: currentId === s.id ? '2px solid #16a34a' : '1px solid #e2e8f0', padding: 14, borderRadius: 12, marginBottom: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div style={{ flex: 1 }}><b>🏪 {s.shop_name}</b> {currentId === s.id && <span style={{ background: '#16a34a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20 }}>● ACTIVE</span>}<br /><small style={{ color: '#64748b' }}>{s.shop_type} • {s.phone || 'No Phone'} • {s.address || ''}</small></div>
+            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+              {currentId !== s.id && <button onClick={() => setCurrentShop(s.shop_name, s.id)} style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Switch →</button>}
+              <button onClick={() => startEdit(s)} style={{ background: '#fef3c7', color: '#92400e', padding: '8px 12px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✏️ Edit</button>
+              <button onClick={() => setDeleteTarget(s)} style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>🗑️</button>
+            </div>
+          </div>
+          <div style={{ marginTop: 10, borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
+            <small style={{ fontWeight: 'bold', color: '#64748b' }}>👔 Manager / Staff:</small>
+            {(members[s.id] || []).length === 0 && <div style={{ fontSize: 12, color: '#94a3b8' }}>Koi Staff nahi hai - Upar se Add karo</div>}
+            {(members[s.id] || []).map((m: any) => (
+              <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '6px 10px', borderRadius: 8, marginTop: 4 }}>
+                <span style={{ fontSize: 13 }}><b>{m.role === 'manager' ? '👔 Manager:' : '👷 Staff:'}</b> {m.profiles?.full_name || m.profiles?.email} <small style={{ color: '#64748b' }}>({m.profiles?.email})</small></span>
+                <button onClick={() => removeStaff(m.id, m.profiles?.full_name || m.profiles?.email)} style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12 }}>Remove ❌</button>
+              </div>
+            ))}
           </div>
         </div>
       ))}
 
-      {/* DELETE CONFIRM BOX - Are you sure? YES / NO */}
       {deleteTarget && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 16 }}>
           <div style={{ background: '#fff', padding: 22, borderRadius: 16, maxWidth: 380, width: '100%', textAlign: 'center' }}>
