@@ -27,29 +27,28 @@ export default function Products() {
   async function add() {
     if (!name.trim() || !price) return alert('Enter Name and Price')
     const shopId = getCurrentShopId()
-    const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), stock: Number(stock || 0), shop_id: shopId }])
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), stock: Number(stock || 0), shop_id: shopId, owner_id: user?.id }])
     if (error) return alert(error.message)
     setName(''); setPrice(''); setStock(''); load()
   }
 
-  // + / - Direct Update
   async function changeStock(p: any, delta: number) {
     const newStock = Math.max(0, Number(p.stock) + delta)
-    await supabase.from('products').update({ stock: newStock }).eq('id', p.id)
+    await supabase.from('products').update({ stock: newStock }).eq('id', p.id).eq('shop_id', getCurrentShopId())
     setList(list.map((x: any) => x.id === p.id ? { ...x, stock: newStock } : x))
   }
 
-  // Direct Stock Input Change
   async function setStockDirect(p: any, val: string) {
     const v = Number(val)
     if (isNaN(v) || v < 0) return
-    await supabase.from('products').update({ stock: v }).eq('id', p.id)
+    await supabase.from('products').update({ stock: v }).eq('id', p.id).eq('shop_id', getCurrentShopId())
     setList(list.map((x: any) => x.id === p.id ? { ...x, stock: v } : x))
   }
 
   async function del(id: string, itemName: string) {
     if (!confirm(`Delete ${itemName}?`)) return
-    await supabase.from('products').delete().eq('id', id)
+    await supabase.from('products').delete().eq('id', id).eq('shop_id', getCurrentShopId())
     load()
   }
 
@@ -59,7 +58,7 @@ export default function Products() {
 
   async function saveEdit(id: string) {
     if (!editName.trim() || !editPrice) return alert('Enter Name and Price')
-    const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), stock: Number(editStock) }).eq('id', id)
+    const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), stock: Number(editStock) }).eq('id', id).eq('shop_id', getCurrentShopId())
     if (error) return alert(error.message)
     setEditingId(null); load()
   }
