@@ -9,9 +9,12 @@ export default function ShopProfitGraph() {
   const [monthsBack, setMonthsBack] = useState(6)
 
   async function load() {
-    const { data: s } = await supabase.from('shops').select('*').order('created_at')
-    const { data: l } = await supabase.from('ledger').select('*')
-    const { data: e } = await supabase.from('expenses').select('*')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { window.location.href = '/login'; return }
+    // 🔒 FIX: Sirf apni dukaan - owner_id se
+    const { data: s } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
+    const { data: l } = await supabase.from('ledger').select('*').eq('owner_id', user.id)
+    const { data: e } = await supabase.from('expenses').select('*').eq('owner_id', user.id)
     setShops(s || []); setLedger(l || []); setExpenses(e || [])
   }
   useEffect(() => { load() }, [])
@@ -19,7 +22,6 @@ export default function ShopProfitGraph() {
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
 
-  // Last N Months ki List
   function getMonths() {
     const arr = []
     for (let i = monthsBack - 1; i >= 0; i--) {
@@ -34,7 +36,6 @@ export default function ShopProfitGraph() {
   }
   const months = getMonths()
 
-  // Har Dukaan x Har Mahina - Sale / Expense / Profit
   const colors = ['#16a34a', '#0284c7', '#7c3aed', '#ea580c', '#dc2626', '#eab308']
   const perShopMonth = shops.map((s: any, si: number) => {
     const rows = months.map((m: any) => {
@@ -52,13 +53,11 @@ export default function ShopProfitGraph() {
     return { ...s, color: colors[si % colors.length], rows, totalSale, totalExp, totalProfit, bestMonth }
   }).sort((a: any, b: any) => b.totalSale - a.totalSale)
 
-  // Graph ke liye Max Value
   const allSales = perShopMonth.flatMap((s: any) => s.rows.map((r: any) => r.sale))
   const maxSale = Math.max(...allSales, 1)
   const totalAllSale = perShopMonth.reduce((a: number, b: any) => a + b.totalSale, 0)
   const totalAllProfit = perShopMonth.reduce((a: number, b: any) => a + b.totalProfit, 0)
 
-  // Is Mahine ka Winner
   const thisMonthKey = new Date().toISOString().slice(0, 7)
   const thisMonthWinner = perShopMonth.reduce((a: any, b: any) => {
     const aSale = a.rows.find((r: any) => r.key === thisMonthKey)?.sale || 0
@@ -95,7 +94,6 @@ export default function ShopProfitGraph() {
         <button onClick={() => setMonthsBack(12)} style={{ padding: '10px 16px', borderRadius: 20, border: '1px solid #ddd', background: monthsBack === 12 ? '#0f172a' : '#fff', color: monthsBack === 12 ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>Last 12 Months</button>
       </div>
 
-      {/* WINNER CARD */}
       {perShopMonth.length > 0 && (
         <div style={{ background: 'linear-gradient(135deg,#16a34a,#15803d)', color: '#fff', padding: 18, borderRadius: 16, marginTop: 14 }}>
           <small style={{ opacity: 0.9 }}>🏆 IS MAHINE KA WINNER + TOTAL</small>
@@ -104,7 +102,6 @@ export default function ShopProfitGraph() {
         </div>
       )}
 
-      {/* BAR GRAPH - Har Mahina, Har Dukaan */}
       <div style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 14 }}>
         <h3 style={{ margin: '0 0 4px' }}>📈 Month-wise Sale - Har Dukaan ka Bar</h3>
         <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Lamba Bar = Zyada Sale • Har Color Ek Dukaan Hai</p>
@@ -130,7 +127,6 @@ export default function ShopProfitGraph() {
         ))}
       </div>
 
-      {/* HAR DUKAAN KA DETAIL CARD */}
       <h3 style={{ margin: '18px 0 10px' }}>🏪 Har Dukaan ka Detail - Last {monthsBack} Months</h3>
       {perShopMonth.map((s: any) => (
         <div key={s.id} style={{ background: '#fff', padding: 16, borderRadius: 14, marginBottom: 12, borderLeft: `6px solid ${s.color}` }}>
@@ -152,6 +148,8 @@ export default function ShopProfitGraph() {
           </div>
         </div>
       ))}
+
+      {perShopMonth.length === 0 && <p style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 20, borderRadius: 12 }}>Koi Dukaan nahi hai. My Shops se Dukaan banao.</p>}
 
       <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 12, borderRadius: 12, marginTop: 12, fontSize: 12, color: '#92400e', lineHeight: 1.6 }}>
         <b>💡 Kaise Padhna hai:</b><br />
