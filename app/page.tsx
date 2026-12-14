@@ -1,18 +1,31 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser } from '../lib/shop'
+import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole } from '../lib/shop'
 
 export default function Home() {
   const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
   const [lowCount, setLowCount] = useState(0)
   const [lowNames, setLowNames] = useState<string[]>([])
   const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [myRole, setMyRole] = useState('owner')
+  const [myEmail, setMyEmail] = useState('')
+  const [pendingApprovals, setPendingApprovals] = useState(0)
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (!user) window.location.href = '/login'
-      else fixShopForCurrentUser(supabase)
+      else {
+        await fixShopForCurrentUser(supabase)
+        const my = await getMyRole(supabase)
+        setMyRole(my.role); setMyEmail(my.email)
+        setShopName(getCurrentShopName())
+        if (my.role === 'owner') {
+          const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending')
+          const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending')
+          setPendingApprovals((p?.length || 0) + (s?.length || 0))
+        }
+      }
     })
   }, [])
 
@@ -96,6 +109,21 @@ export default function Home() {
             <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
         </div>
+        {/* ROLE BADGE - Kaun Login hai */}
+        <div style={{ background: myRole === 'owner' ? '#f59e0b' : '#0284c7', padding: '8px 12px', borderRadius: 10, fontSize: 13, fontWeight: 'bold', marginBottom: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+          <span>{myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
+          <span>🏪 {shopName}</span>
+        </div>
+        {myRole === 'owner' && pendingApprovals > 0 && (
+          <a href="/shop-setup" style={{ display: 'block', background: '#fff', color: '#92400e', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', fontSize: 13, marginBottom: 8, textAlign: 'center' }}>
+            🔔 {pendingApprovals} Approval Pending hai - Tap karke Approve karo →
+          </a>
+        )}
+        {myRole !== 'owner' && (
+          <div style={{ background: 'rgba(255,255,255,0.15)', padding: '8px 12px', borderRadius: 10, fontSize: 12, marginBottom: 8 }}>
+            ℹ️ Tum {shopName} ke {myRole} ho - Delete / Bada kaam Owner Approval ke baad hoga
+          </div>
+        )}
         <h1 style={{ margin: 0, fontSize: 26 }}>📒 Bahi-Khata ERP</h1>
         <p style={{ margin: '6px 0 0', opacity: 0.8 }}>{shopName} - Complete Shop ERP</p>
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
