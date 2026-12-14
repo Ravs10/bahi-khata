@@ -105,12 +105,13 @@ export default function Billing() {
       ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
     const shopId = getCurrentShopId()
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: user?.id, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
+    if (error) return alert(error.message)
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
-      if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id)
+      if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id).eq('shop_id', shopId)
     }
-    if (error) return alert(error.message)
     const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
     setLastBill(bill); setCart([]); setDiscount(''); setTab('cart'); load()
     alert(`✅ Bill Saved - ₹${total}`)
