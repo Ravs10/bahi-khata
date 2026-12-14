@@ -10,6 +10,12 @@ export default function Home() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
 
   useEffect(() => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) window.location.href = '/login'
+    })
+  }, [])
+
+  useEffect(() => {
     setShopName(getCurrentShopName())
     async function load() {
       const shopId = getCurrentShopId()
