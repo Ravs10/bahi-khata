@@ -37,14 +37,15 @@ export default function Customers() {
   async function addCustomer() {
     if (!name.trim()) return alert('Enter Customer Name')
     const shopId = getCurrentShopId()
-    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: phone.trim(), shop_id: shopId }])
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: phone.trim(), shop_id: shopId, owner_id: user?.id }])
     if (error) return alert(error.message)
     setName(''); setPhone(''); load()
   }
 
   async function del(id: string, cname: string) {
     if (!confirm(`Delete ${cname}? His ledger will remain.`)) return
-    await supabase.from('customers').delete().eq('id', id)
+    await supabase.from('customers').delete().eq('id', id).eq('shop_id', getCurrentShopId())
     load()
   }
 
@@ -54,7 +55,7 @@ export default function Customers() {
 
   async function saveEdit(id: string) {
     if (!editName.trim()) return alert('Enter Name')
-    const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: editPhone.trim() }).eq('id', id)
+    const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: editPhone.trim() }).eq('id', id).eq('shop_id', getCurrentShopId())
     if (error) return alert(error.message)
     setEditingId(null); load()
   }
@@ -62,9 +63,11 @@ export default function Customers() {
   async function savePay(c: any) {
     if (!payAmount || Number(payAmount) <= 0) return alert('Enter Amount')
     const shopId = getCurrentShopId()
+    const { data: { user } } = await supabase.auth.getUser()
     const { error } = await supabase.from('ledger').insert([{
       customer_id: c.id,
       shop_id: shopId,
+      owner_id: user?.id,
       type: payType,
       amount: Number(payAmount),
       note: payType === 'jama' ? `Payment Received - ${c.name}` : `Credit Given - ${c.name}`
