@@ -13,6 +13,9 @@ export default function Signup() {
     if (!name || !email || !password) return alert('Sab bharo - Naam, Email, Password')
     if (password.length < 6) return alert('Password kam se kam 6 letter ka rakho')
     setLoading(true)
+    // 🔒 FIX: Pehle purane Owner ka shop_id hatao - Nahi toh naye Owner ko purani dukaan dikhegi
+    localStorage.removeItem('current_shop_id')
+    localStorage.removeItem('current_shop_name')
     const { data, error } = await supabase.auth.signUp({
       email, password,
       options: { data: { full_name: name, role: 'owner' } }
@@ -43,7 +46,6 @@ export default function Signup() {
       `}</style>
 
       <div style={{ maxWidth: 420, margin: '0 auto' }}>
-        {/* DASHBOARD Jaisa HEADER */}
         <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)', textAlign: 'left' }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
             <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 Bahi-Khata ERP</span>
@@ -64,7 +66,6 @@ export default function Signup() {
           <p style={{ margin: '0 0 4px', fontSize: 12, color: '#64748b', letterSpacing: 1 }}>👆 APNA ACCOUNT BANAO - APNI DUKAAN SHURU KARO</p>
         </div>
 
-        {/* SIGNUP CARD */}
         <div className="card" style={{ background: '#fff', padding: 20, borderRadius: 16, marginTop: 12, border: '1px solid #e2e8f0', boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
           <h3 style={{ margin: '0 0 4px', fontSize: 20 }}>🆕 Free Account Banao - Owner</h3>
           <p style={{ margin: '0 0 14px', fontSize: 12, color: '#64748b' }}>Tum Owner banoge - Tumhari Dukaan sirf tumhe dikhegi, kisi aur ko nahi</p>
