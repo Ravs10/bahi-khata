@@ -39,14 +39,15 @@ export default function ShopSetup() {
           setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
         }
       }
-      const { data: req } = await supabase.from('staff_requests').select('*').eq('status', 'pending')
+      const { data: req } = await supabase.from('staff_requests').select('*').in('shop_id', shopIds).eq('status', 'pending')
       setStaffRequests(req || [])
-      const { data: appr } = await supabase.from('approval_requests').select('*').eq('status', 'pending')
+      const { data: appr } = await supabase.from('approval_requests').select('*').in('shop_id', shopIds).eq('status', 'pending')
       setApprovals(appr || [])
       return
     }
+    // OWNER - SIRF APNI DUKAAN - Dusre Owner ki dikhegi hi nahi - SaaS Lock
     setIsOwner(true)
-    const { data } = await supabase.from('shops').select('*').order('created_at')
+    const { data } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
     setShops(data || [])
     if (data) {
       for (const s of data) {
@@ -54,10 +55,16 @@ export default function ShopSetup() {
         setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
       }
     }
-    const { data: req } = await supabase.from('staff_requests').select('*').eq('status', 'pending')
-    setStaffRequests(req || [])
-    const { data: appr } = await supabase.from('approval_requests').select('*').eq('status', 'pending')
-    setApprovals(appr || [])
+    const myShopIds = (data || []).map((s: any) => s.id)
+    if (myShopIds.length > 0) {
+      const { data: req } = await supabase.from('staff_requests').select('*').in('shop_id', myShopIds).eq('status', 'pending')
+      setStaffRequests(req || [])
+      const { data: appr } = await supabase.from('approval_requests').select('*').in('shop_id', myShopIds).eq('status', 'pending')
+      setApprovals(appr || [])
+    } else {
+      setStaffRequests([])
+      setApprovals([])
+    }
   }
   useEffect(() => { load() }, [])
 
@@ -68,13 +75,14 @@ export default function ShopSetup() {
   async function createShop() {
     if (!isOwner) return alert('❌ Sirf Owner nayi Dukaan bana sakta hai - Tum Manager ho')
     if (!name.trim()) return alert('Dukaan ka Naam daalo')
+    const { data: { user } } = await supabase.auth.getUser()
     if (editingId) {
-      const { error } = await supabase.from('shops').update({ shop_name: name, shop_type: type, phone, address, owner_name: owner }).eq('id', editingId)
+      const { error } = await supabase.from('shops').update({ shop_name: name, shop_type: type, phone, address, owner_name: owner }).eq('id', editingId).eq('owner_id', user?.id)
       if (error) return alert(error.message)
       alert(`✅ ${name} Update ho gayi!`)
       resetForm(); load(); return
     }
-    const { error } = await supabase.from('shops').insert([{ shop_name: name, shop_type: type, phone, address, owner_name: owner }])
+    const { error } = await supabase.from('shops').insert([{ shop_name: name, shop_type: type, phone, address, owner_name: owner, owner_id: user?.id }])
     if (error) return alert(error.message)
     alert(`✅ ${name} ban gayi!`)
     resetForm(); load()
@@ -101,7 +109,8 @@ export default function ShopSetup() {
       load()
       return
     }
-    const { error } = await supabase.from('shops').delete().eq('id', deleteTarget.id)
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('shops').delete().eq('id', deleteTarget.id).eq('owner_id', user?.id)
     if (error) return alert(error.message)
     if (getCurrentShopId() === deleteTarget.id) { localStorage.removeItem('current_shop_id'); localStorage.removeItem('current_shop_name') }
     alert(`🗑️ ${deleteTarget.shop_name} Delete ho gayi`)
@@ -117,8 +126,6 @@ export default function ShopSetup() {
     if (!prof) { setStaffMsg(''); return alert(`❌ ${staffEmail} se koi Account nahi mila! Pehle usko bolo - Signup kare`) }
     const { error } = await supabase.from('shop_members').insert([{ shop_id: staffShop, user_id: prof.id, role: staffRole }])
     if (error) { setStaffMsg(''); return alert(error.message.includes('duplicate') ? 'Ye Staff pehle se is dukaan me hai!' : error.message) }
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) await supabase.from('profiles').update({ owner_id: user.id, role: 'staff' }).eq('id', prof.id)
     setStaffMsg(''); setStaffEmail('')
     alert(`✅ ${prof.full_name || prof.email} ko ${shops.find((s: any) => s.id === staffShop)?.shop_name} ka ${staffRole === 'manager' ? 'Manager 👔' : 'Staff 👷'} bana diya!`)
     load()
@@ -141,7 +148,6 @@ export default function ShopSetup() {
     if (!prof) return alert('Pehle usko Signup karne bolo - ' + req.requested_email)
     const { error } = await supabase.from('shop_members').insert([{ shop_id: req.shop_id, user_id: prof.id, role: req.requested_role }])
     if (error && !error.message.includes('duplicate')) return alert(error.message)
-    await supabase.from('profiles').update({ role: 'staff' }).eq('id', prof.id)
     await supabase.from('staff_requests').update({ status: 'approved' }).eq('id', req.id)
     alert('✅ Staff Approve ho gaya!')
     load()
@@ -193,6 +199,13 @@ export default function ShopSetup() {
         <span>{shops.length} Dukaan</span>
       </div>
       {!isOwner && <p style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / Delete ke liye Owner Approval chahiye.</p>}
+      {shops.length === 0 && isOwner && (
+        <div style={{ background: '#f0fdf4', padding: 20, borderRadius: 14, marginTop: 12, border: '1px solid #bbf7d0', textAlign: 'center' }}>
+          <div style={{ fontSize: 40 }}>🏪</div>
+          <h3 style={{ margin: '10px 0 6px' }}>Welcome! Apni Pehli Dukaan Banao</h3>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Abhi tumhari koi Dukaan nahi hai. Neeche se Apni Pehli Dukaan banao - Sirf tumhari dikhegi.</p>
+        </div>
+      )}
       {isOwner && (
         <div style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12, border: editingId ? '2px solid #0f172a' : '1px solid #e2e8f0' }}>
           <h3 style={{ margin: '0 0 12px' }}>{editingId ? '✏️ Dukaan Edit Karo' : '➕ Nayi Dukaan Add Karo'}</h3>
@@ -253,8 +266,15 @@ export default function ShopSetup() {
         <div key={s.id} style={{ background: currentId === s.id ? '#f0fdf4' : '#fff', border: currentId === s.id ? '2px solid #16a34a' : '1px solid #e2e8f0', padding: 14, borderRadius: 12, marginBottom: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <div style={{ flex: 1 }}><b>🏪 {s.shop_name}</b> {currentId === s.id && <span style={{ background: '#16a34a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20 }}>● ACTIVE</span>}<br /><small style={{ color: '#64748b' }}>{s.shop_type} • {s.phone || 'No Phone'} • {s.address || ''}</small></div>
-            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-              {currentId !== s.id && <button onClick={() => setCurrentShop(s.shop_name, s.id)} style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Switch →</button>}
+            <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+              {currentId !== s.id ? (
+                <button onClick={() => setCurrentShop(s.shop_name, s.id)} style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Switch →</button>
+              ) : (
+                <span style={{ background: '#dcfce7', color: '#166534', padding: '8px 12px', borderRadius: 8, fontSize: 12, fontWeight: 'bold' }}>✅ Yehi Active Hai</span>
+              )}
+              {!isOwner && shops.length === 1 && (
+                <span style={{ background: '#dbeafe', color: '#1e40af', padding: '8px 10px', borderRadius: 8, fontSize: 11, fontWeight: 'bold' }}>🔒 Sirf 1 Dukaan Assigned Hai</span>
+              )}
               {isOwner && <button onClick={() => startEdit(s)} style={{ background: '#fef3c7', color: '#92400e', padding: '8px 12px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✏️ Edit</button>}
               <button onClick={() => setDeleteTarget(s)} style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>{isOwner ? '🗑️' : '🗑️ Request'}</button>
             </div>
