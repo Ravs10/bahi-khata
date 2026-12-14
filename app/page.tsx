@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../lib/shop'
+import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser } from '../lib/shop'
 
 export default function Home() {
   const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
@@ -12,6 +12,7 @@ export default function Home() {
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (!user) window.location.href = '/login'
+      else fixShopForCurrentUser(supabase)
     })
   }, [])
 
