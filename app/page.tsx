@@ -7,43 +7,35 @@ export default function Home() {
   const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
   const [lowCount, setLowCount] = useState(0)
   const [lowNames, setLowNames] = useState<string[]>([])
-  const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [shopName, setShopName] = useState('My Shop')
   const [myRole, setMyRole] = useState('owner')
   const [myEmail, setMyEmail] = useState('')
   const [pendingApprovals, setPendingApprovals] = useState(0)
 
   useEffect(() => {
-    supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) window.location.href = '/login'
-      else {
-        await fixShopForCurrentUser(supabase)
-        const my = await getMyRole(supabase)
-        setMyRole(my.role); setMyEmail(my.email)
-        setShopName(getCurrentShopName())
-        if (my.role === 'owner') {
-          const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending')
-          const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending')
-          setPendingApprovals((p?.length || 0) + (s?.length || 0))
-        }
+    async function init() {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) { window.location.href = '/login'; return }
+      // PEHLE fix karo - purani dukaan hatao - FIR data uthao
+      await fixShopForCurrentUser(supabase)
+      const my = await getMyRole(supabase)
+      setMyRole(my.role); setMyEmail(my.email)
+      setShopName(getCurrentShopName())
+      if (my.role === 'owner') {
+        // FIX: Sirf apne shop ke approval - dusre owner ke nahi
+        const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').eq('owner_id', user.id)
+        const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').eq('owner_id', user.id)
+        setPendingApprovals((p?.length || 0) + (s?.length || 0))
       }
-    })
-  }, [])
-
-  async function handleLogout() {
-    if (!confirm('Logout karna hai?')) return
-    await supabase.auth.signOut()
-    localStorage.removeItem('current_shop_id')
-    localStorage.removeItem('current_shop_name')
-    window.location.href = '/login'
-  }
-
-  useEffect(() => {
-    setShopName(getCurrentShopName())
-    async function load() {
+      // AB data load karo - fix ke BAAD
       const shopId = getCurrentShopId()
-      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId)
-      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId)
-      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId)
+      if (!shopId) {
+        setStats({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
+        setLowCount(0); setLowNames([]); return
+      }
+      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId).eq('owner_id', user.id)
+      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId).eq('owner_id', user.id)
+      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId).eq('owner_id', user.id)
       const ledger = led || []
       const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill')
       const isCreditBill = (x: any) => x.type === 'udhaar' && (x.note || '').toLowerCase().includes('bill')
@@ -69,8 +61,17 @@ export default function Home() {
       setLowCount(lows.length)
       setLowNames(lows.map((p: any) => `${p.name} (${p.stock})`))
     }
-    load()
+    init()
   }, [])
+
+  async function handleLogout() {
+    if (!confirm('Logout karna hai?')) return
+    await supabase.auth.signOut()
+    localStorage.removeItem('current_shop_id')
+    localStorage.removeItem('current_shop_name')
+    window.location.href = '/login'
+  }
+
   return (
     <div className="page-wrap">
       <style>{`
@@ -109,7 +110,6 @@ export default function Home() {
             <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
         </div>
-        {/* ROLE BADGE - Kaun Login hai */}
         <div style={{ background: myRole === 'owner' ? '#f59e0b' : '#0284c7', padding: '8px 12px', borderRadius: 10, fontSize: 13, fontWeight: 'bold', marginBottom: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
           <span>{myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span>🏪 {shopName}</span>
