@@ -15,6 +15,14 @@ export default function Home() {
     })
   }, [])
 
+  async function handleLogout() {
+    if (!confirm('Logout karna hai?')) return
+    await supabase.auth.signOut()
+    localStorage.removeItem('current_shop_id')
+    localStorage.removeItem('current_shop_name')
+    window.location.href = '/login'
+  }
+
   useEffect(() => {
     setShopName(getCurrentShopName())
     async function load() {
@@ -82,7 +90,10 @@ export default function Home() {
       <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 {shopName}</span>
-          <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>
+            <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
+          </div>
         </div>
         <h1 style={{ margin: 0, fontSize: 26 }}>📒 Bahi-Khata ERP</h1>
         <p style={{ margin: '6px 0 0', opacity: 0.8 }}>{shopName} - Complete Shop ERP</p>
