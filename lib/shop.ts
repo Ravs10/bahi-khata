@@ -2,17 +2,19 @@ export function getCurrentShopId() {
   if (typeof window === 'undefined') return ''
   return localStorage.getItem('current_shop_id') || ''
 }
+
 export function getCurrentShopName() {
   if (typeof window === 'undefined') return 'My Shop'
   return localStorage.getItem('current_shop_name') || 'My Shop'
 }
+
 export function setCurrentShop(name: string, id: string) {
   localStorage.setItem('current_shop_name', name)
   localStorage.setItem('current_shop_id', id)
   window.location.href = '/'
 }
 
-// SaaS Logic - Har Signup Owner hai apni duniya ka
+// SaaS Logic - Har Signup Apni Duniya ka Owner hai
 export async function getMyRole(supabase: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { role: 'guest', email: '', name: '', shopIds: [], userId: '' }
