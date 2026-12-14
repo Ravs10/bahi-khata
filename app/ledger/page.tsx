@@ -44,7 +44,8 @@ export default function Ledger() {
   async function doJama() {
     if (!selected || !jamaAmt) return alert('Enter Amount')
     const shopId = getCurrentShopId()
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, shop_id: shopId, type: 'jama', amount: Number(jamaAmt), note: jamaNote || 'Payment Received - At Shop' }])
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, shop_id: shopId, owner_id: user?.id, type: 'jama', amount: Number(jamaAmt), note: jamaNote || 'Payment Received - At Shop' }])
     if (error) return alert(error.message)
     alert(`✅ ₹${jamaAmt} Received - ${selected.name}`); setJamaAmt(''); setJamaNote(''); load()
   }
@@ -52,21 +53,22 @@ export default function Ledger() {
   async function doUdhaar() {
     if (!selected || !udhaarAmt) return alert('Enter Amount')
     const shopId = getCurrentShopId()
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, shop_id: shopId, type: 'udhaar', amount: Number(udhaarAmt), note: udhaarNote || 'Credit Given - At Shop' }])
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selected.id, shop_id: shopId, owner_id: user?.id, type: 'udhaar', amount: Number(udhaarAmt), note: udhaarNote || 'Credit Given - At Shop' }])
     if (error) return alert(error.message)
     alert(`🔴 ₹${udhaarAmt} Udhaar Added - ${selected.name}`); setUdhaarAmt(''); setUdhaarNote(''); setShowAddUdhaar(false); load()
   }
 
   async function delEntry(id: string) {
     if (!confirm('Delete this entry? Balance will change.')) return
-    await supabase.from('ledger').delete().eq('id', id)
+    await supabase.from('ledger').delete().eq('id', id).eq('shop_id', getCurrentShopId())
     load()
   }
 
   function startEdit(r: any) { setEditingId(r.id); setEditAmt(String(r.amount)); setEditNote(r.note || ''); setEditType(r.type) }
   async function saveEdit(id: string) {
     if (!editAmt || Number(editAmt) <= 0) return alert('Enter Amount')
-    const { error } = await supabase.from('ledger').update({ amount: Number(editAmt), note: editNote, type: editType }).eq('id', id)
+    const { error } = await supabase.from('ledger').update({ amount: Number(editAmt), note: editNote, type: editType }).eq('id', id).eq('shop_id', getCurrentShopId())
     if (error) return alert(error.message)
     setEditingId(null); load()
   }
