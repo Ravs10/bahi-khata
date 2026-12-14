@@ -14,6 +14,11 @@ export function setCurrentShop(name: string, id: string) {
   window.location.href = '/'
 }
 
+export function clearCurrentShop() {
+  localStorage.removeItem('current_shop_id')
+  localStorage.removeItem('current_shop_name')
+}
+
 // SaaS Logic - Har Signup Apni Duniya ka Owner hai
 export async function getMyRole(supabase: any) {
   const { data: { user } } = await supabase.auth.getUser()
@@ -27,12 +32,22 @@ export async function getMyRole(supabase: any) {
   }
 
   // 2. Nahi toh - Ye Naya Owner hai - Apni duniya ka Owner - Chahe uski 0 dukaan ho
-  return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id }
+  // 3. Apni khud ki dukaan nikaalo - Sirf owner_id se
+  const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', user.id)
+  return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: (myShops || []).map((s: any) => s.id), userId: user.id }
 }
 
 export async function fixShopForCurrentUser(supabase: any) {
   const my = await getMyRole(supabase)
-  if (my.role === 'owner') return
+  if (my.role === 'owner') {
+    // Owner hai - Agar LocalStorage me kisi aur ki dukaan padi hai, toh hata do
+    const curId = getCurrentShopId()
+    if (curId && !my.shopIds.includes(curId)) {
+      clearCurrentShop()
+      return
+    }
+    return
+  }
   if (my.shopIds.length === 0) return
   if (getCurrentShopId() !== my.shopIds[0]) {
     const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
