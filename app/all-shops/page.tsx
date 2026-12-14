@@ -11,11 +11,14 @@ export default function AllShops() {
   const [mode, setMode] = useState<'today' | 'month' | 'all'>('all')
 
   async function load() {
-    const { data: s } = await supabase.from('shops').select('*').order('created_at')
-    const { data: p } = await supabase.from('products').select('*')
-    const { data: c } = await supabase.from('customers').select('*')
-    const { data: l } = await supabase.from('ledger').select('*')
-    const { data: e } = await supabase.from('expenses').select('*')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { window.location.href = '/login'; return }
+    // 🔒 FIX: Sirf apni dukaan - owner_id se - Dusre Owner ka kuch nahi aayega
+    const { data: s } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
+    const { data: p } = await supabase.from('products').select('*').eq('owner_id', user.id)
+    const { data: c } = await supabase.from('customers').select('*').eq('owner_id', user.id)
+    const { data: l } = await supabase.from('ledger').select('*').eq('owner_id', user.id)
+    const { data: e } = await supabase.from('expenses').select('*').eq('owner_id', user.id)
     setShops(s || []); setProducts(p || []); setCustomers(c || []); setLedger(l || []); setExpenses(e || [])
   }
   useEffect(() => { load() }, [])
@@ -32,7 +35,6 @@ export default function AllShops() {
   }
   const range = getDateRange()
 
-  // Har Dukaan ka Hisab
   const perShop = shops.map((s: any) => {
     const shopLedger = ledger.filter((x: any) => x.shop_id === s.id && (x.created_at || '').slice(0, 10) >= range.start && (x.created_at || '').slice(0, 10) <= range.end)
     const shopProducts = products.filter((x: any) => x.shop_id === s.id)
@@ -49,7 +51,6 @@ export default function AllShops() {
     const stockValue = shopProducts.reduce((a: number, b: any) => a + Number(b.price) * Number(b.stock), 0)
     const lowCount = shopProducts.filter((p: any) => Number(p.stock) <= 5).length
 
-    // Pending - Saare Ledger se, sirf is dukaan ke Customers ka
     let pending = 0, pendingCount = 0
     shopCustomers.forEach((c: any) => {
       const rows = ledger.filter((x: any) => x.customer_id === c.id && x.shop_id === s.id)
@@ -70,7 +71,6 @@ export default function AllShops() {
     }
   }).sort((a: any, b: any) => b.totalSales - a.totalSales)
 
-  // TOTAL - Sab Dukaan Milake
   const total = {
     sales: perShop.reduce((a: number, b: any) => a + b.totalSales, 0),
     cashSales: perShop.reduce((a: number, b: any) => a + b.cashSales, 0),
@@ -117,7 +117,6 @@ export default function AllShops() {
         <button onClick={() => setMode('all')} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'all' ? '#0f172a' : '#fff', color: mode === 'all' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>♾️ All Time</button>
       </div>
 
-      {/* TOTAL CARD */}
       <div style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, marginTop: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div><small style={{ opacity: 0.8 }}>TOTAL - {shops.length} Dukaan Milake - {range.label}</small><h1 style={{ margin: '6px 0 2px', fontSize: 36 }}>₹{total.sales} <span style={{ fontSize: 16, opacity: 0.7 }}>Sale</span></h1><p style={{ margin: 0, fontSize: 13, opacity: 0.85 }}>Cash ₹{total.cashSales} + Credit ₹{total.creditSales} • Old Collection ₹{total.oldCollection} • Cash In Hand ₹{total.cashInHand}</p></div>
@@ -132,7 +131,6 @@ export default function AllShops() {
         <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Stock Value</small><h2 style={{ margin: '4px 0 0' }}>₹{total.stockValue}</h2></div>
       </div>
 
-      {/* HAR DUKAAN KA CARD */}
       <h3 style={{ margin: '18px 0 10px' }}>🏪 Har Dukaan ka Hisab - {range.label} - Sabse Zyada Sale wali upar</h3>
       {perShop.map((s: any) => (
         <div key={s.id} style={{ background: '#fff', padding: 16, borderRadius: 14, marginBottom: 12, borderLeft: `6px solid ${s.totalSales >= maxSales * 0.8 ? '#16a34a' : '#0f172a'}` }}>
