@@ -160,6 +160,15 @@ export default function SuperAdmin() {
       <h1 style={{ margin: '8px 0 2px' }}>👑 SUPER ADMIN PANEL</h1>
       <p style={{ color: '#64748b', margin: '0 0 12px' }}>Tu hai: {me?.email}</p>
 
+      {/* 👇 👇 👇 YAHI LAGAYA HAI - PAYMENT PENDING WALA LAAL BANNER 👇 👇 👇 */}
+      {pendingPay > 0 && (
+        <div style={{ background: '#dc2626', color: '#fff', padding: '14px', borderRadius: 12, marginBottom: 12, textAlign: 'center', fontWeight: 'bold' }}>
+          🔔 {pendingPay} Payment Pending Hai! Tap karke Dekho →
+          <button onClick={() => setTab('pay')} style={{ background: '#fff', color: '#dc2626', border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', marginLeft: 10 }}>💰 Payments Dekho</button>
+        </div>
+      )}
+      {/* 👆 👆 👆 BANNER KHATAM 👆 👆 👆 */}
+
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         {tabBtn('dash', '📊 Live Dashboard')}
         {tabBtn('pay', `💰 Payments (${pendingPay} Pending)`)}
