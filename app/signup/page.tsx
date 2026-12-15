@@ -23,7 +23,17 @@ export default function Signup() {
     setLoading(false)
     if (error) return alert(error.message)
     if (data.user) {
-      alert(`✅ Account ban gaya ${name}! Ab Login karo`)
+      // 👑 SUPER ADMIN - Signup ke baad - Profile banao - 7 Din Trial
+      await supabase.from('profiles').insert({
+        id: data.user.id,
+        email: data.user.email,
+        full_name: name,
+        role: 'owner',
+        status: 'trial',
+        plan: 'trial',
+        plan_expiry: new Date(Date.now() + 7*24*60*60*1000).toISOString().slice(0,10)
+      })
+      alert(`✅ Account ban gaya ${name}! 7 Din Free Trial mil gaya - Ab Login karo`)
       window.location.href = '/login'
     }
   }
