@@ -11,6 +11,7 @@ export default function Home() {
   const [myRole, setMyRole] = useState('owner')
   const [myEmail, setMyEmail] = useState('')
   const [pendingApprovals, setPendingApprovals] = useState(0)
+  const [planInfo, setPlanInfo] = useState<any>(null)
 
   useEffect(() => {
     async function init() {
@@ -23,6 +24,7 @@ export default function Home() {
         window.location.href = '/login'
         return
       }
+      setPlanInfo((planCheck as any).profile || null)
       // PEHLE fix karo - purani dukaan hatao - FIR data uthao
       await fixShopForCurrentUser(supabase)
       const my = await getMyRole(supabase)
@@ -138,6 +140,12 @@ export default function Home() {
           <span style={{ background: '#dc2626', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🔴 Pending ₹{stats.pending} ({stats.pendingCount} Customers)</span>
         </div>
       </div>
+
+      {planInfo && planInfo.role !== 'super_admin' && (
+        <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
+          {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000*60*60*24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry} - Plan lene ke liye Admin se Contact karo` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
+        </div>
+      )}
 
       <div style={{ textAlign: 'center' }}>
         <span className="dash-title">✨ DASHBOARD ✨</span>
