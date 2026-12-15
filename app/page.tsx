@@ -12,6 +12,24 @@ export default function Home() {
   const [myEmail, setMyEmail] = useState('')
   const [pendingApprovals, setPendingApprovals] = useState(0)
   const [planInfo, setPlanInfo] = useState<any>(null)
+  const [notices, setNotices] = useState<any[]>([])
+  const [now, setNow] = useState(Date.now())
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+
+  function timeLeft(exp: string) {
+    const diff = new Date(exp).getTime() - now
+    if (diff <= 0) return '⏰ Khatam!'
+    const d = Math.floor(diff / (1000 * 60 * 60 * 24))
+    const h = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60))
+    const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
+    const s = Math.floor((diff % (1000 * 60)) / 1000)
+    if (d > 0) return `⏰ ${d} Din ${h} Ghanta ${m} Min Bache`
+    return `⏰ ${h} Ghanta ${m} Min ${s} Sec Bache`
+  }
 
   useEffect(() => {
     async function init() {
@@ -25,6 +43,9 @@ export default function Home() {
         return
       }
       setPlanInfo((planCheck as any).profile || null)
+      // NOTICE - Super Admin ka - Mere liye ya Sabke liye - Expire nahi hua wala hi
+      const { data: myNotices } = await supabase.from('admin_notices').select('*').or(`owner_id.eq.${user.id},is_global.eq.true`).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
+      setNotices(myNotices || [])
       // PEHLE fix karo - purani dukaan hatao - FIR data uthao
       await fixShopForCurrentUser(supabase)
       const my = await getMyRole(supabase)
@@ -152,6 +173,15 @@ export default function Home() {
           {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000*60*60*24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry} - Plan lene ke liye Admin se Contact karo` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
         </div>
       )}
+
+      {notices.map((n: any) => (
+        <div key={n.id} style={{ background: '#dc2626', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, textAlign: 'center' }}>
+          <div style={{ fontWeight: 'bold', fontSize: 14 }}>📢 {n.title}</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>{n.message}</div>
+          {n.offer && <div style={{ background: '#fff', color: '#dc2626', display: 'inline-block', padding: '4px 10px', borderRadius: 20, fontWeight: 'bold', fontSize: 12, marginTop: 6 }}>🎁 {n.offer}</div>}
+          <div className="blink" style={{ fontSize: 13, fontWeight: 'bold', marginTop: 6 }}>{timeLeft(n.expires_at)}</div>
+        </div>
+      ))}
 
       <div style={{ textAlign: 'center' }}>
         <span className="dash-title">✨ DASHBOARD ✨</span>
