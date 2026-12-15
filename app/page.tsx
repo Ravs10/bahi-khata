@@ -141,6 +141,12 @@ export default function Home() {
         </div>
       </div>
 
+      {planInfo && planInfo.role === 'super_admin' && (
+        <a href="/super-admin" style={{ display: 'block', background: '#0f172a', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none' }}>
+          👑 TU SUPER ADMIN HAI - Sab Owner ka Control - Tap karke Super Admin Panel Khol →
+        </a>
+      )}
+
       {planInfo && planInfo.role !== 'super_admin' && (
         <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
           {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000*60*60*24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry} - Plan lene ke liye Admin se Contact karo` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
