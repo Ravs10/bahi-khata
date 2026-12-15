@@ -35,9 +35,9 @@ export default function Home() {
     async function init() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login'; return }
-      const planCheck = await checkPlan()
+            const planCheck = await checkPlan()
       if (!planCheck.allowed) {
-        if (planCheck.reason === 'expired') alert('⏰ 7 Din Trial Khatam! Plan lene ke liye Admin se Contact karo - 9912345678')
+        if (planCheck.reason === 'expired') { alert('⏰ Plan Khatam! Pay Page pe le ja raha hu - Wahan se Renew karo!'); window.location.href = '/pay'; return }
         if (planCheck.reason === 'blocked') alert('🚫 Tera Account Block hai! Admin se Contact karo')
         window.location.href = '/login'
         return
