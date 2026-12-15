@@ -48,6 +48,16 @@ export default function SuperAdmin() {
   const todayRevenue = payments.filter(p => p.status === 'approved' && (p.created_at || '').slice(0, 10) === today).reduce((a, b) => a + Number(b.amount || 0), 0)
   const pendingPay = payments.filter(p => p.status === 'pending').length
 
+  // ===== 👇👇👇 YAHI ADD KIYA HAI - 1. EXPIRING SOON WALA CALC 👇👇👇 =====
+  // ===== 3 DIN PEHLE EXPIRE HONE WALE =====
+  const expiringSoon = users.filter(u => {
+    if (u.role === 'super_admin' || !u.plan_expiry) return false
+    const diff = new Date(u.plan_expiry).getTime() - Date.now()
+    const days = Math.ceil(diff / (1000 * 60 * 60 * 24))
+    return diff > 0 && days <= 3
+  })
+  // ===== 👆👆👆 CALC KHATAM 👆👆👆 =====
+
   // ===== PAYMENT VERIFY =====
   async function approvePayment(p: any) {
     if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
@@ -180,6 +190,27 @@ export default function SuperAdmin() {
       {/* ===== 1. LIVE DASHBOARD ===== */}
       {tab === 'dash' && (
         <div>
+          {/* 👇 👇 👇 YAHI ADD KIYA HAI - 2. 3 DIN WALA BANNER - DASH KE SABSE UPAR 👇 👇 👇 */}
+          {expiringSoon.length > 0 && (
+            <div style={{ background: '#dc2626', color: '#fff', padding: 14, borderRadius: 12, marginBottom: 12 }}>
+              <h3 style={{ margin: '0 0 8px' }}>⚠️ {expiringSoon.length} Owner ka Plan 3 Din me Khatam hone wala hai - Abhi Notify karo!</h3>
+              {expiringSoon.map(u => {
+                const days = Math.ceil((new Date(u.plan_expiry).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+                return (
+                  <div key={u.id} style={{ background: 'rgba(255,255,255,0.15)', padding: '10px', borderRadius: 8, marginBottom: 6, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: 13 }}>
+                    <span><b>{u.email}</b> - {u.plan} - {days} Din bache - Expiry: {new Date(u.plan_expiry).toLocaleString('en-IN')}</span>
+                    <span style={{ display: 'flex', gap: 6 }}>
+                      <button onClick={() => { setTab('notice'); setTarget(u.id); setTitle('⚠️ Plan Khatam Hone Wala Hai!'); setMsg(`Tera Plan ${days} Din me Khatam ho jayega - Abhi Renew karo nahi toh App band ho jayegi!`); setOffer('Renew karo - Plan On rakho!') }} style={{ background: '#fff', color: '#dc2626', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>📢 Notify Karo</button>
+                      <button onClick={() => extendPlan(u, 30)} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>+30 Din</button>
+                      <button onClick={() => openShop(u)} style={{ background: '#0f172a', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>👁️ Dekho</button>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {/* 👆 👆 👆 3 DIN WALA BANNER KHATAM 👆 👆 👆 */}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div style={{ background: '#16a34a', color: '#fff', padding: 16, borderRadius: 12 }}><small>💰 Total Kamai</small><h2 style={{ margin: '4px 0 0' }}>₹{totalRevenue}</h2><small>Aaj: ₹{todayRevenue}</small></div>
             <div style={{ background: '#0f172a', color: '#fff', padding: 16, borderRadius: 12 }}><small>👥 Total Owners</small><h2 style={{ margin: '4px 0 0' }}>{owners.length}</h2><small>Aaj Naye: {newToday}</small></div>
