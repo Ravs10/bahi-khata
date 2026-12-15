@@ -163,16 +163,27 @@ export default function Home() {
       </div>
 
       {planInfo && planInfo.role === 'super_admin' && (
-        <a href="/super-admin" style={{ display: 'block', background: '#0f172a', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none' }}>
-          👑 TU SUPER ADMIN HAI - Sab Owner ka Control - Tap karke Super Admin Panel Khol →
-        </a>
-      )}
+  <a href="/super-admin" style={{ display: 'block', background: '#0f172a', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none' }}>
+    👑 TU SUPER ADMIN HAI - Sab Owner ka Control - Tap karke Super Admin Panel Khol →
+  </a>
+)}
 
-      {planInfo && planInfo.role !== 'super_admin' && (
-        <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
-          {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000*60*60*24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry} - Plan lene ke liye Admin se Contact karo` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
-        </div>
-      )}
+{planInfo && planInfo.role !== 'super_admin' && (
+  <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
+    {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000*60*60*24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry}` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
+
+    {/* 👇 YAHI LAGAYA HAI - PAY BUTTON */}
+    {planInfo.status !== 'blocked' && (
+      <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>
+        💰 Plan Renew / Pay Karo →
+      </a>
+    )}
+
+    {planInfo.status === 'trial' && (
+      <div style={{ fontSize: 11, fontWeight: 'normal', marginTop: 6, color: '#92400e' }}>Trial khatam hone se pehle Pay karo - Nahi toh App band ho jayegi!</div>
+    )}
+  </div>
+)}
 
       {notices.map((n: any) => (
         <div key={n.id} style={{ background: '#dc2626', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, textAlign: 'center' }}>
