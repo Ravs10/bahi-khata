@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole } from '../lib/shop'
+import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan } from '../lib/shop'
 
 export default function Home() {
   const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
@@ -16,6 +16,13 @@ export default function Home() {
     async function init() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login'; return }
+      const planCheck = await checkPlan()
+      if (!planCheck.allowed) {
+        if (planCheck.reason === 'expired') alert('⏰ 7 Din Trial Khatam! Plan lene ke liye Admin se Contact karo - 9912345678')
+        if (planCheck.reason === 'blocked') alert('🚫 Tera Account Block hai! Admin se Contact karo')
+        window.location.href = '/login'
+        return
+      }
       // PEHLE fix karo - purani dukaan hatao - FIR data uthao
       await fixShopForCurrentUser(supabase)
       const my = await getMyRole(supabase)
