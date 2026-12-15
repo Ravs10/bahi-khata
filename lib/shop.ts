@@ -1,3 +1,17 @@
+import { supabase } from './supabase'
+
+// 👑 SUPER ADMIN GUARD - Plan Check - Trial / Block / Expired
+export async function checkPlan() {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { allowed: false }
+  const { data: p } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  if (!p) return { allowed: true } // Purana Owner - Profile nahi hai toh chalne do
+  if (p.role === 'super_admin') return { allowed: true, profile: p }
+  if (p.status === 'blocked') return { allowed: false, reason: 'blocked', profile: p }
+  if (p.plan_expiry && new Date(p.plan_expiry) < new Date()) return { allowed: false, reason: 'expired', profile: p }
+  return { allowed: true, profile: p }
+}
+
 export function getCurrentShopId() {
   if (typeof window === 'undefined') return ''
   return localStorage.getItem('current_shop_id') || ''
