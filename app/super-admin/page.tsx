@@ -4,16 +4,22 @@ import { supabase } from '../../lib/supabase'
 import { checkPlan } from '../../lib/shop'
 
 export default function SuperAdmin() {
+  const [tab, setTab] = useState('dash')
   const [users, setUsers] = useState<any[]>([])
+  const [payments, setPayments] = useState<any[]>([])
+  const [notices, setNotices] = useState<any[]>([])
   const [me, setMe] = useState<any>(null)
-  const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all')
   const [target, setTarget] = useState('all')
   const [title, setTitle] = useState('')
   const [msg, setMsg] = useState('')
   const [offer, setOffer] = useState('')
   const [hours, setHours] = useState('24')
-  const [notices, setNotices] = useState<any[]>([])
+  // Impersonate
+  const [viewOwner, setViewOwner] = useState<any>(null)
+  const [viewData, setViewData] = useState<any>({ products: [], customers: [], ledger: [], shops: [] })
+  const [viewStats, setViewStats] = useState({ sale: 0, pending: 0, products: 0, customers: 0 })
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -22,79 +28,119 @@ export default function SuperAdmin() {
     const myProfile = (chk as any).profile
     setMe(myProfile)
     if (myProfile?.role !== 'super_admin') { alert('🚫 Tu Super Admin nahi hai!'); window.location.href = '/'; return }
-    const { data } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
-    setUsers(data || [])
+    const { data: u } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
+    setUsers(u || [])
+    const { data: p } = await supabase.from('payments').select('*').order('created_at', { ascending: false })
+    setPayments(p || [])
     const { data: n } = await supabase.from('admin_notices').select('*').order('created_at', { ascending: false })
     setNotices(n || [])
   }
   useEffect(() => { load() }, [])
 
-  // 1. BLOCK / UNBLOCK
-  async function toggleBlock(u: any) {
-    const newStatus = u.status === 'blocked' ? 'active' : 'blocked'
-    if (!confirm(`${u.email} ko ${newStatus === 'blocked' ? 'BLOCK' : 'UNBLOCK'} karna hai?`)) return
-    await supabase.from('profiles').update({ status: newStatus }).eq('id', u.id)
-    alert('✅ Ho gaya!'); load()
+  // ===== LIVE DASHBOARD CALC =====
+  const today = new Date().toISOString().slice(0, 10)
+  const owners = users.filter(u => u.role === 'owner')
+  const trial = users.filter(u => u.status === 'trial').length
+  const paid = users.filter(u => u.status === 'active' && u.role !== 'super_admin').length
+  const blocked = users.filter(u => u.status === 'blocked').length
+  const newToday = users.filter(u => (u.created_at || '').slice(0, 10) === today).length
+  const totalRevenue = payments.filter(p => p.status === 'approved').reduce((a, b) => a + Number(b.amount || 0), 0)
+  const todayRevenue = payments.filter(p => p.status === 'approved' && (p.created_at || '').slice(0, 10) === today).reduce((a, b) => a + Number(b.amount || 0), 0)
+  const pendingPay = payments.filter(p => p.status === 'pending').length
+
+  // ===== PAYMENT VERIFY =====
+  async function approvePayment(p: any) {
+    if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
+    const newExpiry = new Date(Date.now() + Number(p.days) * 24 * 60 * 60 * 1000).toISOString()
+    await supabase.from('payments').update({ status: 'approved' }).eq('id', p.id)
+    await supabase.from('profiles').update({ status: 'active', plan: p.plan || 'paid', plan_expiry: newExpiry }).eq('id', p.owner_id)
+    alert('✅ Payment Approve - Plan On ho gaya!')
+    load()
+  }
+  async function rejectPayment(p: any) {
+    if (!confirm('Reject karna hai?')) return
+    await supabase.from('payments').update({ status: 'rejected' }).eq('id', p.id)
+    load()
+  }
+  async function manualPayment() {
+    const email = prompt('Kis Owner ka Payment hai? Email daalo:')
+    const amt = prompt('Kitne Rupaye aaye?', '999')
+    const days = prompt('Kitne Din ka Plan?', '30')
+    const utr = prompt('UTR / Cash / Note daalo:', 'Cash')
+    if (!email || !amt) return
+    const u = users.find(x => x.email?.toLowerCase() === email.toLowerCase())
+    if (!u) return alert('Owner nahi mila!')
+    await supabase.from('payments').insert({ owner_id: u.id, owner_email: u.email, amount: Number(amt), method: 'Manual', utr, plan: 'paid', days: Number(days), status: 'approved' })
+    const newExpiry = new Date(Date.now() + Number(days) * 24 * 60 * 60 * 1000).toISOString()
+    await supabase.from('profiles').update({ status: 'active', plan: 'paid', plan_expiry: newExpiry }).eq('id', u.id)
+    alert('✅ Manual Payment Add ho gaya - Plan On!')
+    load()
   }
 
-  // 2. ROLE CHANGE
+  // ===== IMPERSONATE - Kisi ki Dukaan Dekho =====
+  async function openShop(u: any) {
+    setViewOwner(u)
+    setTab('view')
+    const { data: pro } = await supabase.from('products').select('*').eq('owner_id', u.id)
+    const { data: cus } = await supabase.from('customers').select('*').eq('owner_id', u.id)
+    const { data: led } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
+    const { data: sh } = await supabase.from('shops').select('*').eq('owner_id', u.id)
+    const ledger = led || []
+    const sale = ledger.filter((x: any) => (x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    let pending = 0
+    ;(cus || []).forEach((c: any) => {
+      const rows = ledger.filter((x: any) => x.customer_id === c.id)
+      const uu = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+      const jj = rows.filter((x: any) => x.type === 'jama' && !(x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+      if (uu - jj > 0) pending += (uu - jj)
+    })
+    setViewData({ products: pro || [], customers: cus || [], ledger: ledger, shops: sh || [] })
+    setViewStats({ sale, pending, products: (pro || []).length, customers: (cus || []).length })
+  }
+
+  // ===== OLD WALE - BLOCK / ROLE / DELETE / NOTICE =====
+  async function toggleBlock(u: any) {
+    const ns = u.status === 'blocked' ? 'active' : 'blocked'
+    if (!confirm(`${u.email} ko ${ns} karna hai?`)) return
+    await supabase.from('profiles').update({ status: ns }).eq('id', u.id); load()
+  }
   async function changeRole(u: any, role: string) {
     if (!confirm(`${u.email} ka Role ${role} karna hai?`)) return
-    await supabase.from('profiles').update({ role }).eq('id', u.id)
-    alert('✅ Role badal gaya!'); load()
+    await supabase.from('profiles').update({ role }).eq('id', u.id); load()
   }
-
-  // 3. PERMANENT DELETE - Sab kuch udao
   async function permanentDelete(u: any) {
     if (u.role === 'super_admin') return alert('🚫 Super Admin ko Delete nahi kar sakte!')
-    if (!confirm(`⚠️ PAKKA? ${u.email} ka Poora Data - Shop, Stock, Customer, Ledger SAB DELETE ho jayega! Wapas nahi aayega!`)) return
-    if (!confirm('DOBARA CONFIRM - Pakka Delete karna hai?')) return
+    if (!confirm(`⚠️ PAKKA? ${u.email} ka SAB DELETE ho jayega!`)) return
+    if (!confirm('DOBARA CONFIRM - Pakka Delete?')) return
     await supabase.from('admin_notices').delete().eq('owner_id', u.id)
+    await supabase.from('payments').delete().eq('owner_id', u.id)
     await supabase.from('products').delete().eq('owner_id', u.id)
     await supabase.from('customers').delete().eq('owner_id', u.id)
     await supabase.from('ledger').delete().eq('owner_id', u.id)
     await supabase.from('shops').delete().eq('owner_id', u.id)
     await supabase.from('profiles').delete().eq('id', u.id)
-    alert('🗑️ Permanent Delete ho gaya!')
-    load()
+    alert('🗑️ Delete ho gaya!'); load()
   }
-
-  // 4. ADD NEW OWNER / STAFF - Super Admin khud banaye
   async function addUser() {
-    const email = prompt('Naya Email daalo:')
-    const pass = prompt('Password daalo (min 6):')
+    const email = prompt('Naya Email:')
+    const pass = prompt('Password (min 6):')
     const role = prompt('Role - owner / manager / staff / super_admin', 'owner')
     if (!email || !pass) return
     const { data, error } = await supabase.auth.signUp({ email, password: pass })
     if (error) return alert(error.message)
-    // Profile bana do - 7 din trial ke saath
     await supabase.from('profiles').insert({ id: data.user?.id, email, role: role || 'owner', status: 'trial', plan: 'trial', plan_expiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() })
-    alert('✅ Naya User ban gaya!'); load()
+    alert('✅ Ban gaya!'); load()
   }
-
-  // 5. NOTICE + OFFER + TIMER - Ek ko ya Sabko
   async function sendNotice() {
     if (!title || !msg) return alert('Title + Message daalo!')
     const expires = new Date(Date.now() + Number(hours) * 60 * 60 * 1000).toISOString()
-    if (target === 'all') {
-      await supabase.from('admin_notices').insert({ owner_id: null, title, message: msg, offer, expires_at: expires, is_global: true })
-    } else {
-      await supabase.from('admin_notices').insert({ owner_id: target, title, message: msg, offer, expires_at: expires, is_global: false })
-    }
-    alert('📢 Notice bhej diya!')
-    setTitle(''); setMsg(''); setOffer(''); load()
+    if (target === 'all') await supabase.from('admin_notices').insert({ owner_id: null, title, message: msg, offer, expires_at: expires, is_global: true })
+    else await supabase.from('admin_notices').insert({ owner_id: target, title, message: msg, offer, expires_at: expires, is_global: false })
+    alert('📢 Bhej diya!'); setTitle(''); setMsg(''); setOffer(''); load()
   }
-
-  async function deleteNotice(id: string) {
-    if (!confirm('Notice hatana hai?')) return
-    await supabase.from('admin_notices').delete().eq('id', id)
-    load()
-  }
-
-  // 6. TRIAL / PLAN BADHAO
   async function extendPlan(u: any, days: number) {
-    const newExpiry = new Date(new Date(u.plan_expiry || Date.now()).getTime() + days * 24 * 60 * 60 * 1000).toISOString()
-    await supabase.from('profiles').update({ plan_expiry: newExpiry, status: 'active', plan: 'paid' }).eq('id', u.id)
+    const ne = new Date(new Date(u.plan_expiry || Date.now()).getTime() + days * 24 * 60 * 60 * 1000).toISOString()
+    await supabase.from('profiles').update({ plan_expiry: ne, status: 'active', plan: 'paid' }).eq('id', u.id)
     alert(`✅ ${days} Din badha diye!`); load()
   }
 
@@ -104,64 +150,152 @@ export default function SuperAdmin() {
     return true
   })
 
+  const tabBtn = (t: string, label: string) => (
+    <button onClick={() => setTab(t)} style={{ background: tab === t ? '#0f172a' : '#fff', color: tab === t ? '#fff' : '#0f172a', border: '1px solid #ddd', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>{label}</button>
+  )
+
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold' }}>← Dashboard</a>
       <h1 style={{ margin: '8px 0 2px' }}>👑 SUPER ADMIN PANEL</h1>
-      <p style={{ color: '#64748b', margin: '0 0 12px' }}>Tu hai: {me?.email} - Total Users: {users.length} - Owner: {users.filter(u => u.role === 'owner').length} - Staff: {users.filter(u => u.role !== 'owner' && u.role !== 'super_admin').length}</p>
+      <p style={{ color: '#64748b', margin: '0 0 12px' }}>Tu hai: {me?.email}</p>
 
-      {/* NOTICE + OFFER + TIMER */}
-      <div style={{ background: '#fff', padding: 16, borderRadius: 12, marginBottom: 12 }}>
-        <h3 style={{ margin: '0 0 8px' }}>📢 Notice / Payment Reminder / Offer bhejo + Timer</h3>
-        <select value={target} onChange={e => setTarget(e.target.value)} style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }}>
-          <option value="all">🌍 SAB Owners ko</option>
-          {users.map(u => <option key={u.id} value={u.id}>👤 Sirf {u.email} - {u.role}</option>)}
-        </select>
-        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Title - jaise: Payment Reminder / Diwali Offer" style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }} />
-        <input value={msg} onChange={e => setMsg(e.target.value)} placeholder="Message - jaise: Tera Plan 2 din me khatam ho raha hai, 999 me Renew karo" style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }} />
-        <input value={offer} onChange={e => setOffer(e.target.value)} placeholder="Offer - jaise: 20% OFF - Code DIWALI20" style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }} />
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <label style={{ fontSize: 13, fontWeight: 'bold' }}>⏰ Timer:</label>
-          <select value={hours} onChange={e => setHours(e.target.value)} style={{ padding: 10, borderRadius: 8 }}>
-            <option value="1">1 Ghanta</option><option value="6">6 Ghante</option><option value="12">12 Ghante</option><option value="24">24 Ghante - 1 Din</option><option value="72">3 Din</option><option value="168">7 Din</option><option value="720">30 Din</option>
-          </select>
-          <button onClick={sendNotice} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>📢 Bhejo</button>
-        </div>
-        {notices.map(n => (
-          <div key={n.id} style={{ background: '#fef9c3', padding: 10, borderRadius: 8, marginTop: 8, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 13 }}><b>{n.title}</b> - {n.message} {n.offer ? `| 🎁 ${n.offer}` : ''} | To: {n.is_global ? 'SAB' : n.owner_id} | Exp: {new Date(n.expires_at).toLocaleString('en-IN')}</span>
-            <button onClick={() => deleteNotice(n.id)} style={{ background: '#000', color: '#fff', border: 'none', borderRadius: 6, padding: '4px 8px', cursor: 'pointer' }}>✕</button>
-          </div>
-        ))}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        {tabBtn('dash', '📊 Live Dashboard')}
+        {tabBtn('pay', `💰 Payments (${pendingPay} Pending)`)}
+        {tabBtn('users', `👥 Users (${users.length})`)}
+        {tabBtn('notice', '📢 Notice / Offer')}
+        {viewOwner && tabBtn('view', `👁️ ${viewOwner.email} ki Dukaan`)}
       </div>
 
-      {/* FILTER + ADD */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Email se dhoondo..." style={{ flex: 1, minWidth: 200, padding: 10, borderRadius: 8, border: '1px solid #ddd' }} />
-        <select value={filter} onChange={e => setFilter(e.target.value)} style={{ padding: 10, borderRadius: 8 }}><option value="all">Sab</option><option value="owner">Owner</option><option value="manager">Manager</option><option value="staff">Staff</option><option value="super_admin">Super Admin</option></select>
-        <button onClick={addUser} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '10px 16px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>➕ Naya Owner / Staff Add karo</button>
-      </div>
-
-      {/* USERS LIST */}
-      {filtered.map(u => (
-        <div key={u.id} style={{ background: '#fff', padding: 14, borderRadius: 12, marginBottom: 10, border: u.status === 'blocked' ? '2px solid #dc2626' : '1px solid #e2e8f0' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-            <b>{u.email}</b>
-            <span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{u.role.toUpperCase()} - {u.status}</span>
+      {/* ===== 1. LIVE DASHBOARD ===== */}
+      {tab === 'dash' && (
+        <div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ background: '#16a34a', color: '#fff', padding: 16, borderRadius: 12 }}><small>💰 Total Kamai</small><h2 style={{ margin: '4px 0 0' }}>₹{totalRevenue}</h2><small>Aaj: ₹{todayRevenue}</small></div>
+            <div style={{ background: '#0f172a', color: '#fff', padding: 16, borderRadius: 12 }}><small>👥 Total Owners</small><h2 style={{ margin: '4px 0 0' }}>{owners.length}</h2><small>Aaj Naye: {newToday}</small></div>
+            <div style={{ background: '#fff', padding: 16, borderRadius: 12 }}><small>🎉 Trial wale</small><h2 style={{ margin: '4px 0 0' }}>{trial}</h2></div>
+            <div style={{ background: '#fff', padding: 16, borderRadius: 12 }}><small>✅ Paid wale</small><h2 style={{ margin: '4px 0 0' }}>{paid}</h2></div>
+            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 16, borderRadius: 12 }}><small>🚫 Blocked</small><h2 style={{ margin: '4px 0 0', color: 'red' }}>{blocked}</h2></div>
+            <div style={{ background: '#fef9c3', padding: 16, borderRadius: 12 }}><small>⏳ Payment Pending</small><h2 style={{ margin: '4px 0 0' }}>{pendingPay}</h2><small>Approve karna hai</small></div>
           </div>
-          <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')}</p>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <select value={u.role} onChange={e => changeRole(u, e.target.value)} style={{ padding: '6px 8px', borderRadius: 6 }}>
-              <option value="owner">👑 Owner</option><option value="manager">👔 Manager</option><option value="staff">👷 Staff</option><option value="super_admin">👑 Super Admin</option>
-            </select>
-            <button onClick={() => toggleBlock(u)} style={{ background: u.status === 'blocked' ? '#16a34a' : '#f59e0b', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>{u.status === 'blocked' ? '✅ Unblock' : '🚫 Block'}</button>
-            <button onClick={() => extendPlan(u, 30)} style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>+30 Din Plan</button>
-            <button onClick={() => extendPlan(u, 7)} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>+7 Din Trial</button>
-            <button onClick={() => permanentDelete(u)} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>🗑️ Permanent Delete</button>
+          <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 8px' }}>🆕 Naye 10 Owners - Jaldi Payment lo!</h3>
+            {owners.slice(0, 10).map(u => (
+              <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13, flexWrap: 'wrap', gap: 6 }}>
+                <span><b>{u.email}</b> - {u.status} - {new Date(u.created_at).toLocaleDateString('en-IN')}</span>
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <button onClick={() => openShop(u)} style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>👁️ Dukaan Dekho</button>
+                  <button onClick={() => extendPlan(u, 30)} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>+30 Din</button>
+                </span>
+              </div>
+            ))}
+          </div>
+          <button onClick={manualPayment} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '12px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginTop: 12 }}>💰 Manual Payment Add karo - Cash / UPI aaya toh</button>
+        </div>
+      )}
+
+      {/* ===== 2. PAYMENT VERIFY ===== */}
+      {tab === 'pay' && (
+        <div>
+          <button onClick={manualPayment} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '12px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginBottom: 12 }}>➕ Manual Payment Add karo</button>
+          {payments.length === 0 && <p style={{ textAlign: 'center', color: '#64748b' }}>Abhi koi Payment nahi aaya - Owner ko bol Payment karke UTR bheje</p>}
+          {payments.map(p => (
+            <div key={p.id} style={{ background: '#fff', padding: 14, borderRadius: 12, marginBottom: 10, border: p.status === 'pending' ? '2px solid #f59e0b' : '1px solid #eee' }}>
+              <b>{p.owner_email}</b> - ₹{p.amount} - {p.method} - UTR: {p.utr || '-'} - {p.days} Din - {new Date(p.created_at).toLocaleString('en-IN')}
+              <div style={{ marginTop: 6 }}><span style={{ background: p.status === 'approved' ? '#16a34a' : p.status === 'rejected' ? '#dc2626' : '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{p.status.toUpperCase()}</span></div>
+              {p.status === 'pending' && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  <button onClick={() => approvePayment(p)} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>✅ Approve - Plan On karo</button>
+                  <button onClick={() => rejectPayment(p)} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>❌ Reject</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ===== 3. USERS ===== */}
+      {tab === 'users' && (
+        <div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Email se dhoondo..." style={{ flex: 1, minWidth: 200, padding: 10, borderRadius: 8, border: '1px solid #ddd' }} />
+            <select value={filter} onChange={e => setFilter(e.target.value)} style={{ padding: 10, borderRadius: 8 }}><option value="all">Sab</option><option value="owner">Owner</option><option value="manager">Manager</option><option value="staff">Staff</option><option value="super_admin">Super Admin</option></select>
+            <button onClick={addUser} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '10px 16px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>➕ Add User</button>
+          </div>
+          {filtered.map(u => (
+            <div key={u.id} style={{ background: '#fff', padding: 14, borderRadius: 12, marginBottom: 10, border: u.status === 'blocked' ? '2px solid #dc2626' : '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}><b>{u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{u.role.toUpperCase()} - {u.status}</span></div>
+              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')}</p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button onClick={() => openShop(u)} style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>👁️ Dukaan Dekho</button>
+                <select value={u.role} onChange={e => changeRole(u, e.target.value)} style={{ padding: '6px 8px', borderRadius: 6 }}><option value="owner">👑 Owner</option><option value="manager">👔 Manager</option><option value="staff">👷 Staff</option><option value="super_admin">👑 Super Admin</option></select>
+                <button onClick={() => toggleBlock(u)} style={{ background: u.status === 'blocked' ? '#16a34a' : '#f59e0b', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>{u.status === 'blocked' ? '✅ Unblock' : '🚫 Block'}</button>
+                <button onClick={() => extendPlan(u, 30)} style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>+30 Din</button>
+                <button onClick={() => permanentDelete(u)} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>🗑️ Delete</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ===== 4. NOTICE ===== */}
+      {tab === 'notice' && (
+        <div style={{ background: '#fff', padding: 16, borderRadius: 12 }}>
+          <h3 style={{ margin: '0 0 8px' }}>📢 Notice / Payment Reminder / Offer + Timer</h3>
+          <select value={target} onChange={e => setTarget(e.target.value)} style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }}><option value="all">🌍 SAB ko</option>{users.map(u => <option key={u.id} value={u.id}>👤 Sirf {u.email} - {u.role}</option>)}</select>
+          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Title - jaise: Payment Reminder" style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }} />
+          <input value={msg} onChange={e => setMsg(e.target.value)} placeholder="Message" style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }} />
+          <input value={offer} onChange={e => setOffer(e.target.value)} placeholder="Offer - jaise: 20% OFF - Code DIWALI20" style={{ width: '100%', padding: 10, borderRadius: 8, marginBottom: 8 }} />
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <label style={{ fontSize: 13, fontWeight: 'bold' }}>⏰ Timer:</label>
+            <select value={hours} onChange={e => setHours(e.target.value)} style={{ padding: 10, borderRadius: 8 }}><option value="1">1 Ghanta</option><option value="6">6 Ghante</option><option value="12">12 Ghante</option><option value="24">24 Ghante</option><option value="72">3 Din</option><option value="168">7 Din</option><option value="720">30 Din</option></select>
+            <button onClick={sendNotice} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>📢 Bhejo</button>
+          </div>
+          {notices.map(n => (
+            <div key={n.id} style={{ background: '#fef9c3', padding: 10, borderRadius: 8, marginTop: 8, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 13 }}><b>{n.title}</b> - {n.message} {n.offer ? `| 🎁 ${n.offer}` : ''} | To: {n.is_global ? 'SAB' : n.owner_id} | Exp: {new Date(n.expires_at).toLocaleString('en-IN')}</span>
+              <button onClick={async () => { if (confirm('Hatana hai?')) { await supabase.from('admin_notices').delete().eq('id', n.id); load() } }} style={{ background: '#000', color: '#fff', border: 'none', borderRadius: 6, padding: '4px 8px', cursor: 'pointer' }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ===== 5. IMPERSONATE VIEW ===== */}
+      {tab === 'view' && viewOwner && (
+        <div>
+          <div style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12 }}>
+            <h2 style={{ margin: '0 0 4px' }}>👁️ Tu dekh raha hai: {viewOwner.email}</h2>
+            <p style={{ margin: 0, fontSize: 13, opacity: 0.8 }}>⚠️ Tu sirf dekh raha hai - Kuch badal nahi raha - Owner ka Password nahi chahiye!</p>
+            <p style={{ margin: '8px 0 0', fontSize: 13 }}>Shops: {viewData.shops.map((s: any) => s.name).join(', ') || 'Koi Shop nahi'}</p>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+            <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>💰 Total Sale</small><h2>₹{viewStats.sale}</h2></div>
+            <div style={{ background: '#fef2f2', padding: 14, borderRadius: 12 }}><small>🔴 Pending</small><h2 style={{ color: 'red' }}>₹{viewStats.pending}</h2></div>
+            <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>📦 Stock Items</small><h2>{viewStats.products}</h2></div>
+            <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>👥 Customers</small><h2>{viewStats.customers}</h2></div>
+          </div>
+          <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 8px' }}>📦 Iske Top Stock - 10</h3>
+            {viewData.products.slice(0, 10).map((p: any) => <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span>{p.name}</span><span>Stock: {p.stock} - ₹{p.price}</span></div>)}
+            {viewData.products.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Koi Stock nahi hai!</p>}
+          </div>
+          <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 8px' }}>👥 Iske Top Customers - 10 - Pending ke saath</h3>
+            {viewData.customers.slice(0, 10).map((c: any) => {
+              const rows = viewData.ledger.filter((x: any) => x.customer_id === c.id)
+              const uu = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+              const jj = rows.filter((x: any) => x.type === 'jama' && !(x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+              return <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span>{c.name} - {c.phone}</span><span style={{ color: (uu - jj) > 0 ? 'red' : 'green', fontWeight: 'bold' }}>Baki: ₹{uu - jj}</span></div>
+            })}
+            {viewData.customers.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Koi Customer nahi hai!</p>}
+          </div>
+          <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 8px' }}>📒 Last 10 Ledger Entries</h3>
+            {viewData.ledger.slice(-10).reverse().map((l: any) => <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span>{l.type} - {l.note}</span><span>₹{l.amount} - {new Date(l.created_at).toLocaleDateString('en-IN')}</span></div>)}
           </div>
         </div>
-      ))}
-      {filtered.length === 0 && <p style={{ textAlign: 'center', color: '#64748b' }}>Koi User nahi mila!</p>}
+      )}
     </div>
   )
 }
