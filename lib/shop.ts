@@ -7,8 +7,20 @@ export async function checkPlan() {
   const { data: p } = await supabase.from('profiles').select('*').eq('id', user.id).single()
   if (!p) return { allowed: true } // Purana Owner - Profile nahi hai toh chalne do
   if (p.role === 'super_admin') return { allowed: true, profile: p }
+
+  // 🚫 BLOCKED - Pay Page pe bhi nahi ja sakta - Pehle Admin se Unblock karwaye
   if (p.status === 'blocked') return { allowed: false, reason: 'blocked', profile: p }
-  if (p.plan_expiry && new Date(p.plan_expiry) < new Date()) return { allowed: false, reason: 'expired', profile: p }
+
+  // ⏰ EXPIRED - Lekin Pay Page pe jaane do - Nahi toh Pay karega kaise?
+  const isExpired = p.plan_expiry && new Date(p.plan_expiry) < new Date()
+  if (isExpired) {
+    const path = typeof window !== 'undefined' ? window.location.pathname : ''
+    // Agar Pay Page pe hai toh chalne do - Baaki sab jagah roko
+    if (path === '/pay' || path.startsWith('/pay')) {
+      return { allowed: true, reason: 'expired', profile: p }
+    }
+    return { allowed: false, reason: 'expired', profile: p }
+  }
   return { allowed: true, profile: p }
 }
 
@@ -39,6 +51,11 @@ export async function getMyRole(supabase: any) {
   if (!user) return { role: 'guest', email: '', name: '', shopIds: [], userId: '' }
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
 
+  // 👑 FIX - Agar Profile me Super Admin hai toh wahi batao - Owner mat batao
+  if (profile?.role === 'super_admin') {
+    return { role: 'super_admin', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id }
+  }
+
   // 1. Kisi ki dukaan me Staff / Manager hai? -> Toh wo Staff hai, Owner nahi
   const { data: members } = await supabase.from('shop_members').select('shop_id, role').eq('user_id', user.id)
   if (members && members.length > 0) {
@@ -48,11 +65,13 @@ export async function getMyRole(supabase: any) {
   // 2. Nahi toh - Ye Naya Owner hai - Apni duniya ka Owner - Chahe uski 0 dukaan ho
   // 3. Apni khud ki dukaan nikaalo - Sirf owner_id se
   const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', user.id)
-  return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: (myShops || []).map((s: any) => s.id), userId: user.id }
+  return { role: profile?.role || 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: (myShops || []).map((s: any) => s.id), userId: user.id }
 }
 
 export async function fixShopForCurrentUser(supabase: any) {
   const my = await getMyRole(supabase)
+  // 👑 Super Admin ki koi dukaan nahi - Uska Shop Fix mat karo
+  if (my.role === 'super_admin') return
   if (my.role === 'owner') {
     // Owner hai - Agar LocalStorage me kisi aur ki dukaan padi hai, toh hata do
     const curId = getCurrentShopId()
