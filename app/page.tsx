@@ -185,6 +185,24 @@ export default function Home() {
   </div>
 )}
 
+      {/* 👇 👇 👇 YAHI ADD KIYA HAI - 3 DIN PEHLE WALA AUTO WARNING - OWNER KE LIYE 👇 👇 👇 */}
+      {planInfo && planInfo.role !== 'super_admin' && planInfo.plan_expiry && (() => {
+        const diff = new Date(planInfo.plan_expiry).getTime() - now
+        const daysLeft = Math.ceil(diff / (1000 * 60 * 60 * 24))
+        if (diff <= 0) return null
+        if (daysLeft > 3) return null
+        return (
+          <div style={{ background: '#dc2626', color: '#fff', padding: '14px', borderRadius: 12, marginTop: 12, textAlign: 'center' }}>
+            <div style={{ fontWeight: 'bold', fontSize: 15 }}>⚠️ PLAN KHATAM HONE WALA HAI!</div>
+            <div style={{ fontSize: 13, marginTop: 4 }}>Tera Plan {daysLeft} Din me Khatam ho jayega - {new Date(planInfo.plan_expiry).toLocaleString('en-IN')}</div>
+            <div className="blink" style={{ fontSize: 14, fontWeight: 'bold', marginTop: 6 }}>{timeLeft(planInfo.plan_expiry)}</div>
+            <a href="/pay" style={{ display: 'block', background: '#fff', color: '#dc2626', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>💰 Abhi Renew Karo - Plan Chuno →</a>
+            <div style={{ fontSize: 11, marginTop: 6, opacity: 0.9 }}>Renew nahi kiya toh App band ho jayegi!</div>
+          </div>
+        )
+      })()}
+      {/* 👆 👆 👆 3 DIN WALA BANNER KHATAM 👆 👆 👆 */}
+
       {notices.map((n: any) => (
         <div key={n.id} style={{ background: '#dc2626', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, textAlign: 'center' }}>
           <div style={{ fontWeight: 'bold', fontSize: 14 }}>📢 {n.title}</div>
