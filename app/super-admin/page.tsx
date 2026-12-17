@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { checkPlan } from '../../lib/shop'
+import { checkPlan, startImpersonate } from '../../lib/shop'
 
 export default function SuperAdmin() {
   const [tab, setTab] = useState('dash')
@@ -20,6 +20,16 @@ export default function SuperAdmin() {
   const [viewOwner, setViewOwner] = useState<any>(null)
   const [viewData, setViewData] = useState<any>({ products: [], customers: [], ledger: [], shops: [] })
   const [viewStats, setViewStats] = useState({ sale: 0, pending: 0, products: 0, customers: 0 })
+  // ⭐ NAYA - Level 2 ke liye - Kuch Remove nahi kiya, Sirf Add kiya
+  const [allLedger, setAllLedger] = useState<any[]>([])
+  const [logs, setLogs] = useState<any[]>([])
+  const [logSearch, setLogSearch] = useState('')
+  const [selectedShopId, setSelectedShopId] = useState('')
+
+  // ⭐ NAYA - Admin ka Har Kaam Log karo
+  async function logAdmin(action: string, detail: string = '') {
+    try { await supabase.from('activity_logs').insert({ user_id: me?.id || null, user_email: me?.email || 'super_admin', shop_id: null, action, detail }) } catch (e) { }
+  }
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -34,6 +44,11 @@ export default function SuperAdmin() {
     setPayments(p || [])
     const { data: n } = await supabase.from('admin_notices').select('*').order('created_at', { ascending: false })
     setNotices(n || [])
+    // ⭐ NAYA - Top 10 + Logs ke liye Data
+    const { data: led } = await supabase.from('ledger').select('owner_id, shop_id, type, amount, note, customer_id, created_at')
+    setAllLedger(led || [])
+    const { data: lg } = await supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(100)
+    setLogs(lg || [])
   }
   useEffect(() => { load() }, [])
 
@@ -58,18 +73,33 @@ export default function SuperAdmin() {
   })
   // ===== 👆👆👆 CALC KHATAM 👆👆👆 =====
 
+  // ⭐ NAYA - Top 10 Dukaan Calc
+  const topShops = (() => {
+    const byShop: any = {}
+    allLedger.forEach((l: any) => {
+      if ((l.note || '').toLowerCase().includes('bill')) {
+        const key = l.shop_id || l.owner_id
+        if (!byShop[key]) byShop[key] = { sale: 0, owner_id: l.owner_id, shop_id: l.shop_id }
+        byShop[key].sale += Number(l.amount || 0)
+      }
+    })
+    return Object.values(byShop).sort((a: any, b: any) => b.sale - a.sale).slice(0, 10)
+  })()
+
   // ===== PAYMENT VERIFY =====
   async function approvePayment(p: any) {
     if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
     const newExpiry = new Date(Date.now() + Number(p.days) * 24 * 60 * 60 * 1000).toISOString()
     await supabase.from('payments').update({ status: 'approved' }).eq('id', p.id)
     await supabase.from('profiles').update({ status: 'active', plan: p.plan || 'paid', plan_expiry: newExpiry }).eq('id', p.owner_id)
+    await logAdmin('Payment Approve', `${p.owner_email} - ₹${p.amount} - ${p.days} Din`)
     alert('✅ Payment Approve - Plan On ho gaya!')
     load()
   }
   async function rejectPayment(p: any) {
     if (!confirm('Reject karna hai?')) return
     await supabase.from('payments').update({ status: 'rejected' }).eq('id', p.id)
+    await logAdmin('Payment Reject', `${p.owner_email} - ₹${p.amount}`)
     load()
   }
   async function manualPayment() {
@@ -83,6 +113,7 @@ export default function SuperAdmin() {
     await supabase.from('payments').insert({ owner_id: u.id, owner_email: u.email, amount: Number(amt), method: 'Manual', utr, plan: 'paid', days: Number(days), status: 'approved' })
     const newExpiry = new Date(Date.now() + Number(days) * 24 * 60 * 60 * 1000).toISOString()
     await supabase.from('profiles').update({ status: 'active', plan: 'paid', plan_expiry: newExpiry }).eq('id', u.id)
+    await logAdmin('Manual Payment', `${u.email} - ₹${amt} - ${days} Din`)
     alert('✅ Manual Payment Add ho gaya - Plan On!')
     load()
   }
@@ -91,6 +122,7 @@ export default function SuperAdmin() {
   async function openShop(u: any) {
     setViewOwner(u)
     setTab('view')
+    setSelectedShopId('')
     const { data: pro } = await supabase.from('products').select('*').eq('owner_id', u.id)
     const { data: cus } = await supabase.from('customers').select('*').eq('owner_id', u.id)
     const { data: led } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
@@ -106,17 +138,34 @@ export default function SuperAdmin() {
     })
     setViewData({ products: pro || [], customers: cus || [], ledger: ledger, shops: sh || [] })
     setViewStats({ sale, pending, products: (pro || []).length, customers: (cus || []).length })
+    await logAdmin('Dukaan Dekhi', `${u.email} ki Dukaan kholi`)
+  }
+
+  // ⭐ NAYA - Dukaan me Asli me Ghuso
+  function enterShop() {
+    if (!viewOwner) return
+    if (viewData.shops.length === 0) return alert('Is Owner ki koi Shop nahi hai!')
+    const shopId = selectedShopId || viewData.shops[0].id
+    const shop = viewData.shops.find((s: any) => s.id === shopId) || viewData.shops[0]
+    const shopName = shop.shop_name || shop.name || 'Shop'
+    if (!confirm(`👁️ ${viewOwner.email} ki Dukaan "${shopName}" me Ghusna hai? Upar Laal Patti aayegi - Wapas aane ke liye Wapas Jao dabana!`)) return
+    logAdmin('Impersonate - Dukaan me Ghusa', `${viewOwner.email} - ${shopName}`)
+    startImpersonate(shopName, shop.id, viewOwner.email)
   }
 
   // ===== OLD WALE - BLOCK / ROLE / DELETE / NOTICE =====
   async function toggleBlock(u: any) {
     const ns = u.status === 'blocked' ? 'active' : 'blocked'
     if (!confirm(`${u.email} ko ${ns} karna hai?`)) return
-    await supabase.from('profiles').update({ status: ns }).eq('id', u.id); load()
+    await supabase.from('profiles').update({ status: ns }).eq('id', u.id)
+    await logAdmin(ns === 'blocked' ? 'Owner Block' : 'Owner Unblock', u.email)
+    load()
   }
   async function changeRole(u: any, role: string) {
     if (!confirm(`${u.email} ka Role ${role} karna hai?`)) return
-    await supabase.from('profiles').update({ role }).eq('id', u.id); load()
+    await supabase.from('profiles').update({ role }).eq('id', u.id)
+    await logAdmin('Role Badla', `${u.email} -> ${role}`)
+    load()
   }
   async function permanentDelete(u: any) {
     if (u.role === 'super_admin') return alert('🚫 Super Admin ko Delete nahi kar sakte!')
@@ -129,6 +178,7 @@ export default function SuperAdmin() {
     await supabase.from('ledger').delete().eq('owner_id', u.id)
     await supabase.from('shops').delete().eq('owner_id', u.id)
     await supabase.from('profiles').delete().eq('id', u.id)
+    await logAdmin('Owner Delete', u.email)
     alert('🗑️ Delete ho gaya!'); load()
   }
   async function addUser() {
@@ -139,6 +189,7 @@ export default function SuperAdmin() {
     const { data, error } = await supabase.auth.signUp({ email, password: pass })
     if (error) return alert(error.message)
     await supabase.from('profiles').insert({ id: data.user?.id, email, role: role || 'owner', status: 'trial', plan: 'trial', plan_expiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() })
+    await logAdmin('Naya User Banaya', `${email} - ${role}`)
     alert('✅ Ban gaya!'); load()
   }
   async function sendNotice() {
@@ -146,11 +197,13 @@ export default function SuperAdmin() {
     const expires = new Date(Date.now() + Number(hours) * 60 * 60 * 1000).toISOString()
     if (target === 'all') await supabase.from('admin_notices').insert({ owner_id: null, title, message: msg, offer, expires_at: expires, is_global: true })
     else await supabase.from('admin_notices').insert({ owner_id: target, title, message: msg, offer, expires_at: expires, is_global: false })
+    await logAdmin('Notice Bheja', `${title} - To: ${target === 'all' ? 'SAB' : target}`)
     alert('📢 Bhej diya!'); setTitle(''); setMsg(''); setOffer(''); load()
   }
   async function extendPlan(u: any, days: number) {
     const ne = new Date(new Date(u.plan_expiry || Date.now()).getTime() + days * 24 * 60 * 60 * 1000).toISOString()
     await supabase.from('profiles').update({ plan_expiry: ne, status: 'active', plan: 'paid' }).eq('id', u.id)
+    await logAdmin('Plan Badhaya', `${u.email} - +${days} Din`)
     alert(`✅ ${days} Din badha diye!`); load()
   }
 
@@ -158,6 +211,12 @@ export default function SuperAdmin() {
     if (filter !== 'all' && u.role !== filter) return false
     if (search && !u.email?.toLowerCase().includes(search.toLowerCase())) return false
     return true
+  })
+  // ⭐ NAYA - Logs ka Filter
+  const filteredLogs = logs.filter(l => {
+    if (!logSearch) return true
+    const s = logSearch.toLowerCase()
+    return (l.user_email || '').toLowerCase().includes(s) || (l.action || '').toLowerCase().includes(s) || (l.detail || '').toLowerCase().includes(s)
   })
 
   const tabBtn = (t: string, label: string) => (
@@ -184,6 +243,7 @@ export default function SuperAdmin() {
         {tabBtn('pay', `💰 Payments (${pendingPay} Pending)`)}
         {tabBtn('users', `👥 Users (${users.length})`)}
         {tabBtn('notice', '📢 Notice / Offer')}
+        {tabBtn('logs', `📜 Activity Log (${logs.length})`)}
         {viewOwner && tabBtn('view', `👁️ ${viewOwner.email} ki Dukaan`)}
       </div>
 
@@ -219,6 +279,17 @@ export default function SuperAdmin() {
             <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 16, borderRadius: 12 }}><small>🚫 Blocked</small><h2 style={{ margin: '4px 0 0', color: 'red' }}>{blocked}</h2></div>
             <div style={{ background: '#fef9c3', padding: 16, borderRadius: 12 }}><small>⏳ Payment Pending</small><h2 style={{ margin: '4px 0 0' }}>{pendingPay}</h2><small>Approve karna hai</small></div>
           </div>
+
+          {/* ⭐ NAYA - Top 10 Dukaan */}
+          <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 8px' }}>🏆 Top 10 Dukaan - Sabse Zyada Sale</h3>
+            {topShops.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Bill wali Sale nahi hai!</p>}
+            {topShops.map((s: any, i: number) => {
+              const u = users.find(x => x.id === s.owner_id)
+              return <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span>#{i + 1} <b>{u?.email || s.owner_id}</b></span><b>₹{s.sale}</b></div>
+            })}
+          </div>
+
           <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>🆕 Naye 10 Owners - Jaldi Payment lo!</h3>
             {owners.slice(0, 10).map(u => (
@@ -301,13 +372,36 @@ export default function SuperAdmin() {
         </div>
       )}
 
+      {/* ⭐ NAYA - 4.5 Activity Log Tab */}
+      {tab === 'logs' && (
+        <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}>
+          <h3 style={{ margin: '0 0 8px' }}>📜 Activity Log - Kaun Kab Kya Kiya - Last 100</h3>
+          <input value={logSearch} onChange={e => setLogSearch(e.target.value)} placeholder="🔍 Email / Action se dhoondo - jaise: Bill, Delete, Block..." style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #ddd', marginBottom: 10 }} />
+          {filteredLogs.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Log nahi hai - Pehle Supabase me Table banao!</p>}
+          {filteredLogs.map((l: any) => (
+            <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13, flexWrap: 'wrap', gap: 6 }}>
+              <span><b>{l.user_email}</b> - {l.action} - {l.detail || ''}</span>
+              <span style={{ color: '#64748b' }}>{new Date(l.created_at).toLocaleString('en-IN')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* ===== 5. IMPERSONATE VIEW ===== */}
       {tab === 'view' && viewOwner && (
         <div>
           <div style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12 }}>
             <h2 style={{ margin: '0 0 4px' }}>👁️ Tu dekh raha hai: {viewOwner.email}</h2>
             <p style={{ margin: 0, fontSize: 13, opacity: 0.8 }}>⚠️ Tu sirf dekh raha hai - Kuch badal nahi raha - Owner ka Password nahi chahiye!</p>
-            <p style={{ margin: '8px 0 0', fontSize: 13 }}>Shops: {viewData.shops.map((s: any) => s.name).join(', ') || 'Koi Shop nahi'}</p>
+            <p style={{ margin: '8px 0 0', fontSize: 13 }}>Shops: {viewData.shops.map((s: any) => s.shop_name || s.name).join(', ') || 'Koi Shop nahi'}</p>
+            {/* ⭐ NAYA - Dukaan me Ghuso wala */}
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <select value={selectedShopId} onChange={e => setSelectedShopId(e.target.value)} style={{ padding: 10, borderRadius: 8, color: '#000', flex: 1, minWidth: 200 }}>
+                <option value="">-- Kaunsi Shop me Ghusna hai? --</option>
+                {viewData.shops.map((s: any) => <option key={s.id} value={s.id}>{s.shop_name || s.name}</option>)}
+              </select>
+              <button onClick={enterShop} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>🚀 Dukaan me Ghuso - Asli Dashboard Dekho</button>
+            </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
             <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>💰 Total Sale</small><h2>₹{viewStats.sale}</h2></div>
