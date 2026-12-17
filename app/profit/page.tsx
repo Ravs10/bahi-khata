@@ -48,10 +48,11 @@ export default function Profit() {
   })
   const catList = Object.entries(byCat).sort((a: any, b: any) => b[1] - a[1])
 
+  // ✅ FIX 1 - Last 6 Months me bhi Sirf Credit Bill ko Sale mano - Other Udhaar ko nahi
   function calcBizForMonth(m: string) {
     const rows = ledger.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const cred = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const cred = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     return cash + cred
   }
 
@@ -70,18 +71,21 @@ export default function Profit() {
   const last6Data = last6()
   const maxVal = Math.max(...last6Data.map((x: any) => Math.max(x.biz, x.exp, 1)), 1)
 
+  // ✅ FIX 2 - addExpense me owner_id bhi bhejo - Ledger jaisa - Policy kabhi na roke
   async function addExpense() {
     if (!title.trim() || !amount) return alert('Please enter Title and Amount')
     const shopId = getCurrentShopId()
-    const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount), shop_id: shopId }])
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount), shop_id: shopId, owner_id: user?.id }])
     if (error) return alert(error.message)
     setTitle(''); setAmount(''); setShowAdd(false); load()
     alert('✅ Expense Added Successfully')
   }
 
+  // ✅ FIX 3 - delExpense me shop_id Lock - Dusri Dukaan ka Expense Delete na ho
   async function delExpense(id: string) {
     if (!confirm('Delete this expense?')) return
-    await supabase.from('expenses').delete().eq('id', id)
+    await supabase.from('expenses').delete().eq('id', id).eq('shop_id', getCurrentShopId())
     load()
   }
 
