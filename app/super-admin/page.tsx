@@ -24,6 +24,7 @@ export default function SuperAdmin() {
   const [logSearch, setLogSearch] = useState('')
   const [selectedShopId, setSelectedShopId] = useState('')
   const [busy, setBusy] = useState(false)
+  const [debugMsg, setDebugMsg] = useState('')
 
   async function logAdmin(action: string, detail: string = '') {
     try { await supabase.from('activity_logs').insert({ user_id: me?.id || null, user_email: me?.email || 'super_admin', shop_id: null, action, detail }) } catch (e) { }
@@ -78,7 +79,6 @@ export default function SuperAdmin() {
     return Object.values(byShop).sort((a: any, b: any) => b.sale - a.sale).slice(0, 10)
   })()
 
-  // ✅ FIX 1 - Expiry - Bache hue Din Bachao - max(Purani Expiry, Aaj) + Days
   function calcNewExpiry(oldExpiry: any, days: number) {
     const oldTime = oldExpiry ? new Date(oldExpiry).getTime() : 0
     const base = Math.max(oldTime, Date.now())
@@ -89,7 +89,6 @@ export default function SuperAdmin() {
     if (busy) return
     if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
     setBusy(true)
-    // Owner ki Purani Expiry nikalo - Taaki Bache hue Din na gayab ho
     const ownerProfile = users.find((x: any) => x.id === p.owner_id)
     const newExpiry = calcNewExpiry(ownerProfile?.plan_expiry, Number(p.days))
     await supabase.from('payments').update({ status: 'approved' }).eq('id', p.id)
@@ -123,14 +122,58 @@ export default function SuperAdmin() {
     load()
   }
 
+  // ✅ UPDATED - openShop - 2 Raste se Dhoondhega - owner_id + shop_id
   async function openShop(u: any) {
     setViewOwner(u)
     setTab('view')
     setSelectedShopId('')
-    const { data: pro } = await supabase.from('products').select('*').eq('owner_id', u.id)
-    const { data: cus } = await supabase.from('customers').select('*').eq('owner_id', u.id)
-    const { data: led } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
-    const { data: sh } = await supabase.from('shops').select('*').eq('owner_id', u.id)
+    setDebugMsg('Loading... - ' + u.email + ' ka Data dhoondh raha hu...')
+    console.log('OPEN SHOP - Owner:', u.email, 'ID:', u.id)
+
+    // 1. Shops - owner_id se
+    const { data: sh, error: shErr } = await supabase.from('shops').select('*').eq('owner_id', u.id)
+    if (shErr) console.log('SHOPS ERROR:', shErr.message)
+    const shops = sh || []
+    const shopIds = shops.map((s: any) => s.id)
+    console.log('SHOPS MILI:', shops.length, shops)
+
+    // 2. Products / Customers / Ledger - Pehle owner_id se
+    const { data: pro1, error: proErr } = await supabase.from('products').select('*').eq('owner_id', u.id)
+    const { data: cus1, error: cusErr } = await supabase.from('customers').select('*').eq('owner_id', u.id)
+    const { data: led1, error: ledErr } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
+    let pro: any[] = pro1 || []
+    let cus: any[] = cus1 || []
+    let led: any[] = led1 || []
+
+    // 3. Agar owner_id se Khaali mila - Aur Shops mil gayi - Toh shop_id se try karo
+    // Kyunki Purana Data - Kabhi-Kabhi owner_id ke bina - Sirf shop_id se bana hota hai
+    if (shopIds.length > 0) {
+      if (pro.length === 0) {
+        const { data: pro2 } = await supabase.from('products').select('*').in('shop_id', shopIds)
+        if (pro2 && pro2.length > 0) pro = pro2
+      }
+      if (cus.length === 0) {
+        const { data: cus2 } = await supabase.from('customers').select('*').in('shop_id', shopIds)
+        if (cus2 && cus2.length > 0) cus = cus2
+      }
+      if (led.length === 0) {
+        const { data: led2 } = await supabase.from('ledger').select('*').in('shop_id', shopIds)
+        if (led2 && led2.length > 0) led = led2
+      }
+    }
+
+    // 4. Debug Msg - Screen pe bhi dikhega - Kya Mila Kya Nahi
+    let dbg = `Owner: ${u.email} | ID: ${u.id} | Shops: ${shops.length} | Products: ${pro.length} | Customers: ${cus.length} | Ledger: ${led.length}`
+    if (shErr) dbg += ` | SHOPS ERROR: ${shErr.message}`
+    if (proErr) dbg += ` | PRODUCTS ERROR: ${proErr.message}`
+    if (cusErr) dbg += ` | CUSTOMERS ERROR: ${cusErr.message}`
+    if (ledErr) dbg += ` | LEDGER ERROR: ${ledErr.message}`
+    if (shops.length === 0 && pro.length === 0 && cus.length === 0) {
+      dbg += ` | ⚠️ SAB KHAALI HAI - RLS ne Rok Diya Hoga - Supabase me Super Admin wali SQL Chalao!`
+    }
+    setDebugMsg(dbg)
+    console.log(dbg)
+
     const ledger = led || []
     const sale = ledger.filter((x: any) => (x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
     let pending = 0
@@ -140,14 +183,18 @@ export default function SuperAdmin() {
       const jj = rows.filter((x: any) => x.type === 'jama' && !(x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
       if (uu - jj > 0) pending += (uu - jj)
     })
-    setViewData({ products: pro || [], customers: cus || [], ledger: ledger, shops: sh || [] })
+    setViewData({ products: pro || [], customers: cus || [], ledger: ledger, shops: shops || [] })
     setViewStats({ sale, pending, products: (pro || []).length, customers: (cus || []).length })
     await logAdmin('Dukaan Dekhi', `${u.email} ki Dukaan kholi`)
   }
 
+  // ✅ UPDATED - enterShop - Ab Saaf-Saaf Batayega - Kyu Nahi Ghus Pa Raha
   function enterShop() {
     if (!viewOwner) return
-    if (viewData.shops.length === 0) return alert('Is Owner ki koi Shop nahi hai!')
+    if (viewData.shops.length === 0) {
+      alert(`⚠️ Is Owner ki koi Shop nahi mili!\n\nDebug: ${debugMsg}\n\n2 Kaam Karo:\n1. Supabase me Super Admin wali RLS SQL Chalao\n2. Supabase Table Editor me Shops Table me Dekho - Is Owner ki Dukaan hai ya Nahi - Aur uska owner_id - Profile wale id se Match ho raha hai ya Nahi`)
+      return
+    }
     const shopId = selectedShopId || viewData.shops[0].id
     const shop = viewData.shops.find((s: any) => s.id === shopId) || viewData.shops[0]
     const shopName = shop.shop_name || shop.name || 'Shop'
@@ -170,7 +217,6 @@ export default function SuperAdmin() {
     load()
   }
 
-  // ✅ FIX 2 - Permanent Delete - Ab 12 Table - Kachra nahi bachega
   async function permanentDelete(u: any) {
     if (u.role === 'super_admin') return alert('🚫 Super Admin ko Delete nahi kar sakte!')
     if (!confirm(`⚠️ PAKKA? ${u.email} ka SAB DELETE ho jayega!`)) return
@@ -178,16 +224,13 @@ export default function SuperAdmin() {
     if (busy) return
     setBusy(true)
     try {
-      // Pehle uski Dukaan ke ID nikalo - Taaki Shop-wise Table bhi saaf ho
       const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', u.id)
       const shopIds = (myShops || []).map((s: any) => s.id)
-
       await supabase.from('admin_notices').delete().eq('owner_id', u.id)
       await supabase.from('payments').delete().eq('owner_id', u.id)
       await supabase.from('products').delete().eq('owner_id', u.id)
       await supabase.from('customers').delete().eq('owner_id', u.id)
       await supabase.from('ledger').delete().eq('owner_id', u.id)
-      // ✅ NAYA - Shop-wise Table - Pehle chhoot jati thi
       if (shopIds.length > 0) {
         await supabase.from('expenses').delete().in('shop_id', shopIds)
         await supabase.from('shop_members').delete().in('shop_id', shopIds)
@@ -453,6 +496,19 @@ export default function SuperAdmin() {
               <button onClick={enterShop} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 18px' }}>🚀 Dukaan me Ghuso - Asli Dashboard Dekho</button>
             </div>
           </div>
+
+          {/* ✅ NAYA - Debug Box - Kyu 0 Dikh Raha Hai - Yehi Batayega */}
+          {debugMsg && (
+            <div className="card" style={{ background: '#fef9c3', border: '1px solid #f59e0b', marginTop: 12, fontSize: 12, lineHeight: 1.6, wordBreak: 'break-word' }}>
+              <b>🔍 Debug - Kyu 0 Dikh Raha Hai?</b><br />{debugMsg}
+              {viewData.shops.length === 0 && (
+                <div style={{ marginTop: 6, color: '#dc2626', fontWeight: 'bold' }}>
+                  👉 Supabase me Jao → SQL Editor → Super Admin wali RLS SQL Chalao → Fir Page Refresh karke Dobara Dukaan Dekho dabao
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="stats-grid" style={{ marginTop: 12 }}>
             <div className="card" style={{ background: '#fff' }}><small>💰 Total Sale</small><h2>₹{viewStats.sale}</h2></div>
             <div className="card" style={{ background: '#fef2f2' }}><small>🔴 Pending</small><h2 style={{ color: 'red' }}>₹{viewStats.pending}</h2></div>
