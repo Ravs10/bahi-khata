@@ -1,9 +1,10 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonating, stopImpersonate } from '../../lib/shop'
+import { logActivity } from '../../lib/activity'
 
-export default function Billing() {
+export default function huBilling() {
   const [products, setProducts] = useState<any[]>([])
   const [customers, setCustomers] = useState<any[]>([])
   const [ledger, setLedger] = useState<any[]>([])
@@ -19,10 +20,19 @@ export default function Billing() {
   const [shopPhone, setShopPhone] = useState('')
   const [shopAddress, setShopAddress] = useState('')
   const [shopOwner, setShopOwner] = useState('')
+  const [imp, setImp] = useState(false)
+  const [impOwner, setImpOwner] = useState('')
+  const [effOwnerId, setEffOwnerId] = useState('')
 
   async function load() {
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
+    if (typeof window !== 'undefined') {
+      setImp(isImpersonating())
+      setImpOwner(localStorage.getItem('impersonate_owner') || '')
+    }
+    const effId = await getEffectiveOwnerId()
+    setEffOwnerId(effId)
     const { data: shopData } = await supabase.from('shops').select('*').eq('id', shopId).single()
     if (shopData) {
       setShopName(shopData.shop_name || getCurrentShopName())
@@ -73,6 +83,7 @@ export default function Billing() {
   const walkInCount = ledger.filter((x: any) => !x.customer_id).length
 
   function addToCart(p: any) {
+    if (imp) return alert('👁️ Tu Impersonate me hai - Sirf Dekh sakta hai - Bill nahi kaat sakta!')
     if (Number(p.stock) <= 0) return alert(`${p.name} is Out of Stock!`)
     const found = cart.find((x: any) => x.id === p.id)
     if (found) {
@@ -98,6 +109,7 @@ export default function Billing() {
   }
 
   async function checkout() {
+    if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
@@ -105,13 +117,15 @@ export default function Billing() {
       ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
     const shopId = getCurrentShopId()
-    const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: user?.id, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
+    const ownerId = effOwnerId || (await getEffectiveOwnerId())
+    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
     if (error) return alert(error.message)
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id).eq('shop_id', shopId)
     }
+    // ⭐ NAYA - Activity Log me Entry
+    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : 'Credit'} Bill - ₹${total} - ${selectedCustomer?.name || 'Walk-in'} - ${itemsText.slice(0, 100)}`)
     const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
     setLastBill(bill); setCart([]); setDiscount(''); setTab('cart'); load()
     alert(`✅ Bill Saved - ₹${total}`)
@@ -150,6 +164,14 @@ export default function Billing() {
         @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .floating-bar { display:none !important; } }
         @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
       `}</style>
+
+      {/* ⭐ NAYA - Impersonate Laal Patti */}
+      {imp && (
+        <div className="no-print" style={{ background: '#dc2626', color: '#fff', padding: 12, borderRadius: 10, marginBottom: 12, textAlign: 'center', fontWeight: 'bold' }}>
+          👁️ TU AB {impOwner} KI DUKAAN DEKH RAHA HAI - Sirf Dekh sakta hai - Bill nahi kaat sakta!
+          <button onClick={() => stopImpersonate()} style={{ background: '#fff', color: '#dc2626', border: 'none', padding: '8px 14px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', marginLeft: 10 }}>↩️ Wapas Super Admin pe Jao</button>
+        </div>
+      )}
 
       <div className="no-print">
         <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
@@ -237,7 +259,11 @@ export default function Billing() {
                 <button onClick={() => setPayMode('cash')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
                 <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
               </div>
-              <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Complete Bill - ₹{total} ({cart.length} Items)</button>
+              {imp ? (
+                <div style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 10, marginTop: 10, textAlign: 'center', fontWeight: 'bold', color: '#dc2626' }}>👁️ Impersonate me Bill nahi kaat sakte - Sirf Dekh sakte ho!</div>
+              ) : (
+                <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Complete Bill - ₹{total} ({cart.length} Items)</button>
+              )}
             </>
           )}
         </div>
