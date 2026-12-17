@@ -42,10 +42,11 @@ export default function Reports() {
   const cashInHand = cashSales + oldCollection
   const dayBills = dayRows.filter((x: any) => isBill(x)).length
 
+  // ✅ FIX 1 - perCustomer me bhi Sirf Credit Bill ko Credit mano - Other Udhaar ko nahi
   const perCustomer = customers.map((c: any) => {
     const rows = dayRows.filter((x: any) => x.customer_id === c.id)
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const cred = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const cred = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const coll = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     return { ...c, cash, u: cred, j: coll, totalSale: cash + cred, rows }
   }).filter((c: any) => c.cash > 0 || c.u > 0 || c.j > 0)
@@ -53,7 +54,8 @@ export default function Reports() {
 
   const walkInRows = dayRows.filter((x: any) => !x.customer_id)
   const walkInCash = walkInRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const walkInCredit = walkInRows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // ✅ FIX 2 - Walk-in Credit me bhi Sirf Credit Bill - Other Udhaar nahi
+  const walkInCredit = walkInRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
 
   const fmtDate = new Date(targetDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
