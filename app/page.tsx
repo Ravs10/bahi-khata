@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan } from '../lib/shop'
+import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate } from '../lib/shop'
 
 export default function Home() {
   const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
@@ -14,10 +14,26 @@ export default function Home() {
   const [planInfo, setPlanInfo] = useState<any>(null)
   const [notices, setNotices] = useState<any[]>([])
   const [now, setNow] = useState(Date.now())
+  // 👁️ IMPERSONATE - Banner ke liye
+  const [impOwner, setImpOwner] = useState('')
+  const [impShop, setImpShop] = useState('')
+  const [isImp, setIsImp] = useState(false)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
+  }, [])
+
+  useEffect(() => {
+    // Banner ke liye - Client pe hi padho - SSR pe nahi
+    if (typeof window !== 'undefined') {
+      const sid = localStorage.getItem('impersonate_shop_id')
+      if (sid) {
+        setIsImp(true)
+        setImpOwner(localStorage.getItem('impersonate_owner') || '')
+        setImpShop(localStorage.getItem('impersonate_shop_name') || '')
+      }
+    }
   }, [])
 
   function timeLeft(exp: string) {
@@ -35,7 +51,7 @@ export default function Home() {
     async function init() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login'; return }
-            const planCheck = await checkPlan()
+      const planCheck = await checkPlan()
       if (!planCheck.allowed) {
         if (planCheck.reason === 'expired') { alert('⏰ Plan Khatam! Pay Page pe le ja raha hu - Wahan se Renew karo!'); window.location.href = '/pay'; return }
         if (planCheck.reason === 'blocked') alert('🚫 Tera Account Block hai! Admin se Contact karo')
@@ -43,29 +59,43 @@ export default function Home() {
         return
       }
       setPlanInfo((planCheck as any).profile || null)
-      // NOTICE - Super Admin ka - Mere liye ya Sabke liye - Expire nahi hua wala hi
       const { data: myNotices } = await supabase.from('admin_notices').select('*').or(`owner_id.eq.${user.id},is_global.eq.true`).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
       setNotices(myNotices || [])
-      // PEHLE fix karo - purani dukaan hatao - FIR data uthao
       await fixShopForCurrentUser(supabase)
       const my = await getMyRole(supabase)
       setMyRole(my.role); setMyEmail(my.email)
       setShopName(getCurrentShopName())
-      if (my.role === 'owner') {
-        // FIX: Sirf apne shop ke approval - dusre owner ke nahi
+
+      // 👁️ IMPERSONATE - Asli Owner ka ID nikalo - Shop se
+      let effectiveOwnerId = user.id
+      const impShopId = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
+      if (impShopId) {
+        const { data: shopRow } = await supabase.from('shops').select('owner_id, shop_name').eq('id', impShopId).single()
+        if (shopRow?.owner_id) effectiveOwnerId = shopRow.owner_id
+        // Agar Owner nahi mila toh - Email se dhoondo
+        if (!shopRow?.owner_id) {
+          const impEmail = localStorage.getItem('impersonate_owner') || ''
+          if (impEmail) {
+            const { data: prof } = await supabase.from('profiles').select('id').eq('email', impEmail).single()
+            if (prof?.id) effectiveOwnerId = prof.id
+          }
+        }
+      }
+
+      if (my.role === 'owner' && !impShopId) {
         const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').eq('owner_id', user.id)
         const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').eq('owner_id', user.id)
         setPendingApprovals((p?.length || 0) + (s?.length || 0))
       }
-      // AB data load karo - fix ke BAAD
       const shopId = getCurrentShopId()
       if (!shopId) {
         setStats({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
         setLowCount(0); setLowNames([]); return
       }
-      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId).eq('owner_id', user.id)
-      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId).eq('owner_id', user.id)
-      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId).eq('owner_id', user.id)
+      // ✅ FIX: effectiveOwnerId use karo - Impersonate me Owner ka, Normal me Apna
+      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
+      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
+      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
       const ledger = led || []
       const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill')
       const isCreditBill = (x: any) => x.type === 'udhaar' && (x.note || '').toLowerCase().includes('bill')
@@ -99,7 +129,15 @@ export default function Home() {
     await supabase.auth.signOut()
     localStorage.removeItem('current_shop_id')
     localStorage.removeItem('current_shop_name')
+    localStorage.removeItem('impersonate_shop_id')
+    localStorage.removeItem('impersonate_shop_name')
+    localStorage.removeItem('impersonate_owner')
     window.location.href = '/login'
+  }
+
+  function handleExitImpersonate() {
+    if (!confirm('Wapas Super Admin pe jana hai?')) return
+    stopImpersonate()
   }
 
   return (
@@ -132,11 +170,21 @@ export default function Home() {
         @media (max-width: 360px) { .page-wrap { padding: 10px; } .dash-title { font-size: 18px !important; letter-spacing: 1px; } .stats-grid, .btn-grid { gap: 8px; } }
       `}</style>
 
+      {/* 👁️👁️👁️ YAHI ADD KIYA HAI - IMPERSONATE WALI LAAL PATTI - SABSE UPAR 👁️👁️👁️ */}
+      {isImp && (
+        <div style={{ background: '#dc2626', color: '#fff', padding: 12, borderRadius: 10, marginBottom: 12, textAlign: 'center', fontWeight: 'bold', position: 'sticky', top: 0, zIndex: 100, boxShadow: '0 4px 15px rgba(220,38,38,0.4)' }}>
+          <div style={{ fontSize: 14 }}>👁️ TU AB <span style={{ background: '#fff', color: '#dc2626', padding: '2px 8px', borderRadius: 20 }}>{impOwner}</span> KI DUKAAN DEKH RAHA HAI - 🏪 {impShop}</div>
+          <div style={{ fontSize: 12, marginTop: 4, opacity: 0.9 }}>⚠️ Tu sirf dekh raha hai - Galti se bhi kuch Delete mat karna!</div>
+          <button onClick={handleExitImpersonate} style={{ background: '#fff', color: '#dc2626', border: 'none', padding: '8px 18px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', marginTop: 8, fontSize: 13 }}>↩️ Wapas Super Admin pe Jao</button>
+        </div>
+      )}
+      {/* 👆👆👆 LAAL PATTI KHATAM 👆👆👆 */}
+
       <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 {shopName}</span>
           <div style={{ display: 'flex', gap: 6 }}>
-            <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>
+            {!isImp && <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>}
             <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
         </div>
@@ -144,7 +192,7 @@ export default function Home() {
           <span>{myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span>🏪 {shopName}</span>
         </div>
-        {myRole === 'owner' && pendingApprovals > 0 && (
+        {myRole === 'owner' && pendingApprovals > 0 && !isImp && (
           <a href="/shop-setup" style={{ display: 'block', background: '#fff', color: '#92400e', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', fontSize: 13, marginBottom: 8, textAlign: 'center' }}>
             🔔 {pendingApprovals} Approval Pending hai - Tap karke Approve karo →
           </a>
@@ -162,30 +210,26 @@ export default function Home() {
         </div>
       </div>
 
-      {planInfo && planInfo.role === 'super_admin' && (
-  <a href="/super-admin" style={{ display: 'block', background: '#0f172a', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none' }}>
-    👑 TU SUPER ADMIN HAI - Sab Owner ka Control - Tap karke Super Admin Panel Khol →
-  </a>
-)}
+      {planInfo && planInfo.role === 'super_admin' && !isImp && (
+        <a href="/super-admin" style={{ display: 'block', background: '#0f172a', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none' }}>
+          👑 TU SUPER ADMIN HAI - Sab Owner ka Control - Tap karke Super Admin Panel Khol →
+        </a>
+      )}
 
-{planInfo && planInfo.role !== 'super_admin' && (
-  <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
-    {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000*60*60*24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry}` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
+      {planInfo && planInfo.role !== 'super_admin' && (
+        <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
+          {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry}` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
+          {planInfo.status !== 'blocked' && (
+            <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>
+              💰 Plan Renew / Pay Karo →
+            </a>
+          )}
+          {planInfo.status === 'trial' && (
+            <div style={{ fontSize: 11, fontWeight: 'normal', marginTop: 6, color: '#92400e' }}>Trial khatam hone se pehle Pay karo - Nahi toh App band ho jayegi!</div>
+          )}
+        </div>
+      )}
 
-    {/* 👇 YAHI LAGAYA HAI - PAY BUTTON */}
-    {planInfo.status !== 'blocked' && (
-      <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>
-        💰 Plan Renew / Pay Karo →
-      </a>
-    )}
-
-    {planInfo.status === 'trial' && (
-      <div style={{ fontSize: 11, fontWeight: 'normal', marginTop: 6, color: '#92400e' }}>Trial khatam hone se pehle Pay karo - Nahi toh App band ho jayegi!</div>
-    )}
-  </div>
-)}
-
-      {/* 👇 👇 👇 YAHI ADD KIYA HAI - 3 DIN PEHLE WALA AUTO WARNING - OWNER KE LIYE 👇 👇 👇 */}
       {planInfo && planInfo.role !== 'super_admin' && planInfo.plan_expiry && (() => {
         const diff = new Date(planInfo.plan_expiry).getTime() - now
         const daysLeft = Math.ceil(diff / (1000 * 60 * 60 * 24))
@@ -201,7 +245,6 @@ export default function Home() {
           </div>
         )
       })()}
-      {/* 👆 👆 👆 3 DIN WALA BANNER KHATAM 👆 👆 👆 */}
 
       {notices.map((n: any) => (
         <div key={n.id} style={{ background: '#dc2626', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, textAlign: 'center' }}>
@@ -262,7 +305,7 @@ export default function Home() {
         <a href="/reminders" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🔔<br />Reminder {stats.pendingCount > 0 ? `(${stats.pendingCount})` : ''}</a>
         <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📥<br />Download Report</a>
         <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
-        <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>
+        {!isImp && <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>}
         <a href="/all-shops" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📊<br />All Shops Report</a>
         <a href="/shop-profit-graph" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📈<br />Shop Profit Graph</a>
         <a href="/pay" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Pay / Renew</a>
