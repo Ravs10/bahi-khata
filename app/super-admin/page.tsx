@@ -122,31 +122,45 @@ export default function SuperAdmin() {
     load()
   }
 
-  // ✅ UPDATED - openShop - 2 Raste se Dhoondhega - owner_id + shop_id
+  // ✅ KHUD KIYA - openShop - Pehle Ledger se shop_id nikalo - Fir Shop banao - Taaki 0 wali problem khatam
   async function openShop(u: any) {
     setViewOwner(u)
     setTab('view')
     setSelectedShopId('')
     setDebugMsg('Loading... - ' + u.email + ' ka Data dhoondh raha hu...')
-    console.log('OPEN SHOP - Owner:', u.email, 'ID:', u.id)
 
-    // 1. Shops - owner_id se
+    // 1. Pehle Ledger nikalo - Isme hi Asli shop_id chhupa hai
+    const { data: led1, error: ledErr } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
+    const led: any[] = led1 || []
+    const ledgerShopIds = [...new Set(led.map((x: any) => x.shop_id).filter(Boolean))]
+
+    // 2. Shops - owner_id se
     const { data: sh, error: shErr } = await supabase.from('shops').select('*').eq('owner_id', u.id)
-    if (shErr) console.log('SHOPS ERROR:', shErr.message)
-    const shops = sh || []
-    const shopIds = shops.map((s: any) => s.id)
-    console.log('SHOPS MILI:', shops.length, shops)
+    let shops: any[] = sh || []
 
-    // 2. Products / Customers / Ledger - Pehle owner_id se
+    // 3. Agar shops Table me nahi mili - Par Ledger me shop_id hai - Toh usi id se Shop dhoondho
+    if (shops.length === 0 && ledgerShopIds.length > 0) {
+      const { data: sh2 } = await supabase.from('shops').select('*').in('id', ledgerShopIds)
+      if (sh2 && sh2.length > 0) shops = sh2
+    }
+
+    // 4. Agar fir bhi nahi mili - Toh Ledger wale shop_id se Nakli Shop banao - Taaki Ghus toh paye
+    if (shops.length === 0 && ledgerShopIds.length > 0) {
+      shops = ledgerShopIds.map((sid: any, i: number) => ({
+        id: sid,
+        shop_name: `Shop ${i + 1} (Ledger se mili - Shops Table me nahi hai)`,
+        name: `Shop ${i + 1}`,
+        owner_id: u.id,
+      }))
+    }
+
+    const shopIds = shops.map((s: any) => s.id)
+
+    // 5. Products / Customers - owner_id se - Nahi mila toh shop_id se
     const { data: pro1, error: proErr } = await supabase.from('products').select('*').eq('owner_id', u.id)
     const { data: cus1, error: cusErr } = await supabase.from('customers').select('*').eq('owner_id', u.id)
-    const { data: led1, error: ledErr } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
     let pro: any[] = pro1 || []
     let cus: any[] = cus1 || []
-    let led: any[] = led1 || []
-
-    // 3. Agar owner_id se Khaali mila - Aur Shops mil gayi - Toh shop_id se try karo
-    // Kyunki Purana Data - Kabhi-Kabhi owner_id ke bina - Sirf shop_id se bana hota hai
     if (shopIds.length > 0) {
       if (pro.length === 0) {
         const { data: pro2 } = await supabase.from('products').select('*').in('shop_id', shopIds)
@@ -156,43 +170,40 @@ export default function SuperAdmin() {
         const { data: cus2 } = await supabase.from('customers').select('*').in('shop_id', shopIds)
         if (cus2 && cus2.length > 0) cus = cus2
       }
-      if (led.length === 0) {
-        const { data: led2 } = await supabase.from('ledger').select('*').in('shop_id', shopIds)
-        if (led2 && led2.length > 0) led = led2
-      }
     }
 
-    // 4. Debug Msg - Screen pe bhi dikhega - Kya Mila Kya Nahi
+    // 6. Debug - Ab Sahi bolega - Ledger 3 hai toh SAB KHAALI nahi bolega
     let dbg = `Owner: ${u.email} | ID: ${u.id} | Shops: ${shops.length} | Products: ${pro.length} | Customers: ${cus.length} | Ledger: ${led.length}`
     if (shErr) dbg += ` | SHOPS ERROR: ${shErr.message}`
     if (proErr) dbg += ` | PRODUCTS ERROR: ${proErr.message}`
     if (cusErr) dbg += ` | CUSTOMERS ERROR: ${cusErr.message}`
     if (ledErr) dbg += ` | LEDGER ERROR: ${ledErr.message}`
-    if (shops.length === 0 && pro.length === 0 && cus.length === 0) {
-      dbg += ` | ⚠️ SAB KHAALI HAI - RLS ne Rok Diya Hoga - Supabase me Super Admin wali SQL Chalao!`
+    if (shops.length === 0 && led.length === 0 && pro.length === 0 && cus.length === 0) {
+      dbg += ` | ⚠️ SAB KHAALI HAI - Is Owner ne Abhi Kuch Kiya hi Nahi Hai`
+    } else if (shops.length > 0 && (sh || []).length === 0) {
+      dbg += ` | ✅ Ledger se Shop Mili - Shops Table me Nahi Thi - Jugaad se Ghus Payega`
+    } else if (shops.length === 0 && led.length > 0) {
+      dbg += ` | ⚠️ Shops Table me Koi Dukaan Nahi Hai - Par Ledger me ${led.length} Entry Hai - Owner ne Shop-Setup se Dukaan Nahi Banayi`
     }
     setDebugMsg(dbg)
-    console.log(dbg)
 
-    const ledger = led || []
-    const sale = ledger.filter((x: any) => (x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const sale = led.filter((x: any) => (x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
     let pending = 0
     ;(cus || []).forEach((c: any) => {
-      const rows = ledger.filter((x: any) => x.customer_id === c.id)
+      const rows = led.filter((x: any) => x.customer_id === c.id)
       const uu = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
       const jj = rows.filter((x: any) => x.type === 'jama' && !(x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
       if (uu - jj > 0) pending += (uu - jj)
     })
-    setViewData({ products: pro || [], customers: cus || [], ledger: ledger, shops: shops || [] })
+    setViewData({ products: pro || [], customers: cus || [], ledger: led, shops: shops || [] })
     setViewStats({ sale, pending, products: (pro || []).length, customers: (cus || []).length })
     await logAdmin('Dukaan Dekhi', `${u.email} ki Dukaan kholi`)
   }
 
-  // ✅ UPDATED - enterShop - Ab Saaf-Saaf Batayega - Kyu Nahi Ghus Pa Raha
   function enterShop() {
     if (!viewOwner) return
     if (viewData.shops.length === 0) {
-      alert(`⚠️ Is Owner ki koi Shop nahi mili!\n\nDebug: ${debugMsg}\n\n2 Kaam Karo:\n1. Supabase me Super Admin wali RLS SQL Chalao\n2. Supabase Table Editor me Shops Table me Dekho - Is Owner ki Dukaan hai ya Nahi - Aur uska owner_id - Profile wale id se Match ho raha hai ya Nahi`)
+      alert(`⚠️ Is Owner ki koi Shop nahi mili!\n\nDebug: ${debugMsg}\n\nOwner ko Bolo - Login karke Shop-Setup se Dukaan Banaye.`)
       return
     }
     const shopId = selectedShopId || viewData.shops[0].id
@@ -497,15 +508,9 @@ export default function SuperAdmin() {
             </div>
           </div>
 
-          {/* ✅ NAYA - Debug Box - Kyu 0 Dikh Raha Hai - Yehi Batayega */}
           {debugMsg && (
             <div className="card" style={{ background: '#fef9c3', border: '1px solid #f59e0b', marginTop: 12, fontSize: 12, lineHeight: 1.6, wordBreak: 'break-word' }}>
               <b>🔍 Debug - Kyu 0 Dikh Raha Hai?</b><br />{debugMsg}
-              {viewData.shops.length === 0 && (
-                <div style={{ marginTop: 6, color: '#dc2626', fontWeight: 'bold' }}>
-                  👉 Supabase me Jao → SQL Editor → Super Admin wali RLS SQL Chalao → Fir Page Refresh karke Dobara Dukaan Dekho dabao
-                </div>
-              )}
             </div>
           )}
 
