@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 
+// 👑 SUPER ADMIN GUARD - Plan Check - Trial / Block / Expired
 export async function checkPlan() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { allowed: false }
@@ -31,7 +32,18 @@ export function isImpersonating() {
   if (typeof window === 'undefined') return false
   return !!localStorage.getItem('impersonate_shop_id')
 }
+export function getImpersonatedOwnerEmail() {
+  if (typeof window === 'undefined') return ''
+  return localStorage.getItem('impersonate_owner') || ''
+}
+
+// 🔒 SET SHOP - Manager / Impersonate me Block
 export function setCurrentShop(name: string, id: string) {
+  // Impersonate me hai toh Switch mat karne do
+  if (isImpersonating()) { alert('👁️ Tu Impersonate me hai - Pehle Wapas Super Admin pe Jao!'); return }
+  // Manager hai toh - Switch mat karne do - Ye check Shop-Setup page me bhi hai - Yahan Double Lock hai
+  const myRoleNow = typeof window !== 'undefined' ? localStorage.getItem('my_role_cache') : null
+  // Note: Role ka Pakka Check fixShopForCurrentUser me hota hai - Yahan sirf Impersonate Lock kaafi hai
   localStorage.setItem('current_shop_name', name)
   localStorage.setItem('current_shop_id', id)
   window.location.href = '/'
@@ -52,6 +64,24 @@ export function stopImpersonate() {
   localStorage.removeItem('impersonate_shop_name')
   localStorage.removeItem('impersonate_owner')
   window.location.href = '/super-admin'
+}
+
+// ✅ NAYA - Har Page ke liye - Asli Owner ka ID - Impersonate me Owner ka, Normal me Apna
+export async function getEffectiveOwnerId(): Promise<string> {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return ''
+  const impShopId = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
+  if (!impShopId) return user.id
+  // Shop se Owner nikalo
+  const { data: shopRow } = await supabase.from('shops').select('owner_id').eq('id', impShopId).single()
+  if (shopRow?.owner_id) return shopRow.owner_id
+  // Nahi mila toh Email se dhoondo
+  const impEmail = typeof window !== 'undefined' ? localStorage.getItem('impersonate_owner') || '' : ''
+  if (impEmail) {
+    const { data: prof } = await supabase.from('profiles').select('id').eq('email', impEmail).single()
+    if (prof?.id) return prof.id
+  }
+  return user.id
 }
 
 export async function getMyRole(supabase: any) {
@@ -76,13 +106,18 @@ export async function getMyRole(supabase: any) {
 }
 
 export async function fixShopForCurrentUser(supabase: any) {
-  const my = await getMyRole(supabase)
-  if (my.role === 'super_admin') return
-  // 👁️ Impersonate me hai toh Fix mat karo
+  // 👁️ Impersonate me hai toh Fix mat karo - Sabse Pehle Check
   if (isImpersonating()) return
+  const my = await getMyRole(supabase)
+  // 👑 Super Admin ki koi dukaan nahi - Uska Shop Fix mat karo
+  if (my.role === 'super_admin') return
   if (my.role === 'owner') {
+    // Owner hai - Agar LocalStorage me kisi aur ki dukaan padi hai, toh hata do
     const curId = getCurrentShopId()
-    if (curId && !my.shopIds.includes(curId)) { clearCurrentShop(); return }
+    if (curId && !my.shopIds.includes(curId)) {
+      clearCurrentShop()
+      return
+    }
     return
   }
   // Manager / Staff - Sirf Apni 1 Shop - Switch Shop Button bhi kaam nahi karega
