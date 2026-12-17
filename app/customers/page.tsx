@@ -27,10 +27,17 @@ export default function Customers() {
   }
   useEffect(() => { load() }, [])
 
+  // ✅ FIX - shop.ts / billing wala Rule - Cash Bill ko Jama me mat gino
+  function isCashBill(r: any) {
+    const n = (r.note || '').toLowerCase()
+    return r.type === 'jama' && n.includes('bill')
+  }
+
   function balance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const jama = rows.filter((x: any) => x.type === 'jama').reduce((a: number, b: any) => a + Number(b.amount), 0)
+    // ✅ Sahi Jama = Sirf Purana Wasool - Cash Bill Hata diya
+    const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     return { udhaar, jama, baki: udhaar - jama, total: rows.length, last: rows[0]?.created_at }
   }
 
