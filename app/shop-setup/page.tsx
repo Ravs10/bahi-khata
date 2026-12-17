@@ -45,7 +45,6 @@ export default function ShopSetup() {
       setApprovals(appr || [])
       return
     }
-    // OWNER - SIRF APNI DUKAAN - Dusre Owner ki dikhegi hi nahi - SaaS Lock
     setIsOwner(true)
     const { data } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
     setShops(data || [])
@@ -158,10 +157,17 @@ export default function ShopSetup() {
     load()
   }
 
+  // ✅ FIX - approveAction me remove_staff wala kaam jod diya - Ab Staff Sach me Hatega
   async function approveAction(req: any) {
     if (req.action_type === 'delete_shop') {
       await supabase.from('shops').delete().eq('id', req.action_data?.shop_id || req.shop_id)
       alert('✅ Delete Approve - Dukaan Delete ho gayi')
+    }
+    if (req.action_type === 'remove_staff') {
+      if (req.action_data?.member_id) {
+        await supabase.from('shop_members').delete().eq('id', req.action_data.member_id)
+      }
+      alert('✅ Remove Approve - Staff Hat gaya')
     }
     await supabase.from('approval_requests').update({ status: 'approved' }).eq('id', req.id)
     load()
