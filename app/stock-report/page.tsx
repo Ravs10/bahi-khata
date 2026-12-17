@@ -31,8 +31,19 @@ export default function StockReport() {
   function isCashBill(r: any) { return r.type === 'jama' && isBill(r) }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
 
+  // ✅ FIX - parseItems - Pehle Products List se Naam Milao - , / x2 wale Naam bhi nahi tootenge
   function parseItems() {
     const map: any = {}
+    const addToMap = (name: string, qty: number, row: any) => {
+      if (!name || !qty) return
+      if (!map[name]) map[name] = { name, qty: 0, bills: 0, cashQty: 0, creditQty: 0, revenue: 0 }
+      map[name].qty += qty; map[name].bills += 1
+      if (isCashBill(row)) map[name].cashQty += qty
+      if (isCreditBill(row)) map[name].creditQty += qty
+    }
+    // Products ke Naam - Sabse Lamba Pehle - Taaki 'Aata 5kg' se pehle 'Aata 5kg x2 Pack' mile
+    const prodNames = [...products].map((p: any) => p.name).filter(Boolean).sort((a: string, b: string) => b.length - a.length)
+
     dayRows.forEach((row: any) => {
       if (!isBill(row)) return
       let note = row.note || ''
@@ -40,15 +51,48 @@ export default function StockReport() {
       let after = note.slice(idx + 4)
       after = after.replace(/^\s*-\s*/, '')
       after = after.split('(Discount')[0]
+
+      // Rasta 1 - Products List se Milao - Sabse Safe
+      let rest = after
+      let matchedAny = false
+      // Jab tak rest me kuch bacha hai - Har baar sabse lamba Product Naam dhoondho
+      let guard = 0
+      while (rest.trim() && guard < 50) {
+        guard++
+        let found: any = null
+        for (const pname of prodNames) {
+          // Pattern: Naam + ' x' + Number - Naam ke aage peeche - , ya start/end ho sakta hai
+          const esc = pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          const re = new RegExp(`(^|,\\s*)${esc}\\s+x(\\d+)`, 'i')
+          const m = rest.match(re)
+          if (m) { found = { pname, qty: Number(m[2]), match: m[0] }; break }
+        }
+        if (!found) break
+        addToMap(found.pname, found.qty, row)
+        matchedAny = true
+        // Is Match ko rest se hata do - Taaki dobara na mile - Agle Maal ke liye
+        rest = rest.replace(found.match, ',')
+      }
+      if (matchedAny) {
+        // Agar kuch hissa bacha hai jo Product List me nahi mila - Toh use Purane tareeke se try karo
+        // Taaki Delete hua Product bhi dikhe
+        const leftover = rest.split(',').map((s: string) => s.trim()).filter(Boolean)
+        leftover.forEach((part: string) => {
+          const m = part.match(/^(.*)\s+x(\d+)$/)
+          if (m && !prodNames.includes(m[1].trim())) {
+            addToMap(m[1].trim(), Number(m[2]), row)
+          }
+        })
+        return
+      }
+
+      // Rasta 2 - Backup - Purana tareeka - Product List me naam nahi mila toh - , se todo
       const parts = after.split(',').map((s: string) => s.trim()).filter(Boolean)
       parts.forEach((part: string) => {
         const m = part.match(/^(.*)\s+x(\d+)$/)
         if (m) {
           const name = m[1].trim(); const qty = Number(m[2])
-          if (!map[name]) map[name] = { name, qty: 0, bills: 0, cashQty: 0, creditQty: 0, revenue: 0 }
-          map[name].qty += qty; map[name].bills += 1
-          if (isCashBill(row)) map[name].cashQty += qty
-          if (isCreditBill(row)) map[name].creditQty += qty
+          addToMap(name, qty, row)
         }
       })
     })
