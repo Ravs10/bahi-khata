@@ -23,6 +23,8 @@ export default function huBilling() {
   const [imp, setImp] = useState(false)
   const [impOwner, setImpOwner] = useState('')
   const [effOwnerId, setEffOwnerId] = useState('')
+  // ⭐ NAYA - Credit pe Abhi Kitna Cash Diya
+  const [cashPaid, setCashPaid] = useState('')
 
   async function load() {
     const shopId = getCurrentShopId()
@@ -72,7 +74,10 @@ export default function huBilling() {
   const disc = Number(discount) || 0
   const total = Math.max(0, subtotal - disc)
   const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, cashSales: 0, baki: 0 }
-  const newBaki = payMode === 'udhaar' ? bal.baki + total : bal.baki
+  // ⭐ NAYA - Partial Cash ka Hisab
+  const cashPart = payMode === 'udhaar' ? Math.min(total, Math.max(0, Number(cashPaid) || 0)) : total
+  const creditPart = payMode === 'udhaar' ? Math.max(0, total - cashPart) : 0
+  const newBaki = payMode === 'udhaar' ? bal.baki + creditPart : bal.baki
 
   const history = selectedCustomer
     ? ledger.filter((x: any) => x.customer_id === selectedCustomer.id)
@@ -112,23 +117,39 @@ export default function huBilling() {
     if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
+    // ⭐ NAYA - Cash zyada daal diya toh roko
+    if (payMode === 'udhaar' && (Number(cashPaid) || 0) > total) return alert(`Cash ₹${cashPaid} Bill ₹${total} se zyada hai! Cash kam daalo ya Cash Mode chuno.`)
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
-    const note = payMode === 'cash'
-      ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-      : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
     const shopId = getCurrentShopId()
     const ownerId = effOwnerId || (await getEffectiveOwnerId())
-    const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
-    if (error) return alert(error.message)
+    // ⭐ NAYA - Partial Cash hai toh 2 Entry, nahi toh pehle jaisi 1 Entry
+    if (payMode === 'udhaar' && cashPart > 0 && creditPart > 0) {
+      const cashNote = `Cash Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const creditNote = `Credit Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const { error: e1 } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: cashPart, note: cashNote }])
+      if (e1) return alert(e1.message)
+      const { error: e2 } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'udhaar', amount: creditPart, note: creditNote }])
+      if (e2) return alert(e2.message)
+    } else if (payMode === 'udhaar' && cashPart > 0 && creditPart === 0) {
+      // Pura Cash de diya Credit mode me - Cash Bill banega
+      const note = `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: total, note }])
+      if (error) return alert(error.message)
+    } else {
+      const note = payMode === 'cash'
+        ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+        : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
+      if (error) return alert(error.message)
+    }
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id).eq('shop_id', shopId)
     }
-    // ⭐ NAYA - Activity Log me Entry
-    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : 'Credit'} Bill - ₹${total} - ${selectedCustomer?.name || 'Walk-in'} - ${itemsText.slice(0, 100)}`)
-    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
-    setLastBill(bill); setCart([]); setDiscount(''); setTab('cart'); load()
-    alert(`✅ Bill Saved - ₹${total}`)
+    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : creditPart > 0 && cashPart > 0 ? `Partial - Cash ₹${cashPart} + Credit ₹${creditPart}` : 'Credit'} Bill - ₹${total} - ${selectedCustomer?.name || 'Walk-in'} - ${itemsText.slice(0, 100)}`)
+    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, cashPart, creditPart, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
+    setLastBill(bill); setCart([]); setDiscount(''); setCashPaid(''); setTab('cart'); load()
+    alert(payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Bill Saved - Total ₹${total} (Cash ₹${cashPart} + Udhaar ₹${creditPart})` : `✅ Bill Saved - ₹${total}`)
   }
 
   function sendWhatsApp() {
@@ -138,7 +159,11 @@ export default function huBilling() {
     const sName = lastBill.shopName || shopName
     const sPhone = lastBill.shopPhone || shopPhone
     const sAddr = lastBill.shopAddress || shopAddress
-    const msg = `🧾 *${sName.toUpperCase()}*\n${sAddr ? `${sAddr}\n` : ''}${sPhone ? `📞 ${sPhone}\n` : ''}Bill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\nPayment: ${lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}\n\nThank You! 🙏`
+    // ⭐ NAYA - Partial hai toh WhatsApp pe alag se dikhao
+    const payLine = lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0
+      ? `Payment: Partial\n💵 Cash Diya: ₹${lastBill.cashPart}\n🔴 Udhaar Baki: ₹${lastBill.creditPart}`
+      : `Payment: ${lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}`
+    const msg = `🧾 *${sName.toUpperCase()}*\n${sAddr ? `${sAddr}\n` : ''}${sPhone ? `📞 ${sPhone}\n` : ''}Bill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\n${payLine}\n\nThank You! 🙏`
     const phone = lastBill.phone.replace(/\D/g, '')
     window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -165,7 +190,6 @@ export default function huBilling() {
         @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
       `}</style>
 
-      {/* ⭐ NAYA - Impersonate Laal Patti */}
       {imp && (
         <div className="no-print" style={{ background: '#dc2626', color: '#fff', padding: 12, borderRadius: 10, marginBottom: 12, textAlign: 'center', fontWeight: 'bold' }}>
           👁️ TU AB {impOwner} KI DUKAAN DEKH RAHA HAI - Sirf Dekh sakta hai - Bill nahi kaat sakta!
@@ -256,13 +280,29 @@ export default function huBilling() {
               {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode === 'udhaar' ? `→ New Balance ₹${newBaki}` : '(Cash - Balance will NOT change)'}</p>}
               {!selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>🚶 Walk-in Customer - Cash Bill, History me Walk-in me dikhega</p>}
               <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={() => setPayMode('cash')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
+                <button onClick={() => { setPayMode('cash'); setCashPaid('') }} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
                 <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
               </div>
+              {/* ⭐ NAYA - Credit pe Partial Cash Box */}
+              {payMode === 'udhaar' && (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 12, marginTop: 10 }}>
+                  <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>💵 Abhi Kitna Cash De Raha Hai? (Kuch Nahi Diya toh Khaali Chhodo)</label>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ fontSize: 14, fontWeight: 'bold' }}>Cash ₹</span>
+                    <input type="number" placeholder="0" value={cashPaid} onChange={e => setCashPaid(e.target.value)} style={{ flex: 1, padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontSize: 16, fontWeight: 'bold' }} />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10, fontSize: 13 }}>
+                    <span style={{ background: '#dcfce7', color: '#166534', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>💵 Cash: ₹{cashPart}</span>
+                    <span style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>🔴 Udhaar Baki: ₹{creditPart}</span>
+                    <span style={{ background: '#f1f5f9', padding: '6px 12px', borderRadius: 20 }}>Total: ₹{total}</span>
+                  </div>
+                  {(Number(cashPaid) || 0) > total && <p style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Cash Bill se zyada hai! Cash ₹{total} se kam daalo.</p>}
+                </div>
+              )}
               {imp ? (
                 <div style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 10, marginTop: 10, textAlign: 'center', fontWeight: 'bold', color: '#dc2626' }}>👁️ Impersonate me Bill nahi kaat sakte - Sirf Dekh sakte ho!</div>
               ) : (
-                <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Complete Bill - ₹{total} ({cart.length} Items)</button>
+                <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
               )}
             </>
           )}
@@ -309,7 +349,14 @@ export default function huBilling() {
             {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
             <hr /><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
             {lastBill.discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Discount</span><span>-₹{lastBill.discount}</span></div>}
-            <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'cash' ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
+            {/* ⭐ NAYA - Print Bill pe Partial dikhao */}
+            {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 && (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#16a34a', marginTop: 6 }}><span>💵 Cash Diya</span><b>₹{lastBill.cashPart}</b></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#dc2626' }}><span>🔴 Udhaar Baki</span><b>₹{lastBill.creditPart}</b></div>
+              </>
+            )}
+            <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 ? 'Partial - Cash + Credit' : lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
           </div>
           <div className="no-print" style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
             <button onClick={printBill} style={{ background: '#0f172a', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print Bill</button>
