@@ -14,10 +14,12 @@ export default function Home() {
   const [planInfo, setPlanInfo] = useState<any>(null)
   const [notices, setNotices] = useState<any[]>([])
   const [now, setNow] = useState(Date.now())
-  // 👁️ IMPERSONATE - Banner ke liye
   const [impOwner, setImpOwner] = useState('')
   const [impShop, setImpShop] = useState('')
   const [isImp, setIsImp] = useState(false)
+  // ⭐ LEVEL 3 - Maintenance + Features
+  const [maintenance, setMaintenance] = useState<any>(null)
+  const [features, setFeatures] = useState<any>({ billing: true, reminder: true, profit: true, reports: true, download: true })
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -25,7 +27,6 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    // Banner ke liye - Client pe hi padho - SSR pe nahi
     if (typeof window !== 'undefined') {
       const sid = localStorage.getItem('impersonate_shop_id')
       if (sid) {
@@ -58,7 +59,29 @@ export default function Home() {
         window.location.href = '/login'
         return
       }
-      setPlanInfo((planCheck as any).profile || null)
+      const profile = (planCheck as any).profile || null
+      setPlanInfo(profile)
+      // ⭐ LEVEL 3 - 7. Maintenance Check + 8. Features
+      // Super Admin aur Impersonate me kabhi band nahi hoga
+      const impNow = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
+      if (profile?.role !== 'super_admin' && !impNow) {
+        try {
+          const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
+          if (set1?.maintenance) {
+            setMaintenance({ msg: set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' })
+            setMyEmail(user.email || '')
+            return
+          }
+        } catch (e) { }
+        if (profile?.maintenance) {
+          setMaintenance({ msg: profile.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' })
+          setMyEmail(user.email || '')
+          return
+        }
+      }
+      if (profile?.features) {
+        setFeatures({ billing: true, reminder: true, profit: true, reports: true, download: true, ...profile.features })
+      }
       const { data: myNotices } = await supabase.from('admin_notices').select('*').or(`owner_id.eq.${user.id},is_global.eq.true`).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
       setNotices(myNotices || [])
       await fixShopForCurrentUser(supabase)
@@ -66,13 +89,11 @@ export default function Home() {
       setMyRole(my.role); setMyEmail(my.email)
       setShopName(getCurrentShopName())
 
-      // 👁️ IMPERSONATE - Asli Owner ka ID nikalo - Shop se
       let effectiveOwnerId = user.id
       const impShopId = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
       if (impShopId) {
         const { data: shopRow } = await supabase.from('shops').select('owner_id, shop_name').eq('id', impShopId).single()
         if (shopRow?.owner_id) effectiveOwnerId = shopRow.owner_id
-        // Agar Owner nahi mila toh - Email se dhoondo
         if (!shopRow?.owner_id) {
           const impEmail = localStorage.getItem('impersonate_owner') || ''
           if (impEmail) {
@@ -92,7 +113,6 @@ export default function Home() {
         setStats({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
         setLowCount(0); setLowNames([]); return
       }
-      // ✅ FIX: effectiveOwnerId use karo - Impersonate me Owner ka, Normal me Apna
       const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
       const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
       const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
@@ -140,6 +160,22 @@ export default function Home() {
     stopImpersonate()
   }
 
+  // ⭐ LEVEL 3 - Maintenance Screen - App band hai toh sirf ye dikhega
+  if (maintenance) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
+        <div style={{ textAlign: 'center', maxWidth: 420, width: '100%', background: 'rgba(255,255,255,0.08)', padding: 28, borderRadius: 16 }}>
+          <div style={{ fontSize: 56 }}>🛠️</div>
+          <h1 style={{ margin: '10px 0 8px', fontSize: 24 }}>Maintenance Mode</h1>
+          <p style={{ fontSize: 16, lineHeight: 1.6, margin: '0 0 8px' }}>{maintenance.msg}</p>
+          <p style={{ fontSize: 13, opacity: 0.7, margin: '0 0 18px' }}>{myEmail}</p>
+          <button onClick={() => window.location.reload()} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginBottom: 8 }}>🔄 Dobara Check Karo</button>
+          <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%' }}>🚪 Logout</button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="page-wrap">
       <style>{`
@@ -170,7 +206,6 @@ export default function Home() {
         @media (max-width: 360px) { .page-wrap { padding: 10px; } .dash-title { font-size: 18px !important; letter-spacing: 1px; } .stats-grid, .btn-grid { gap: 8px; } }
       `}</style>
 
-      {/* 👁️👁️👁️ YAHI ADD KIYA HAI - IMPERSONATE WALI LAAL PATTI - SABSE UPAR 👁️👁️👁️ */}
       {isImp && (
         <div style={{ background: '#dc2626', color: '#fff', padding: 12, borderRadius: 10, marginBottom: 12, textAlign: 'center', fontWeight: 'bold', position: 'sticky', top: 0, zIndex: 100, boxShadow: '0 4px 15px rgba(220,38,38,0.4)' }}>
           <div style={{ fontSize: 14 }}>👁️ TU AB <span style={{ background: '#fff', color: '#dc2626', padding: '2px 8px', borderRadius: 20 }}>{impOwner}</span> KI DUKAAN DEKH RAHA HAI - 🏪 {impShop}</div>
@@ -178,12 +213,11 @@ export default function Home() {
           <button onClick={handleExitImpersonate} style={{ background: '#fff', color: '#dc2626', border: 'none', padding: '8px 18px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', marginTop: 8, fontSize: 13 }}>↩️ Wapas Super Admin pe Jao</button>
         </div>
       )}
-      {/* 👆👆👆 LAAL PATTI KHATAM 👆👆👆 */}
 
       <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
           <span style={{ background: '#16a34a', padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 'bold' }}>🏪 {shopName}</span>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {!isImp && <a href="/shop-setup" style={{ background: '#fff', color: '#0f172a', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}>🏪 Switch Shop →</a>}
             <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
@@ -267,10 +301,10 @@ export default function Home() {
         <a href="/customers" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>👥 Customers</small><h2 style={{ margin: '4px 0 0' }}>{stats.customers}</h2><small style={{ color: '#0f172a', fontWeight: 'bold' }}>Tap to View →</small></div></a>
         <a href="/ledger" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12 }}><small>🔴 Pending To Collect</small><h2 style={{ color: 'red', margin: '4px 0 0' }}>₹{stats.pending}</h2><small style={{ color: '#dc2626', fontWeight: 'bold' }}>{stats.pendingCount} Customers • Tap →</small></div></a>
         <a href="/ledger" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12 }}><small>🟢 Old Collection</small><h2 style={{ color: 'green', margin: '4px 0 0' }}>₹{stats.jama}</h2><small style={{ color: '#16a34a', fontWeight: 'bold' }}>Purana Udhaar Wasool</small></div></a>
-        <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>💵 Cash Sales (All Time)</small><h2 style={{ color: '#16a34a', margin: '4px 0 0' }}>₹{stats.cashSales}</h2><small style={{ color: '#64748b' }}>Cash me Maal becha</small></div></a>
-        <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>🔴 Credit Sales (All Time)</small><h2 style={{ color: '#dc2626', margin: '4px 0 0' }}>₹{stats.creditSales}</h2><small style={{ color: '#64748b' }}>Udhaar me Maal becha</small></div></a>
-        <a href="/profit" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>📈 Total Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.cashSales + stats.creditSales}</h2><small style={{ color: '#64748b' }}>Cash + Credit Sale</small></div></a>
-        <a href="/reports" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12 }}><small style={{ opacity: 0.8 }}>📅 Today Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.todaySales}</h2><small style={{ opacity: 0.8 }}>Cash ₹{stats.todayCash} • Tap →</small></div></a>
+        {features.billing && <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>💵 Cash Sales (All Time)</small><h2 style={{ color: '#16a34a', margin: '4px 0 0' }}>₹{stats.cashSales}</h2><small style={{ color: '#64748b' }}>Cash me Maal becha</small></div></a>}
+        {features.billing && <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>🔴 Credit Sales (All Time)</small><h2 style={{ color: '#dc2626', margin: '4px 0 0' }}>₹{stats.creditSales}</h2><small style={{ color: '#64748b' }}>Udhaar me Maal becha</small></div></a>}
+        {features.profit && <a href="/profit" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small>📈 Total Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.cashSales + stats.creditSales}</h2><small style={{ color: '#64748b' }}>Cash + Credit Sale</small></div></a>}
+        {features.reports && <a href="/reports" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12 }}><small style={{ opacity: 0.8 }}>📅 Today Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.todaySales}</h2><small style={{ opacity: 0.8 }}>Cash ₹{stats.todayCash} • Tap →</small></div></a>}
       </div>
 
       {lowCount > 0 ? (
@@ -286,7 +320,7 @@ export default function Home() {
         </div>
       )}
 
-      {stats.pending > 0 && (
+      {features.reminder && stats.pending > 0 && (
         <a href="/reminders" style={{ textDecoration: 'none' }}>
           <div className="menu-card" style={{ background: '#fffbeb', border: '2px solid #f59e0b', padding: 14, borderRadius: 12, marginTop: 12 }}>
             <b style={{ color: '#92400e' }}>🔔 {stats.pendingCount} Customers se ₹{stats.pending} Pending hai - Reminder bhejo →</b>
@@ -298,18 +332,28 @@ export default function Home() {
         <a href="/products" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📦<br />Add Stock</a>
         <a href="/products" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📋<br />View Stock {lowCount > 0 ? `(${lowCount} Low)` : ''}</a>
         <a href="/customers" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>👥<br />Add Customer</a>
-        <a href="/billing" className="btn" style={{ background: '#dc2626', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🧾<br />Billing</a>
+        {features.billing && <a href="/billing" className="btn" style={{ background: '#dc2626', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🧾<br />Billing</a>}
         <a href="/ledger" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📒<br />Credit Ledger</a>
-        <a href="/reports" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📊<br />Daily Report</a>
-        <a href="/stock-report" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📦<br />Stock Report</a>
-        <a href="/reminders" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🔔<br />Reminder {stats.pendingCount > 0 ? `(${stats.pendingCount})` : ''}</a>
-        <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📥<br />Download Report</a>
-        <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>
+        {features.reports && <a href="/reports" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📊<br />Daily Report</a>}
+        {features.reports && <a href="/stock-report" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📦<br />Stock Report</a>}
+        {features.reminder && <a href="/reminders" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🔔<br />Reminder {stats.pendingCount > 0 ? `(${stats.pendingCount})` : ''}</a>}
+        {features.download && <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📥<br />Download Report</a>}
+        {features.profit && <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Monthly Profit</a>}
         {!isImp && <a href="/shop-setup" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>🏪<br />My Shops</a>}
-        <a href="/all-shops" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📊<br />All Shops Report</a>
-        <a href="/shop-profit-graph" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📈<br />Shop Profit Graph</a>
+        {features.reports && <a href="/all-shops" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📊<br />All Shops Report</a>}
+        {features.profit && <a href="/shop-profit-graph" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>📈<br />Shop Profit Graph</a>}
         <a href="/pay" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13 }}>💰<br />Pay / Renew</a>
       </div>
+
+      {(!features.billing || !features.reminder || !features.profit || !features.reports || !features.download) && (
+        <div className="menu-card" style={{ background: '#fef9c3', border: '1px solid #f59e0b', padding: 14, borderRadius: 12, marginTop: 12, textAlign: 'center' }}>
+          <b>🔒 Kuch Feature Band Hai - Paid Plan me Sab Khulega</b>
+          <div style={{ fontSize: 12, color: '#92400e', marginTop: 4 }}>
+            {!features.billing && '🧾 Billing '}{!features.reminder && '🔔 Reminder '}{!features.profit && '💰 Profit '}{!features.reports && '📊 Reports '}{!features.download && '📥 Download '}
+          </div>
+          <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: 12, borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10 }}>💰 Paid Plan Lo - Sab Feature Khol →</a>
+        </div>
+      )}
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
