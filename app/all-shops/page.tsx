@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { checkFeature } from '../../lib/shop'
 
 export default function AllShops() {
   const [shops, setShops] = useState<any[]>([])
@@ -11,9 +12,17 @@ export default function AllShops() {
   const [mode, setMode] = useState<'today' | 'month' | 'all'>('all')
 
   async function load() {
+    // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
+    const chk: any = await checkFeature('reports')
+    if (!chk.allowed) {
+      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
+      if (chk.reason === 'feature_off') { alert('🔒 Reports Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      window.location.href = '/login'; return
+    }
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { window.location.href = '/login'; return }
-    // 🔒 FIX: Sirf apni dukaan - owner_id se - Dusre Owner ka kuch nahi aayega
     const { data: s } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
     const { data: p } = await supabase.from('products').select('*').eq('owner_id', user.id)
     const { data: c } = await supabase.from('customers').select('*').eq('owner_id', user.id)
