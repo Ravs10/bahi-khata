@@ -53,6 +53,12 @@ export default function Home() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login'; return }
       const planCheck = await checkPlan()
+      // ⭐ NAYA LAGAYA - shop.ts se Maintenance aaya toh yahi screen dikhao, /login pe mat phenko
+      if (!planCheck.allowed && (planCheck as any).reason === 'maintenance') {
+        setMaintenance({ msg: (planCheck as any).maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' })
+        setMyEmail(user.email || '')
+        return
+      }
       if (!planCheck.allowed) {
         if (planCheck.reason === 'expired') { alert('⏰ Plan Khatam! Pay Page pe le ja raha hu - Wahan se Renew karo!'); window.location.href = '/pay'; return }
         if (planCheck.reason === 'blocked') alert('🚫 Tera Account Block hai! Admin se Contact karo')
