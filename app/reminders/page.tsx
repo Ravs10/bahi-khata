@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
 export default function Reminders() {
   const [customers, setCustomers] = useState<any[]>([])
@@ -12,6 +12,15 @@ export default function Reminders() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
+    // ⭐ LEVEL 3 - Maintenance + Reminder Feature Check - URL se ghusne pe bhi band
+    const chk: any = await checkFeature('reminder')
+    if (!chk.allowed) {
+      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
+      if (chk.reason === 'feature_off') { alert('🔒 Reminder Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      window.location.href = '/login'; return
+    }
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
     const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('name')
