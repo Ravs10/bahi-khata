@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
 export default function Profit() {
   const [ledger, setLedger] = useState<any[]>([])
@@ -14,6 +14,15 @@ export default function Profit() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
+    // ⭐ LEVEL 3 - Maintenance + Profit Feature Check - URL se ghusne pe bhi band
+    const chk: any = await checkFeature('profit')
+    if (!chk.allowed) {
+      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
+      if (chk.reason === 'feature_off') { alert('🔒 Profit Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      window.location.href = '/login'; return
+    }
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
     const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
@@ -48,7 +57,6 @@ export default function Profit() {
   })
   const catList = Object.entries(byCat).sort((a: any, b: any) => b[1] - a[1])
 
-  // ✅ FIX 1 - Last 6 Months me bhi Sirf Credit Bill ko Sale mano - Other Udhaar ko nahi
   function calcBizForMonth(m: string) {
     const rows = ledger.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -71,7 +79,6 @@ export default function Profit() {
   const last6Data = last6()
   const maxVal = Math.max(...last6Data.map((x: any) => Math.max(x.biz, x.exp, 1)), 1)
 
-  // ✅ FIX 2 - addExpense me owner_id bhi bhejo - Ledger jaisa - Policy kabhi na roke
   async function addExpense() {
     if (!title.trim() || !amount) return alert('Please enter Title and Amount')
     const shopId = getCurrentShopId()
@@ -82,7 +89,6 @@ export default function Profit() {
     alert('✅ Expense Added Successfully')
   }
 
-  // ✅ FIX 3 - delExpense me shop_id Lock - Dusri Dukaan ka Expense Delete na ho
   async function delExpense(id: string) {
     if (!confirm('Delete this expense?')) return
     await supabase.from('expenses').delete().eq('id', id).eq('shop_id', getCurrentShopId())
