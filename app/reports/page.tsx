@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
 export default function Reports() {
   const [ledger, setLedger] = useState<any[]>([])
@@ -11,6 +11,15 @@ export default function Reports() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
+    // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
+    const chk: any = await checkFeature('reports')
+    if (!chk.allowed) {
+      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
+      if (chk.reason === 'feature_off') { alert('🔒 Reports Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      window.location.href = '/login'; return
+    }
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
     const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
@@ -42,7 +51,6 @@ export default function Reports() {
   const cashInHand = cashSales + oldCollection
   const dayBills = dayRows.filter((x: any) => isBill(x)).length
 
-  // ✅ FIX 1 - perCustomer me bhi Sirf Credit Bill ko Credit mano - Other Udhaar ko nahi
   const perCustomer = customers.map((c: any) => {
     const rows = dayRows.filter((x: any) => x.customer_id === c.id)
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -54,7 +62,6 @@ export default function Reports() {
 
   const walkInRows = dayRows.filter((x: any) => !x.customer_id)
   const walkInCash = walkInRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  // ✅ FIX 2 - Walk-in Credit me bhi Sirf Credit Bill - Other Udhaar nahi
   const walkInCredit = walkInRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
 
   const fmtDate = new Date(targetDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
