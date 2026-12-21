@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 
 // 👑 SUPER ADMIN GUARD - Plan Check - Trial / Block / Expired
+// ⭐ LEVEL 3 - Maintenance bhi yahi se check hoga - Poori App band
 export async function checkPlan() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { allowed: false }
@@ -8,6 +9,19 @@ export async function checkPlan() {
   if (!p) return { allowed: true }
   if (p.role === 'super_admin') return { allowed: true, profile: p }
   if (p.status === 'blocked') return { allowed: false, reason: 'blocked', profile: p }
+  // ⭐ NAYA - 7. Maintenance Mode - Super Admin upar hi nikal gaya, Impersonate me bhi band nahi hoga
+  const impNow = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
+  if (!impNow) {
+    try {
+      const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
+      if (set1?.maintenance) {
+        return { allowed: false, reason: 'maintenance', profile: p, maintenance_msg: set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }
+      }
+    } catch (e) { }
+    if (p.maintenance) {
+      return { allowed: false, reason: 'maintenance', profile: p, maintenance_msg: p.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }
+    }
+  }
   const isExpired = p.plan_expiry && new Date(p.plan_expiry) < new Date()
   if (isExpired) {
     const path = typeof window !== 'undefined' ? window.location.pathname : ''
@@ -15,6 +29,21 @@ export async function checkPlan() {
     return { allowed: false, reason: 'expired', profile: p }
   }
   return { allowed: true, profile: p }
+}
+
+// ⭐ NAYA - 8. Feature On / Off - Billing / Reminder / Profit / Reports / Download
+export function getFeatures(profile: any) {
+  return { billing: true, reminder: true, profit: true, reports: true, download: true, ...(profile?.features || {}) }
+}
+export async function checkFeature(key: 'billing' | 'reminder' | 'profit' | 'reports' | 'download') {
+  const chk: any = await checkPlan()
+  if (!chk.allowed) return chk
+  if (chk.profile?.role === 'super_admin') return { allowed: true, profile: chk.profile }
+  const impNow = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
+  if (impNow) return { allowed: true, profile: chk.profile }
+  const f = getFeatures(chk.profile)
+  if (!f[key]) return { allowed: false, reason: 'feature_off', feature: key, profile: chk.profile }
+  return { allowed: true, profile: chk.profile }
 }
 
 export function getCurrentShopId() {
