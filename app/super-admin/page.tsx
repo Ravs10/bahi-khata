@@ -25,12 +25,13 @@ export default function SuperAdmin() {
   const [selectedShopId, setSelectedShopId] = useState('')
   const [busy, setBusy] = useState(false)
   const [debugMsg, setDebugMsg] = useState('')
-  // ⭐ LEVEL 3 - Naya State
   const [globalMaint, setGlobalMaint] = useState(false)
   const [globalMaintMsg, setGlobalMaintMsg] = useState('Abhi Update chal raha hai - 10 Min baad aao')
   const [controlOwner, setControlOwner] = useState<any>(null)
   const [waMsg, setWaMsg] = useState('Namaste! Bahi-Khata me Naya Feature aa gaya hai! App khol ke dekho 🙏')
   const [waTarget, setWaTarget] = useState('all')
+  // ⭐ NAYA - Dukaan wale number - owner_id -> phone
+  const [shopPhones, setShopPhones] = useState<any>({})
 
   async function logAdmin(action: string, detail: string = '') {
     try { await supabase.from('activity_logs').insert({ user_id: me?.id || null, user_email: me?.email || 'super_admin', shop_id: null, action, detail }) } catch (e) { }
@@ -53,9 +54,18 @@ export default function SuperAdmin() {
     setAllLedger(led || [])
     const { data: lg } = await supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(100)
     setLogs(lg || [])
-    // ⭐ LEVEL 3 - Global Maintenance load karo
     const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
     if (set1) { setGlobalMaint(!!set1.maintenance); setGlobalMaintMsg(set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao') }
+    // ⭐ NAYA - Sab Dukaan ke number uthao - WhatsApp ke liye
+    try {
+      const { data: allShops } = await supabase.from('shops').select('owner_id, phone, shop_name').order('created_at', { ascending: true })
+      const map: any = {}
+      ;(allShops || []).forEach((s: any) => {
+        const ph = String(s.phone || '').replace(/\D/g, '')
+        if (s.owner_id && ph.length >= 10 && !map[s.owner_id]) map[s.owner_id] = s.phone
+      })
+      setShopPhones(map)
+    } catch (e) { }
   }
   useEffect(() => { load() }, [])
 
@@ -235,8 +245,6 @@ export default function SuperAdmin() {
     await logAdmin('Plan Badhaya', `${u.email} - +${days} Din - New Expiry ${ne.slice(0, 10)}`)
     alert(`✅ ${days} Din badha diye!`); load()
   }
-
-  // ⭐⭐ LEVEL 3 - 7. Maintenance Mode
   async function toggleGlobalMaintenance() {
     const ns = !globalMaint
     if (!confirm(ns ? '⚠️ SABKI App band kar du? Super Admin ko chhod ke sabko Maintenance dikhega!' : '✅ Sabki App wapas chalu kar du?')) return
@@ -257,7 +265,6 @@ export default function SuperAdmin() {
     if (error) return alert('SQL chalaya? Error: ' + error.message)
     await logAdmin(ns ? 'Owner Maintenance ON' : 'Owner Maintenance OFF', u.email); alert('✅ Ho gaya!'); load()
   }
-  // ⭐⭐ LEVEL 3 - 8. Feature On / Off
   const featureList = [
     { key: 'billing', label: '🧾 Billing' }, { key: 'reminder', label: '🔔 Reminder' },
     { key: 'profit', label: '💰 Profit' }, { key: 'reports', label: '📊 Reports' }, { key: 'download', label: '📥 Download Report' },
@@ -279,7 +286,6 @@ export default function SuperAdmin() {
     if (error) return alert(error.message)
     alert(type === 'free' ? '✅ Free Plan lag gaya - Profit/Reminder/Download band' : '✅ Paid Plan lag gaya - Sab chalu'); load()
   }
-  // ⭐⭐ LEVEL 3 - 9. Backup / Restore
   async function downloadBackup(u: any) {
     if (busy) return; setBusy(true)
     try {
@@ -305,7 +311,6 @@ export default function SuperAdmin() {
     try {
       const text = await file.text(); const b = JSON.parse(text)
       if (!b.shops) return alert('Ye sahi Backup file nahi hai!')
-      // Shops - naye id ke saath, purana shop_id -> naya shop_id map
       const shopMap: any = {}
       for (const s of b.shops || []) {
         const { id, created_at, ...rest } = s
@@ -330,7 +335,6 @@ export default function SuperAdmin() {
       alert('✅ Restore ho gaya! Dukaan Dekho dabake check karo.'); load()
     } catch (e: any) { alert('Restore fail: ' + e.message) }
   }
-  // ⭐⭐ LEVEL 3 - 10. Auto WhatsApp - Sabko ek saath
   function waList() {
     let list = owners
     if (waTarget === 'trial') list = owners.filter(u => u.status === 'trial')
@@ -338,11 +342,18 @@ export default function SuperAdmin() {
     if (waTarget === 'expiring') list = expiringSoon.filter(u => u.role === 'owner')
     return list
   }
-  function waNumber(u: any) { const p = String(u.phone || '').replace(/\D/g, ''); return p.length === 10 ? '91' + p : p }
+  // ⭐ FIX - Pehle profiles.phone, nahi hai toh Dukaan wala number
+  function ownerPhone(u: any) { return u?.phone || shopPhones[u?.id] || '' }
+  function ownerPhoneLabel(u: any) {
+    if (u?.phone) return `📞 ${u.phone}`
+    if (shopPhones[u?.id]) return `📞 ${shopPhones[u.id]} (Dukaan wala)`
+    return '📞 Phone nahi hai'
+  }
+  function waNumber(u: any) { const p = String(ownerPhone(u) || '').replace(/\D/g, ''); return p.length === 10 ? '91' + p : p }
   async function sendWhatsAppAll() {
     const list = waList().filter(u => waNumber(u).length >= 12)
     const noPhone = waList().length - list.length
-    if (list.length === 0) return alert(`⚠️ Kisi Owner ka Phone number nahi hai!\nProfiles me phone column me number daalo, tabhi WhatsApp jayega.\nBina phone wale: ${noPhone}`)
+    if (list.length === 0) return alert(`⚠️ Kisi Owner ka Phone number nahi hai!\nNa profiles me hai, na Dukaan me hai.\nNeeche Owner chuno aur 📞 WhatsApp Number Daalo se number daalo.\nBina phone wale: ${noPhone}`)
     if (!confirm(`${list.length} Owner ko WhatsApp khulega - ek-ek karke Send dabana padega.\nBrowser popup allow karna.\nBina phone wale ${noPhone} ko nahi jayega.\n\nShuru karu?`)) return
     await logAdmin('WhatsApp Broadcast', `${list.length} Owners - ${waMsg.slice(0, 80)}`)
     list.forEach((u, i) => { setTimeout(() => window.open(`https://wa.me/${waNumber(u)}?text=${encodeURIComponent(waMsg)}`, '_blank'), i * 1200) })
@@ -354,7 +365,7 @@ export default function SuperAdmin() {
     navigator.clipboard.writeText(nums); alert('✅ Numbers copy ho gaye!\n' + nums)
   }
   async function setOwnerPhone(u: any) {
-    const p = prompt(`${u.email} ka WhatsApp number daalo (10 digit):`, u.phone || '')
+    const p = prompt(`${u.email} ka WhatsApp number daalo (10 digit):`, u.phone || shopPhones[u.id] || '')
     if (p === null) return
     const { error } = await supabase.from('profiles').update({ phone: p.trim() }).eq('id', u.id)
     if (error) return alert('SQL chalaya? Error: ' + error.message)
@@ -503,7 +514,7 @@ export default function SuperAdmin() {
           {filtered.map(u => (
             <div key={u.id} className="list-card" style={{ border: u.status === 'blocked' ? '2px solid #dc2626' : '1px solid #e2e8f0' }}>
               <div className="row-between"><b style={{ wordBreak: 'break-word' }}>{u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11, whiteSpace: 'nowrap' }}>{u.role.toUpperCase()} - {u.status}</span></div>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')}{u.phone ? ` | 📞 ${u.phone}` : ''}{u.maintenance ? ' | 🛠️ MAINTENANCE ON' : ''}</p>
+              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')} | {ownerPhoneLabel(u)}{u.maintenance ? ' | 🛠️ MAINTENANCE ON' : ''}</p>
               <div className="row-flex">
                 <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
                 <select value={u.role} onChange={e => changeRole(u, e.target.value)} style={{ padding: '6px 8px', borderRadius: 6 }}><option value="owner">👑 Owner</option><option value="manager">👔 Manager</option><option value="staff">👷 Staff</option><option value="super_admin">👑 Super Admin</option></select>
@@ -553,10 +564,8 @@ export default function SuperAdmin() {
         </div>
       )}
 
-      {/* ⭐⭐⭐ LEVEL 3 CONTROL TAB - NAYA ⭐⭐⭐ */}
       {tab === 'control' && (
         <div>
-          {/* 7. Global Maintenance */}
           <div className="card" style={{ background: globalMaint ? '#fef2f2' : '#fff', border: globalMaint ? '2px solid #dc2626' : '1px solid #e2e8f0', marginBottom: 12 }}>
             <h3 style={{ margin: '0 0 4px' }}>🛠️ 7. Maintenance Mode - SABKI App</h3>
             <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>1 Button dabaye - Super Admin ko chhod ke sabki App band. Owner ko neeche wala message dikhega.</p>
@@ -568,10 +577,9 @@ export default function SuperAdmin() {
             </div>
           </div>
 
-          {/* 10. WhatsApp Broadcast */}
           <div className="card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', marginBottom: 12 }}>
             <h3 style={{ margin: '0 0 4px' }}>📲 10. Auto WhatsApp - Sabko Ek Saath</h3>
-            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Message likho, kisko bhejna hai chuno, button dabao. Har Owner ka WhatsApp khulega, Send dabana padega. Jiska phone nahi hai use nahi jayega - neeche list me 📞 se number daal do.</p>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Message likho, kisko bhejna hai chuno, button dabao. Har Owner ka WhatsApp khulega, Send dabana padega. Number pehle Owner ka, nahi hai toh uski Dukaan wala apne aap uth jayega.</p>
             <select value={waTarget} onChange={e => setWaTarget(e.target.value)} className="input" style={{ marginBottom: 8 }}>
               <option value="all">🌍 Sab Owners ({owners.length})</option>
               <option value="trial">🎉 Sirf Trial wale ({owners.filter(u => u.status === 'trial').length})</option>
@@ -586,7 +594,6 @@ export default function SuperAdmin() {
             </div>
           </div>
 
-          {/* 7+8+9. Per Owner Control */}
           <div className="card" style={{ background: '#fff' }}>
             <h3 style={{ margin: '0 0 4px' }}>🎛️ 7 + 8 + 9. Ek Owner ka Control</h3>
             <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Owner chuno - uski App band karo, Feature On/Off karo, Backup lo ya Restore karo.</p>
@@ -594,22 +601,18 @@ export default function SuperAdmin() {
               <option value="">-- Owner Chuno --</option>
               {owners.map(u => <option key={u.id} value={u.id}>{u.email} - {u.status} - {u.plan}{u.maintenance ? ' - 🛠️ BAND' : ''}</option>)}
             </select>
-
             {!controlOwner && <p style={{ fontSize: 13, color: '#94a3b8', textAlign: 'center' }}>Upar se Owner chuno, fir uska pura control yaha dikhega.</p>}
-
             {controlOwner && (
               <div>
                 <div className="row-between" style={{ background: '#f8fafc', padding: 10, borderRadius: 8, marginBottom: 12 }}>
                   <b style={{ wordBreak: 'break-word' }}>{controlOwner.email}</b>
-                  <span style={{ fontSize: 12 }}>{controlOwner.status} - {controlOwner.plan} {controlOwner.phone ? `| 📞 ${controlOwner.phone}` : '| 📞 Phone nahi hai'}</span>
+                  <span style={{ fontSize: 12 }}>{controlOwner.status} - {controlOwner.plan} | {ownerPhoneLabel(controlOwner)}</span>
                 </div>
-
                 <h4 style={{ margin: '0 0 8px' }}>🛠️ Is Owner ki App</h4>
                 <div className="row-flex" style={{ marginBottom: 16 }}>
                   <button onClick={() => toggleOwnerMaintenance(controlOwner)} className="btn" style={{ background: controlOwner.maintenance ? '#16a34a' : '#dc2626', color: '#fff', padding: '10px 16px' }}>{controlOwner.maintenance ? '✅ Is Owner ki App CHALU Karo' : '🛠️ Is Owner ki App BAND Karo'}</button>
                   <button onClick={() => setOwnerPhone(controlOwner)} className="btn" style={{ background: '#25D366', color: '#fff', padding: '10px 16px' }}>📞 WhatsApp Number Daalo</button>
                 </div>
-
                 <h4 style={{ margin: '0 0 8px' }}>🎛️ 8. Feature On / Off</h4>
                 <div className="row-flex" style={{ marginBottom: 8 }}>
                   {featureList.map(f => {
@@ -621,7 +624,6 @@ export default function SuperAdmin() {
                   <button onClick={() => applyPlanFeatures(controlOwner, 'free')} className="btn" style={{ background: '#f59e0b', color: '#fff' }}>🎉 Free Plan Lagao (Profit/Reminder Band)</button>
                   <button onClick={() => applyPlanFeatures(controlOwner, 'paid')} className="btn" style={{ background: '#0f172a', color: '#fff' }}>👑 Paid Plan Lagao (Sab Chalu)</button>
                 </div>
-
                 <h4 style={{ margin: '0 0 8px' }}>💾 9. Backup / Restore</h4>
                 <div className="row-flex">
                   <button onClick={() => downloadBackup(controlOwner)} disabled={busy} className="btn" style={{ background: '#0f766e', color: '#fff', padding: '12px 18px' }}>⬇️ Poora Backup Download Karo</button>
@@ -635,12 +637,11 @@ export default function SuperAdmin() {
             )}
           </div>
 
-          {/* Sab Owners ki list - jaldi control ke liye */}
           <div className="card" style={{ background: '#fff', marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>👥 Sab Owners - Jaldi Control</h3>
             {owners.map(u => (
               <div key={u.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
-                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {u.phone ? `📞 ${u.phone}` : '📞 -'}</span>
+                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {ownerPhoneLabel(u)}</span>
                 <span className="row-flex">
                   <button onClick={() => toggleOwnerMaintenance(u)} className="btn" style={{ background: u.maintenance ? '#16a34a' : '#fee2e2', color: u.maintenance ? '#fff' : '#dc2626' }}>{u.maintenance ? 'Chalu' : 'Band'}</button>
                   <button onClick={() => downloadBackup(u)} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
