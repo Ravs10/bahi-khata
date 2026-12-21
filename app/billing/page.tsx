@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonating, stopImpersonate } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonating, stopImpersonate, checkFeature } from '../../lib/shop'
 import { logActivity } from '../../lib/activity'
 
 export default function huBilling() {
@@ -23,10 +23,18 @@ export default function huBilling() {
   const [imp, setImp] = useState(false)
   const [impOwner, setImpOwner] = useState('')
   const [effOwnerId, setEffOwnerId] = useState('')
-  // ⭐ NAYA - Credit pe Abhi Kitna Cash Diya
   const [cashPaid, setCashPaid] = useState('')
 
   async function load() {
+    // ⭐ LEVEL 3 - Maintenance + Billing Feature Check - URL se ghusne pe bhi band
+    const chk: any = await checkFeature('billing')
+    if (!chk.allowed) {
+      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
+      if (chk.reason === 'feature_off') { alert('🔒 Billing Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      window.location.href = '/login'; return
+    }
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
     if (typeof window !== 'undefined') {
@@ -57,7 +65,6 @@ export default function huBilling() {
     const n = (r.note || '').toLowerCase()
     return r.type === 'udhaar' && n.includes('bill')
   }
-
   function custBalance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -65,20 +72,16 @@ export default function huBilling() {
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     return { udhaar, jama, cashSales: cash, baki: udhaar - jama }
   }
-
   function cashSales(cid: string) {
     return ledger.filter((x: any) => x.customer_id === cid && isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   }
-
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
   const disc = Number(discount) || 0
   const total = Math.max(0, subtotal - disc)
   const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, cashSales: 0, baki: 0 }
-  // ⭐ NAYA - Partial Cash ka Hisab
   const cashPart = payMode === 'udhaar' ? Math.min(total, Math.max(0, Number(cashPaid) || 0)) : total
   const creditPart = payMode === 'udhaar' ? Math.max(0, total - cashPart) : 0
   const newBaki = payMode === 'udhaar' ? bal.baki + creditPart : bal.baki
-
   const history = selectedCustomer
     ? ledger.filter((x: any) => x.customer_id === selectedCustomer.id)
     : ledger.filter((x: any) => !x.customer_id)
@@ -96,14 +99,12 @@ export default function huBilling() {
       setCart(cart.map((x: any) => x.id === p.id ? { ...x, qty: x.qty + 1 } : x))
     } else setCart([...cart, { ...p, qty: 1 }])
   }
-
   function changeQty(id: string, delta: number) {
     const item = cart.find((x: any) => x.id === id)
     const prod = products.find((p: any) => p.id === id)
     if (delta > 0 && item.qty >= Number(prod?.stock)) return alert(`Only ${prod?.stock} left!`)
     setCart(cart.map((x: any) => x.id === id ? { ...x, qty: Math.max(0, x.qty + delta) } : x).filter((x: any) => x.qty > 0))
   }
-
   function setQtyDirect(id: string, val: string) {
     const v = Number(val)
     if (isNaN(v) || v < 0) return
@@ -112,17 +113,14 @@ export default function huBilling() {
     if (v === 0) setCart(cart.filter((x: any) => x.id !== id))
     else setCart(cart.map((x: any) => x.id === id ? { ...x, qty: v } : x))
   }
-
   async function checkout() {
     if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
-    // ⭐ NAYA - Cash zyada daal diya toh roko
     if (payMode === 'udhaar' && (Number(cashPaid) || 0) > total) return alert(`Cash ₹${cashPaid} Bill ₹${total} se zyada hai! Cash kam daalo ya Cash Mode chuno.`)
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
     const shopId = getCurrentShopId()
     const ownerId = effOwnerId || (await getEffectiveOwnerId())
-    // ⭐ NAYA - Partial Cash hai toh 2 Entry, nahi toh pehle jaisi 1 Entry
     if (payMode === 'udhaar' && cashPart > 0 && creditPart > 0) {
       const cashNote = `Cash Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const creditNote = `Credit Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
@@ -131,7 +129,6 @@ export default function huBilling() {
       const { error: e2 } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'udhaar', amount: creditPart, note: creditNote }])
       if (e2) return alert(e2.message)
     } else if (payMode === 'udhaar' && cashPart > 0 && creditPart === 0) {
-      // Pura Cash de diya Credit mode me - Cash Bill banega
       const note = `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: total, note }])
       if (error) return alert(error.message)
@@ -151,7 +148,6 @@ export default function huBilling() {
     setLastBill(bill); setCart([]); setDiscount(''); setCashPaid(''); setTab('cart'); load()
     alert(payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Bill Saved - Total ₹${total} (Cash ₹${cashPart} + Udhaar ₹${creditPart})` : `✅ Bill Saved - ₹${total}`)
   }
-
   function sendWhatsApp() {
     if (!lastBill) return
     if (!lastBill.phone) return alert('Customer phone not found.')
@@ -159,7 +155,6 @@ export default function huBilling() {
     const sName = lastBill.shopName || shopName
     const sPhone = lastBill.shopPhone || shopPhone
     const sAddr = lastBill.shopAddress || shopAddress
-    // ⭐ NAYA - Partial hai toh WhatsApp pe alag se dikhao
     const payLine = lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0
       ? `Payment: Partial\n💵 Cash Diya: ₹${lastBill.cashPart}\n🔴 Udhaar Baki: ₹${lastBill.creditPart}`
       : `Payment: ${lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}`
@@ -169,7 +164,6 @@ export default function huBilling() {
   }
   function printBill() { window.print() }
   function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30) }
-
   const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
   const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
 
@@ -283,7 +277,6 @@ export default function huBilling() {
                 <button onClick={() => { setPayMode('cash'); setCashPaid('') }} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
                 <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
               </div>
-              {/* ⭐ NAYA - Credit pe Partial Cash Box */}
               {payMode === 'udhaar' && (
                 <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 12, marginTop: 10 }}>
                   <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>💵 Abhi Kitna Cash De Raha Hai? (Kuch Nahi Diya toh Khaali Chhodo)</label>
@@ -349,7 +342,6 @@ export default function huBilling() {
             {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
             <hr /><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
             {lastBill.discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Discount</span><span>-₹{lastBill.discount}</span></div>}
-            {/* ⭐ NAYA - Print Bill pe Partial dikhao */}
             {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 && (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#16a34a', marginTop: 6 }}><span>💵 Cash Diya</span><b>₹{lastBill.cashPart}</b></div>
