@@ -17,7 +17,6 @@ export default function Home() {
   const [impOwner, setImpOwner] = useState('')
   const [impShop, setImpShop] = useState('')
   const [isImp, setIsImp] = useState(false)
-  // ⭐ LEVEL 3 - Maintenance + Features
   const [maintenance, setMaintenance] = useState<any>(null)
   const [features, setFeatures] = useState<any>({ billing: true, reminder: true, profit: true, reports: true, download: true })
 
@@ -53,7 +52,6 @@ export default function Home() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login'; return }
       const planCheck = await checkPlan()
-      // ⭐ NAYA LAGAYA - shop.ts se Maintenance aaya toh yahi screen dikhao, /login pe mat phenko
       if (!planCheck.allowed && (planCheck as any).reason === 'maintenance') {
         setMaintenance({ msg: (planCheck as any).maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' })
         setMyEmail(user.email || '')
@@ -67,8 +65,6 @@ export default function Home() {
       }
       const profile = (planCheck as any).profile || null
       setPlanInfo(profile)
-      // ⭐ LEVEL 3 - 7. Maintenance Check + 8. Features
-      // Super Admin aur Impersonate me kabhi band nahi hoga
       const impNow = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
       if (profile?.role !== 'super_admin' && !impNow) {
         try {
@@ -166,7 +162,6 @@ export default function Home() {
     stopImpersonate()
   }
 
-  // ⭐ LEVEL 3 - Maintenance Screen - App band hai toh sirf ye dikhega
   if (maintenance) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -228,8 +223,9 @@ export default function Home() {
             <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
         </div>
-        <div style={{ background: myRole === 'owner' ? '#f59e0b' : '#0284c7', padding: '8px 12px', borderRadius: 10, fontSize: 13, fontWeight: 'bold', marginBottom: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
-          <span>{myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
+        {/* ⭐ FIX 1+2 - Super Admin ka rang aur naam */}
+        <div style={{ background: myRole === 'super_admin' ? '#0f172a' : myRole === 'owner' ? '#f59e0b' : '#0284c7', padding: '8px 12px', borderRadius: 10, fontSize: 13, fontWeight: 'bold', marginBottom: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4, border: myRole === 'super_admin' ? '1px solid rgba(255,255,255,0.35)' : 'none' }}>
+          <span>{myRole === 'super_admin' ? '👑 SUPER ADMIN' : myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span>🏪 {shopName}</span>
         </div>
         {myRole === 'owner' && pendingApprovals > 0 && !isImp && (
@@ -237,7 +233,8 @@ export default function Home() {
             🔔 {pendingApprovals} Approval Pending hai - Tap karke Approve karo →
           </a>
         )}
-        {myRole !== 'owner' && (
+        {/* ⭐ FIX 3 - Ye box Super Admin ko mat dikhao */}
+        {myRole !== 'owner' && myRole !== 'super_admin' && (
           <div style={{ background: 'rgba(255,255,255,0.15)', padding: '8px 12px', borderRadius: 10, fontSize: 12, marginBottom: 8 }}>
             ℹ️ Tum {shopName} ke {myRole} ho - Delete / Bada kaam Owner Approval ke baad hoga
           </div>
