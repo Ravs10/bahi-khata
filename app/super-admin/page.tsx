@@ -25,6 +25,12 @@ export default function SuperAdmin() {
   const [selectedShopId, setSelectedShopId] = useState('')
   const [busy, setBusy] = useState(false)
   const [debugMsg, setDebugMsg] = useState('')
+  // ⭐ LEVEL 3 - Naya State
+  const [globalMaint, setGlobalMaint] = useState(false)
+  const [globalMaintMsg, setGlobalMaintMsg] = useState('Abhi Update chal raha hai - 10 Min baad aao')
+  const [controlOwner, setControlOwner] = useState<any>(null)
+  const [waMsg, setWaMsg] = useState('Namaste! Bahi-Khata me Naya Feature aa gaya hai! App khol ke dekho 🙏')
+  const [waTarget, setWaTarget] = useState('all')
 
   async function logAdmin(action: string, detail: string = '') {
     try { await supabase.from('activity_logs').insert({ user_id: me?.id || null, user_email: me?.email || 'super_admin', shop_id: null, action, detail }) } catch (e) { }
@@ -47,6 +53,9 @@ export default function SuperAdmin() {
     setAllLedger(led || [])
     const { data: lg } = await supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(100)
     setLogs(lg || [])
+    // ⭐ LEVEL 3 - Global Maintenance load karo
+    const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
+    if (set1) { setGlobalMaint(!!set1.maintenance); setGlobalMaintMsg(set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao') }
   }
   useEffect(() => { load() }, [])
 
@@ -59,14 +68,12 @@ export default function SuperAdmin() {
   const totalRevenue = payments.filter(p => p.status === 'approved').reduce((a, b) => a + Number(b.amount || 0), 0)
   const todayRevenue = payments.filter(p => p.status === 'approved' && (p.created_at || '').slice(0, 10) === today).reduce((a, b) => a + Number(b.amount || 0), 0)
   const pendingPay = payments.filter(p => p.status === 'pending').length
-
   const expiringSoon = users.filter(u => {
     if (u.role === 'super_admin' || !u.plan_expiry) return false
     const diff = new Date(u.plan_expiry).getTime() - Date.now()
     const days = Math.ceil(diff / (1000 * 60 * 60 * 24))
     return diff > 0 && days <= 3
   })
-
   const topShops = (() => {
     const byShop: any = {}
     allLedger.forEach((l: any) => {
@@ -78,13 +85,11 @@ export default function SuperAdmin() {
     })
     return Object.values(byShop).sort((a: any, b: any) => b.sale - a.sale).slice(0, 10)
   })()
-
   function calcNewExpiry(oldExpiry: any, days: number) {
     const oldTime = oldExpiry ? new Date(oldExpiry).getTime() : 0
     const base = Math.max(oldTime, Date.now())
     return new Date(base + Number(days) * 24 * 60 * 60 * 1000).toISOString()
   }
-
   async function approvePayment(p: any) {
     if (busy) return
     if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
@@ -94,99 +99,58 @@ export default function SuperAdmin() {
     await supabase.from('payments').update({ status: 'approved' }).eq('id', p.id)
     await supabase.from('profiles').update({ status: 'active', plan: p.plan || 'paid', plan_expiry: newExpiry }).eq('id', p.owner_id)
     await logAdmin('Payment Approve', `${p.owner_email} - ₹${p.amount} - ${p.days} Din - New Expiry ${newExpiry.slice(0, 10)}`)
-    setBusy(false)
-    alert('✅ Payment Approve - Plan On ho gaya! Bache hue Din bhi Bach gaye!')
-    load()
+    setBusy(false); alert('✅ Payment Approve - Plan On ho gaya! Bache hue Din bhi Bach gaye!'); load()
   }
   async function rejectPayment(p: any) {
     if (!confirm('Reject karna hai?')) return
     await supabase.from('payments').update({ status: 'rejected' }).eq('id', p.id)
-    await logAdmin('Payment Reject', `${p.owner_email} - ₹${p.amount}`)
-    load()
+    await logAdmin('Payment Reject', `${p.owner_email} - ₹${p.amount}`); load()
   }
   async function manualPayment() {
-    const email = prompt('Kis Owner ka Payment hai? Email daalo:')
-    if (!email) return
-    const amt = prompt('Kitne Rupaye aaye?', '999')
-    if (!amt) return
+    const email = prompt('Kis Owner ka Payment hai? Email daalo:'); if (!email) return
+    const amt = prompt('Kitne Rupaye aaye?', '999'); if (!amt) return
     const days = prompt('Kitne Din ka Plan?', '30')
     const utr = prompt('UTR / Cash / Note daalo:', 'Cash')
-    if (!email || !amt) return
     const u = users.find(x => x.email?.toLowerCase() === email.toLowerCase())
     if (!u) return alert('Owner nahi mila!')
     await supabase.from('payments').insert({ owner_id: u.id, owner_email: u.email, amount: Number(amt), method: 'Manual', utr, plan: 'paid', days: Number(days), status: 'approved' })
     const newExpiry = calcNewExpiry(u.plan_expiry, Number(days))
     await supabase.from('profiles').update({ status: 'active', plan: 'paid', plan_expiry: newExpiry }).eq('id', u.id)
     await logAdmin('Manual Payment', `${u.email} - ₹${amt} - ${days} Din`)
-    alert('✅ Manual Payment Add ho gaya - Plan On!')
-    load()
+    alert('✅ Manual Payment Add ho gaya - Plan On!'); load()
   }
-
-  // ✅ KHUD KIYA - openShop - Pehle Ledger se shop_id nikalo - Fir Shop banao - Taaki 0 wali problem khatam
   async function openShop(u: any) {
-    setViewOwner(u)
-    setTab('view')
-    setSelectedShopId('')
+    setViewOwner(u); setTab('view'); setSelectedShopId('')
     setDebugMsg('Loading... - ' + u.email + ' ka Data dhoondh raha hu...')
-
-    // 1. Pehle Ledger nikalo - Isme hi Asli shop_id chhupa hai
     const { data: led1, error: ledErr } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
     const led: any[] = led1 || []
     const ledgerShopIds = [...new Set(led.map((x: any) => x.shop_id).filter(Boolean))]
-
-    // 2. Shops - owner_id se
     const { data: sh, error: shErr } = await supabase.from('shops').select('*').eq('owner_id', u.id)
     let shops: any[] = sh || []
-
-    // 3. Agar shops Table me nahi mili - Par Ledger me shop_id hai - Toh usi id se Shop dhoondho
     if (shops.length === 0 && ledgerShopIds.length > 0) {
       const { data: sh2 } = await supabase.from('shops').select('*').in('id', ledgerShopIds)
       if (sh2 && sh2.length > 0) shops = sh2
     }
-
-    // 4. Agar fir bhi nahi mili - Toh Ledger wale shop_id se Nakli Shop banao - Taaki Ghus toh paye
     if (shops.length === 0 && ledgerShopIds.length > 0) {
-      shops = ledgerShopIds.map((sid: any, i: number) => ({
-        id: sid,
-        shop_name: `Shop ${i + 1} (Ledger se mili - Shops Table me nahi hai)`,
-        name: `Shop ${i + 1}`,
-        owner_id: u.id,
-      }))
+      shops = ledgerShopIds.map((sid: any, i: number) => ({ id: sid, shop_name: `Shop ${i + 1} (Ledger se mili - Shops Table me nahi hai)`, name: `Shop ${i + 1}`, owner_id: u.id }))
     }
-
     const shopIds = shops.map((s: any) => s.id)
-
-    // 5. Products / Customers - owner_id se - Nahi mila toh shop_id se
     const { data: pro1, error: proErr } = await supabase.from('products').select('*').eq('owner_id', u.id)
     const { data: cus1, error: cusErr } = await supabase.from('customers').select('*').eq('owner_id', u.id)
-    let pro: any[] = pro1 || []
-    let cus: any[] = cus1 || []
+    let pro: any[] = pro1 || []; let cus: any[] = cus1 || []
     if (shopIds.length > 0) {
-      if (pro.length === 0) {
-        const { data: pro2 } = await supabase.from('products').select('*').in('shop_id', shopIds)
-        if (pro2 && pro2.length > 0) pro = pro2
-      }
-      if (cus.length === 0) {
-        const { data: cus2 } = await supabase.from('customers').select('*').in('shop_id', shopIds)
-        if (cus2 && cus2.length > 0) cus = cus2
-      }
+      if (pro.length === 0) { const { data: pro2 } = await supabase.from('products').select('*').in('shop_id', shopIds); if (pro2 && pro2.length > 0) pro = pro2 }
+      if (cus.length === 0) { const { data: cus2 } = await supabase.from('customers').select('*').in('shop_id', shopIds); if (cus2 && cus2.length > 0) cus = cus2 }
     }
-
-    // 6. Debug - Ab Sahi bolega - Ledger 3 hai toh SAB KHAALI nahi bolega
     let dbg = `Owner: ${u.email} | ID: ${u.id} | Shops: ${shops.length} | Products: ${pro.length} | Customers: ${cus.length} | Ledger: ${led.length}`
     if (shErr) dbg += ` | SHOPS ERROR: ${shErr.message}`
     if (proErr) dbg += ` | PRODUCTS ERROR: ${proErr.message}`
     if (cusErr) dbg += ` | CUSTOMERS ERROR: ${cusErr.message}`
     if (ledErr) dbg += ` | LEDGER ERROR: ${ledErr.message}`
-    if (shops.length === 0 && led.length === 0 && pro.length === 0 && cus.length === 0) {
-      dbg += ` | ⚠️ SAB KHAALI HAI - Is Owner ne Abhi Kuch Kiya hi Nahi Hai`
-    } else if (shops.length > 0 && (sh || []).length === 0) {
-      dbg += ` | ✅ Ledger se Shop Mili - Shops Table me Nahi Thi - Jugaad se Ghus Payega`
-    } else if (shops.length === 0 && led.length > 0) {
-      dbg += ` | ⚠️ Shops Table me Koi Dukaan Nahi Hai - Par Ledger me ${led.length} Entry Hai - Owner ne Shop-Setup se Dukaan Nahi Banayi`
-    }
+    if (shops.length === 0 && led.length === 0 && pro.length === 0 && cus.length === 0) dbg += ` | ⚠️ SAB KHAALI HAI - Is Owner ne Abhi Kuch Kiya hi Nahi Hai`
+    else if (shops.length > 0 && (sh || []).length === 0) dbg += ` | ✅ Ledger se Shop Mili - Shops Table me Nahi Thi - Jugaad se Ghus Payega`
+    else if (shops.length === 0 && led.length > 0) dbg += ` | ⚠️ Shops Table me Koi Dukaan Nahi Hai - Par Ledger me ${led.length} Entry Hai - Owner ne Shop-Setup se Dukaan Nahi Banayi`
     setDebugMsg(dbg)
-
     const sale = led.filter((x: any) => (x.note || '').toLowerCase().includes('bill')).reduce((a: number, b: any) => a + Number(b.amount), 0)
     let pending = 0
     ;(cus || []).forEach((c: any) => {
@@ -199,13 +163,9 @@ export default function SuperAdmin() {
     setViewStats({ sale, pending, products: (pro || []).length, customers: (cus || []).length })
     await logAdmin('Dukaan Dekhi', `${u.email} ki Dukaan kholi`)
   }
-
   function enterShop() {
     if (!viewOwner) return
-    if (viewData.shops.length === 0) {
-      alert(`⚠️ Is Owner ki koi Shop nahi mili!\n\nDebug: ${debugMsg}\n\nOwner ko Bolo - Login karke Shop-Setup se Dukaan Banaye.`)
-      return
-    }
+    if (viewData.shops.length === 0) { alert(`⚠️ Is Owner ki koi Shop nahi mili!\n\nDebug: ${debugMsg}\n\nOwner ko Bolo - Login karke Shop-Setup se Dukaan Banaye.`); return }
     const shopId = selectedShopId || viewData.shops[0].id
     const shop = viewData.shops.find((s: any) => s.id === shopId) || viewData.shops[0]
     const shopName = shop.shop_name || shop.name || 'Shop'
@@ -213,27 +173,22 @@ export default function SuperAdmin() {
     logAdmin('Impersonate - Dukaan me Ghusa', `${viewOwner.email} - ${shopName}`)
     startImpersonate(shopName, shop.id, viewOwner.email)
   }
-
   async function toggleBlock(u: any) {
     const ns = u.status === 'blocked' ? 'active' : 'blocked'
     if (!confirm(`${u.email} ko ${ns} karna hai?`)) return
     await supabase.from('profiles').update({ status: ns }).eq('id', u.id)
-    await logAdmin(ns === 'blocked' ? 'Owner Block' : 'Owner Unblock', u.email)
-    load()
+    await logAdmin(ns === 'blocked' ? 'Owner Block' : 'Owner Unblock', u.email); load()
   }
   async function changeRole(u: any, role: string) {
     if (!confirm(`${u.email} ka Role ${role} karna hai?`)) return
     await supabase.from('profiles').update({ role }).eq('id', u.id)
-    await logAdmin('Role Badla', `${u.email} -> ${role}`)
-    load()
+    await logAdmin('Role Badla', `${u.email} -> ${role}`); load()
   }
-
   async function permanentDelete(u: any) {
     if (u.role === 'super_admin') return alert('🚫 Super Admin ko Delete nahi kar sakte!')
     if (!confirm(`⚠️ PAKKA? ${u.email} ka SAB DELETE ho jayega!`)) return
     if (!confirm('DOBARA CONFIRM - Pakka Delete?')) return
-    if (busy) return
-    setBusy(true)
+    if (busy) return; setBusy(true)
     try {
       const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', u.id)
       const shopIds = (myShops || []).map((s: any) => s.id)
@@ -253,26 +208,18 @@ export default function SuperAdmin() {
       await supabase.from('profiles').delete().eq('id', u.id)
       await logAdmin('Owner Delete', u.email)
       alert('🗑️ Delete ho gaya! Saara Data Saaf!')
-    } catch (e: any) {
-      alert('Delete me problem: ' + (e?.message || 'Unknown'))
-    }
-    setBusy(false)
-    load()
+    } catch (e: any) { alert('Delete me problem: ' + (e?.message || 'Unknown')) }
+    setBusy(false); load()
   }
-
   async function addUser() {
-    const email = prompt('Naya Email:')
-    if (!email) return
-    const pass = prompt('Password (min 6):')
-    if (!pass) return
+    const email = prompt('Naya Email:'); if (!email) return
+    const pass = prompt('Password (min 6):'); if (!pass) return
     const role = prompt('Role - owner / manager / staff / super_admin', 'owner')
-    if (!email || !pass) return
     const { data, error } = await supabase.auth.signUp({ email, password: pass })
     if (error) return alert(error.message)
     const { error: perr } = await supabase.from('profiles').insert({ id: data.user?.id, email, role: role || 'owner', status: 'trial', plan: 'trial', plan_expiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() })
     if (perr) return alert('User bana par Profile nahi bana: ' + perr.message)
-    await logAdmin('Naya User Banaya', `${email} - ${role}`)
-    alert('✅ Ban gaya!'); load()
+    await logAdmin('Naya User Banaya', `${email} - ${role}`); alert('✅ Ban gaya!'); load()
   }
   async function sendNotice() {
     if (!title || !msg) return alert('Title + Message daalo!')
@@ -289,6 +236,131 @@ export default function SuperAdmin() {
     alert(`✅ ${days} Din badha diye!`); load()
   }
 
+  // ⭐⭐ LEVEL 3 - 7. Maintenance Mode
+  async function toggleGlobalMaintenance() {
+    const ns = !globalMaint
+    if (!confirm(ns ? '⚠️ SABKI App band kar du? Super Admin ko chhod ke sabko Maintenance dikhega!' : '✅ Sabki App wapas chalu kar du?')) return
+    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: ns, maintenance_msg: globalMaintMsg, updated_at: new Date().toISOString() })
+    if (error) return alert('SQL chalaya? Error: ' + error.message)
+    setGlobalMaint(ns); await logAdmin(ns ? 'Global Maintenance ON' : 'Global Maintenance OFF', globalMaintMsg)
+    alert(ns ? '🛠️ Sabki App BAND ho gayi!' : '✅ Sabki App CHALU ho gayi!'); load()
+  }
+  async function saveGlobalMaintMsg() {
+    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: globalMaint, maintenance_msg: globalMaintMsg, updated_at: new Date().toISOString() })
+    if (error) return alert(error.message); alert('✅ Message Save ho gaya!')
+  }
+  async function toggleOwnerMaintenance(u: any) {
+    const ns = !u.maintenance
+    const m = ns ? (prompt('Owner ko kya message dikhe?', 'Abhi Update chal raha hai - 10 Min baad aao') || '') : ''
+    if (!confirm(`${u.email} ki App ${ns ? 'BAND' : 'CHALU'} karna hai?`)) return
+    const { error } = await supabase.from('profiles').update({ maintenance: ns, maintenance_msg: m }).eq('id', u.id)
+    if (error) return alert('SQL chalaya? Error: ' + error.message)
+    await logAdmin(ns ? 'Owner Maintenance ON' : 'Owner Maintenance OFF', u.email); alert('✅ Ho gaya!'); load()
+  }
+  // ⭐⭐ LEVEL 3 - 8. Feature On / Off
+  const featureList = [
+    { key: 'billing', label: '🧾 Billing' }, { key: 'reminder', label: '🔔 Reminder' },
+    { key: 'profit', label: '💰 Profit' }, { key: 'reports', label: '📊 Reports' }, { key: 'download', label: '📥 Download Report' },
+  ]
+  function getFeatures(u: any) { return { billing: true, reminder: true, profit: true, reports: true, download: true, ...(u?.features || {}) } }
+  async function toggleFeature(u: any, key: string) {
+    const f = getFeatures(u); f[key] = !f[key]
+    const { error } = await supabase.from('profiles').update({ features: f }).eq('id', u.id)
+    if (error) return alert('SQL chalaya? Error: ' + error.message)
+    setUsers(users.map(x => x.id === u.id ? { ...x, features: f } : x))
+    if (controlOwner?.id === u.id) setControlOwner({ ...u, features: f })
+    await logAdmin('Feature ' + (f[key] ? 'ON' : 'OFF'), `${u.email} - ${key}`)
+  }
+  async function applyPlanFeatures(u: any, type: string) {
+    const f = type === 'free'
+      ? { billing: true, reminder: false, profit: false, reports: true, download: false }
+      : { billing: true, reminder: true, profit: true, reports: true, download: true }
+    const { error } = await supabase.from('profiles').update({ features: f }).eq('id', u.id)
+    if (error) return alert(error.message)
+    alert(type === 'free' ? '✅ Free Plan lag gaya - Profit/Reminder/Download band' : '✅ Paid Plan lag gaya - Sab chalu'); load()
+  }
+  // ⭐⭐ LEVEL 3 - 9. Backup / Restore
+  async function downloadBackup(u: any) {
+    if (busy) return; setBusy(true)
+    try {
+      const { data: shops } = await supabase.from('shops').select('*').eq('owner_id', u.id)
+      const shopIds = (shops || []).map((s: any) => s.id)
+      const { data: products } = await supabase.from('products').select('*').eq('owner_id', u.id)
+      const { data: customers } = await supabase.from('customers').select('*').eq('owner_id', u.id)
+      const { data: ledger } = await supabase.from('ledger').select('*').eq('owner_id', u.id)
+      const { data: payments2 } = await supabase.from('payments').select('*').eq('owner_id', u.id)
+      let expenses: any[] = []
+      if (shopIds.length) { const { data: ex } = await supabase.from('expenses').select('*').in('shop_id', shopIds); expenses = ex || [] }
+      const backup = { app: 'Bahi-Khata', version: 1, date: new Date().toISOString(), owner: { id: u.id, email: u.email, role: u.role, plan: u.plan, status: u.status, plan_expiry: u.plan_expiry }, shops: shops || [], products: products || [], customers: customers || [], ledger: ledger || [], payments: payments2 || [], expenses }
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
+      a.download = `backup-${u.email}-${today}.json`; a.click(); URL.revokeObjectURL(a.href)
+      await logAdmin('Backup Download', u.email)
+      alert(`✅ Backup Download ho gaya!\nShops: ${backup.shops.length} | Products: ${backup.products.length} | Customers: ${backup.customers.length} | Ledger: ${backup.ledger.length}`)
+    } catch (e: any) { alert('Backup fail: ' + e.message) }
+    setBusy(false)
+  }
+  async function restoreBackup(u: any, file: File) {
+    if (!confirm(`⚠️ ${u.email} me ye Backup Restore karna hai?\nPurana data delete nahi hoga, backup wala data jud jayega. Duplicate ho sakta hai!`)) return
+    try {
+      const text = await file.text(); const b = JSON.parse(text)
+      if (!b.shops) return alert('Ye sahi Backup file nahi hai!')
+      // Shops - naye id ke saath, purana shop_id -> naya shop_id map
+      const shopMap: any = {}
+      for (const s of b.shops || []) {
+        const { id, created_at, ...rest } = s
+        const { data, error } = await supabase.from('shops').insert({ ...rest, owner_id: u.id }).select().single()
+        if (!error && data) shopMap[id] = data.id
+      }
+      const custMap: any = {}
+      for (const c of b.customers || []) {
+        const { id, created_at, ...rest } = c
+        const { data } = await supabase.from('customers').insert({ ...rest, owner_id: u.id, shop_id: shopMap[c.shop_id] || c.shop_id }).select().single()
+        if (data) custMap[id] = data.id
+      }
+      for (const p of b.products || []) {
+        const { id, created_at, ...rest } = p
+        await supabase.from('products').insert({ ...rest, owner_id: u.id, shop_id: shopMap[p.shop_id] || p.shop_id })
+      }
+      for (const l of b.ledger || []) {
+        const { id, created_at, ...rest } = l
+        await supabase.from('ledger').insert({ ...rest, owner_id: u.id, shop_id: shopMap[l.shop_id] || l.shop_id, customer_id: l.customer_id ? (custMap[l.customer_id] || null) : null })
+      }
+      await logAdmin('Backup Restore', `${u.email} - ${file.name}`)
+      alert('✅ Restore ho gaya! Dukaan Dekho dabake check karo.'); load()
+    } catch (e: any) { alert('Restore fail: ' + e.message) }
+  }
+  // ⭐⭐ LEVEL 3 - 10. Auto WhatsApp - Sabko ek saath
+  function waList() {
+    let list = owners
+    if (waTarget === 'trial') list = owners.filter(u => u.status === 'trial')
+    if (waTarget === 'paid') list = owners.filter(u => u.status === 'active')
+    if (waTarget === 'expiring') list = expiringSoon.filter(u => u.role === 'owner')
+    return list
+  }
+  function waNumber(u: any) { const p = String(u.phone || '').replace(/\D/g, ''); return p.length === 10 ? '91' + p : p }
+  async function sendWhatsAppAll() {
+    const list = waList().filter(u => waNumber(u).length >= 12)
+    const noPhone = waList().length - list.length
+    if (list.length === 0) return alert(`⚠️ Kisi Owner ka Phone number nahi hai!\nProfiles me phone column me number daalo, tabhi WhatsApp jayega.\nBina phone wale: ${noPhone}`)
+    if (!confirm(`${list.length} Owner ko WhatsApp khulega - ek-ek karke Send dabana padega.\nBrowser popup allow karna.\nBina phone wale ${noPhone} ko nahi jayega.\n\nShuru karu?`)) return
+    await logAdmin('WhatsApp Broadcast', `${list.length} Owners - ${waMsg.slice(0, 80)}`)
+    list.forEach((u, i) => { setTimeout(() => window.open(`https://wa.me/${waNumber(u)}?text=${encodeURIComponent(waMsg)}`, '_blank'), i * 1200) })
+    alert(`📲 ${list.length} WhatsApp khul rahe hai - har tab me Send dabao!`)
+  }
+  function copyWaNumbers() {
+    const nums = waList().map(u => waNumber(u)).filter(n => n.length >= 12).join('\n')
+    if (!nums) return alert('Koi phone number nahi mila!')
+    navigator.clipboard.writeText(nums); alert('✅ Numbers copy ho gaye!\n' + nums)
+  }
+  async function setOwnerPhone(u: any) {
+    const p = prompt(`${u.email} ka WhatsApp number daalo (10 digit):`, u.phone || '')
+    if (p === null) return
+    const { error } = await supabase.from('profiles').update({ phone: p.trim() }).eq('id', u.id)
+    if (error) return alert('SQL chalaya? Error: ' + error.message)
+    alert('✅ Phone Save ho gaya!'); load()
+  }
+
   const filtered = users.filter(u => {
     if (filter !== 'all' && u.role !== filter) return false
     if (search && !u.email?.toLowerCase().includes(search.toLowerCase())) return false
@@ -299,7 +371,6 @@ export default function SuperAdmin() {
     const s = logSearch.toLowerCase()
     return (l.user_email || '').toLowerCase().includes(s) || (l.action || '').toLowerCase().includes(s) || (l.detail || '').toLowerCase().includes(s)
   })
-
   const tabBtn = (t: string, label: string) => (
     <button onClick={() => setTab(t)} className="tab-btn" style={{ background: tab === t ? '#0f172a' : '#fff', color: tab === t ? '#fff' : '#0f172a', border: '1px solid #ddd', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }}>{label}</button>
   )
@@ -307,8 +378,7 @@ export default function SuperAdmin() {
   return (
     <div className="wrap">
       <style>{`
-        * { box-sizing: border-box; }
-        body { margin: 0; background: #eef2f7; }
+        * { box-sizing: border-box; } body { margin: 0; background: #eef2f7; }
         .wrap { max-width: 1200px; margin: 0 auto; padding: 12px; font-family: system-ui; background: #eef2f7; min-height: 100vh; width: 100%; overflow-x: hidden; }
         .page-title { font-size: clamp(20px, 5vw, 28px); margin: 8px 0 2px; line-height: 1.2; word-break: break-word; }
         .tab-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
@@ -319,32 +389,25 @@ export default function SuperAdmin() {
         .row-between { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
         .input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; background: #fff; }
         .btn { border: none; padding: 8px 12px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; white-space: nowrap; }
-        .btn:active { transform: scale(0.97); }
-        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .btn:active { transform: scale(0.97); } .btn:disabled { opacity: 0.6; cursor: not-allowed; }
         .list-card { background: #fff; padding: 14px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #e2e8f0; word-break: break-word; overflow-wrap: anywhere; }
         .banner { border-radius: 12px; padding: 14px; margin-bottom: 12px; word-break: break-word; }
-        .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         select { max-width: 100%; }
-        @media (max-width: 480px) {
-          .wrap { padding: 10px; }
-          .card { padding: 12px; }
-          .btn { padding: 8px 10px; font-size: 12px; }
-          .tab-btn { padding: 8px 10px !important; font-size: 12px !important; }
-        }
-        @media (min-width: 768px) {
-          .wrap { padding: 20px; }
-          .stats-grid { grid-template-columns: repeat(3, 1fr); }
-        }
-        @media (min-width: 1024px) {
-          .wrap { padding: 24px; }
-          .stats-grid { grid-template-columns: repeat(3, 1fr); }
-        }
+        @media (max-width: 480px) { .wrap { padding: 10px; } .card { padding: 12px; } .btn { padding: 8px 10px; font-size: 12px; } .tab-btn { padding: 8px 10px !important; font-size: 12px !important; } }
+        @media (min-width: 768px) { .wrap { padding: 20px; } .stats-grid { grid-template-columns: repeat(3, 1fr); } }
+        @media (min-width: 1024px) { .wrap { padding: 24px; } .stats-grid { grid-template-columns: repeat(3, 1fr); } }
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 className="page-title">👑 SUPER ADMIN PANEL</h1>
       <p style={{ color: '#64748b', margin: '0 0 12px', fontSize: 13, wordBreak: 'break-word' }}>Tu hai: {me?.email}</p>
 
+      {globalMaint && (
+        <div className="banner" style={{ background: '#7c2d12', color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>
+          🛠️ GLOBAL MAINTENANCE ON HAI - Sabki App band hai!
+          <button onClick={() => setTab('control')} className="btn" style={{ background: '#fff', color: '#7c2d12', marginLeft: 10 }}>🛠️ Control Khol</button>
+        </div>
+      )}
       {pendingPay > 0 && (
         <div className="banner" style={{ background: '#dc2626', color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>
           🔔 {pendingPay} Payment Pending Hai! Tap karke Dekho →
@@ -358,6 +421,7 @@ export default function SuperAdmin() {
         {tabBtn('users', `👥 Users (${users.length})`)}
         {tabBtn('notice', '📢 Notice / Offer')}
         {tabBtn('logs', `📜 Activity Log (${logs.length})`)}
+        {tabBtn('control', '🛠️ Level 3 Control')}
         {viewOwner && tabBtn('view', `👁️ ${viewOwner.email} ki Dukaan`)}
       </div>
 
@@ -381,7 +445,6 @@ export default function SuperAdmin() {
               })}
             </div>
           )}
-
           <div className="stats-grid">
             <div className="card" style={{ background: '#16a34a', color: '#fff' }}><small>💰 Total Kamai</small><h2 style={{ margin: '4px 0 0' }}>₹{totalRevenue}</h2><small>Aaj: ₹{todayRevenue}</small></div>
             <div className="card" style={{ background: '#0f172a', color: '#fff' }}><small>👥 Total Owners</small><h2 style={{ margin: '4px 0 0' }}>{owners.length}</h2><small>Aaj Naye: {newToday}</small></div>
@@ -390,16 +453,11 @@ export default function SuperAdmin() {
             <div className="card" style={{ background: '#fef2f2', border: '1px solid #fecaca' }}><small>🚫 Blocked</small><h2 style={{ margin: '4px 0 0', color: 'red' }}>{blocked}</h2></div>
             <div className="card" style={{ background: '#fef9c3' }}><small>⏳ Payment Pending</small><h2 style={{ margin: '4px 0 0' }}>{pendingPay}</h2><small>Approve karna hai</small></div>
           </div>
-
           <div className="card" style={{ background: '#fff', marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>🏆 Top 10 Dukaan - Sabse Zyada Sale</h3>
             {topShops.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Bill wali Sale nahi hai!</p>}
-            {topShops.map((s: any, i: number) => {
-              const u = users.find(x => x.id === s.owner_id)
-              return <div key={i} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span style={{ wordBreak: 'break-word' }}>#{i + 1} <b>{u?.email || s.owner_id}</b></span><b style={{ whiteSpace: 'nowrap' }}>₹{s.sale}</b></div>
-            })}
+            {topShops.map((s: any, i: number) => { const u = users.find(x => x.id === s.owner_id); return <div key={i} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span style={{ wordBreak: 'break-word' }}>#{i + 1} <b>{u?.email || s.owner_id}</b></span><b style={{ whiteSpace: 'nowrap' }}>₹{s.sale}</b></div> })}
           </div>
-
           <div className="card" style={{ background: '#fff', marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>🆕 Naye 10 Owners - Jaldi Payment lo!</h3>
             {owners.slice(0, 10).map(u => (
@@ -445,12 +503,14 @@ export default function SuperAdmin() {
           {filtered.map(u => (
             <div key={u.id} className="list-card" style={{ border: u.status === 'blocked' ? '2px solid #dc2626' : '1px solid #e2e8f0' }}>
               <div className="row-between"><b style={{ wordBreak: 'break-word' }}>{u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11, whiteSpace: 'nowrap' }}>{u.role.toUpperCase()} - {u.status}</span></div>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')}</p>
+              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')}{u.phone ? ` | 📞 ${u.phone}` : ''}{u.maintenance ? ' | 🛠️ MAINTENANCE ON' : ''}</p>
               <div className="row-flex">
                 <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
                 <select value={u.role} onChange={e => changeRole(u, e.target.value)} style={{ padding: '6px 8px', borderRadius: 6 }}><option value="owner">👑 Owner</option><option value="manager">👔 Manager</option><option value="staff">👷 Staff</option><option value="super_admin">👑 Super Admin</option></select>
                 <button onClick={() => toggleBlock(u)} className="btn" style={{ background: u.status === 'blocked' ? '#16a34a' : '#f59e0b', color: '#fff' }}>{u.status === 'blocked' ? '✅ Unblock' : '🚫 Block'}</button>
                 <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>+30 Din</button>
+                <button onClick={() => { setControlOwner(u); setTab('control') }} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🛠️ Control</button>
+                <button onClick={() => downloadBackup(u)} disabled={busy} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
                 <button onClick={() => permanentDelete(u)} disabled={busy} className="btn" style={{ background: '#dc2626', color: '#fff' }}>🗑️ Delete</button>
               </div>
             </div>
@@ -493,6 +553,105 @@ export default function SuperAdmin() {
         </div>
       )}
 
+      {/* ⭐⭐⭐ LEVEL 3 CONTROL TAB - NAYA ⭐⭐⭐ */}
+      {tab === 'control' && (
+        <div>
+          {/* 7. Global Maintenance */}
+          <div className="card" style={{ background: globalMaint ? '#fef2f2' : '#fff', border: globalMaint ? '2px solid #dc2626' : '1px solid #e2e8f0', marginBottom: 12 }}>
+            <h3 style={{ margin: '0 0 4px' }}>🛠️ 7. Maintenance Mode - SABKI App</h3>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>1 Button dabaye - Super Admin ko chhod ke sabki App band. Owner ko neeche wala message dikhega.</p>
+            <input value={globalMaintMsg} onChange={e => setGlobalMaintMsg(e.target.value)} placeholder="Abhi Update chal raha hai - 10 Min baad aao" className="input" style={{ marginBottom: 8 }} />
+            <div className="row-flex">
+              <button onClick={toggleGlobalMaintenance} className="btn" style={{ background: globalMaint ? '#16a34a' : '#dc2626', color: '#fff', padding: '12px 18px', fontSize: 14 }}>{globalMaint ? '✅ Sabki App CHALU Karo' : '🛠️ Sabki App BAND Karo'}</button>
+              <button onClick={saveGlobalMaintMsg} className="btn" style={{ background: '#0f172a', color: '#fff', padding: '12px 18px' }}>💾 Message Save</button>
+              <span style={{ fontWeight: 'bold', color: globalMaint ? '#dc2626' : '#16a34a' }}>{globalMaint ? '🔴 ABHI BAND HAI' : '🟢 ABHI CHALU HAI'}</span>
+            </div>
+          </div>
+
+          {/* 10. WhatsApp Broadcast */}
+          <div className="card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', marginBottom: 12 }}>
+            <h3 style={{ margin: '0 0 4px' }}>📲 10. Auto WhatsApp - Sabko Ek Saath</h3>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Message likho, kisko bhejna hai chuno, button dabao. Har Owner ka WhatsApp khulega, Send dabana padega. Jiska phone nahi hai use nahi jayega - neeche list me 📞 se number daal do.</p>
+            <select value={waTarget} onChange={e => setWaTarget(e.target.value)} className="input" style={{ marginBottom: 8 }}>
+              <option value="all">🌍 Sab Owners ({owners.length})</option>
+              <option value="trial">🎉 Sirf Trial wale ({owners.filter(u => u.status === 'trial').length})</option>
+              <option value="paid">✅ Sirf Paid wale ({owners.filter(u => u.status === 'active').length})</option>
+              <option value="expiring">⚠️ Plan khatam hone wale ({expiringSoon.length})</option>
+            </select>
+            <textarea value={waMsg} onChange={e => setWaMsg(e.target.value)} rows={3} className="input" style={{ marginBottom: 8 }} placeholder="Naya Feature aa gaya!" />
+            <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 8px' }}>Phone wale: {waList().filter(u => waNumber(u).length >= 12).length} / {waList().length} Owner</p>
+            <div className="row-flex">
+              <button onClick={sendWhatsAppAll} className="btn" style={{ background: '#25D366', color: '#fff', padding: '12px 18px', fontSize: 14 }}>📲 Sabko WhatsApp Bhejo</button>
+              <button onClick={copyWaNumbers} className="btn" style={{ background: '#0f172a', color: '#fff', padding: '12px 18px' }}>📋 Numbers Copy Karo</button>
+            </div>
+          </div>
+
+          {/* 7+8+9. Per Owner Control */}
+          <div className="card" style={{ background: '#fff' }}>
+            <h3 style={{ margin: '0 0 4px' }}>🎛️ 7 + 8 + 9. Ek Owner ka Control</h3>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Owner chuno - uski App band karo, Feature On/Off karo, Backup lo ya Restore karo.</p>
+            <select value={controlOwner?.id || ''} onChange={e => setControlOwner(users.find(u => u.id === e.target.value) || null)} className="input" style={{ marginBottom: 12 }}>
+              <option value="">-- Owner Chuno --</option>
+              {owners.map(u => <option key={u.id} value={u.id}>{u.email} - {u.status} - {u.plan}{u.maintenance ? ' - 🛠️ BAND' : ''}</option>)}
+            </select>
+
+            {!controlOwner && <p style={{ fontSize: 13, color: '#94a3b8', textAlign: 'center' }}>Upar se Owner chuno, fir uska pura control yaha dikhega.</p>}
+
+            {controlOwner && (
+              <div>
+                <div className="row-between" style={{ background: '#f8fafc', padding: 10, borderRadius: 8, marginBottom: 12 }}>
+                  <b style={{ wordBreak: 'break-word' }}>{controlOwner.email}</b>
+                  <span style={{ fontSize: 12 }}>{controlOwner.status} - {controlOwner.plan} {controlOwner.phone ? `| 📞 ${controlOwner.phone}` : '| 📞 Phone nahi hai'}</span>
+                </div>
+
+                <h4 style={{ margin: '0 0 8px' }}>🛠️ Is Owner ki App</h4>
+                <div className="row-flex" style={{ marginBottom: 16 }}>
+                  <button onClick={() => toggleOwnerMaintenance(controlOwner)} className="btn" style={{ background: controlOwner.maintenance ? '#16a34a' : '#dc2626', color: '#fff', padding: '10px 16px' }}>{controlOwner.maintenance ? '✅ Is Owner ki App CHALU Karo' : '🛠️ Is Owner ki App BAND Karo'}</button>
+                  <button onClick={() => setOwnerPhone(controlOwner)} className="btn" style={{ background: '#25D366', color: '#fff', padding: '10px 16px' }}>📞 WhatsApp Number Daalo</button>
+                </div>
+
+                <h4 style={{ margin: '0 0 8px' }}>🎛️ 8. Feature On / Off</h4>
+                <div className="row-flex" style={{ marginBottom: 8 }}>
+                  {featureList.map(f => {
+                    const on = getFeatures(controlOwner)[f.key]
+                    return <button key={f.key} onClick={() => toggleFeature(controlOwner, f.key)} className="btn" style={{ background: on ? '#16a34a' : '#fee2e2', color: on ? '#fff' : '#dc2626', padding: '10px 14px' }}>{f.label} {on ? '✅ ON' : '❌ OFF'}</button>
+                  })}
+                </div>
+                <div className="row-flex" style={{ marginBottom: 16 }}>
+                  <button onClick={() => applyPlanFeatures(controlOwner, 'free')} className="btn" style={{ background: '#f59e0b', color: '#fff' }}>🎉 Free Plan Lagao (Profit/Reminder Band)</button>
+                  <button onClick={() => applyPlanFeatures(controlOwner, 'paid')} className="btn" style={{ background: '#0f172a', color: '#fff' }}>👑 Paid Plan Lagao (Sab Chalu)</button>
+                </div>
+
+                <h4 style={{ margin: '0 0 8px' }}>💾 9. Backup / Restore</h4>
+                <div className="row-flex">
+                  <button onClick={() => downloadBackup(controlOwner)} disabled={busy} className="btn" style={{ background: '#0f766e', color: '#fff', padding: '12px 18px' }}>⬇️ Poora Backup Download Karo</button>
+                  <label className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '12px 18px', display: 'inline-block' }}>
+                    ⬆️ Backup Restore Karo
+                    <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) restoreBackup(controlOwner, f); e.target.value = '' }} />
+                  </label>
+                </div>
+                <p style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>Backup me Shops, Products, Customers, Ledger, Payments, Expenses - sab aayega. Restore karne se purana data delete nahi hota, backup wala jud jata hai.</p>
+              </div>
+            )}
+          </div>
+
+          {/* Sab Owners ki list - jaldi control ke liye */}
+          <div className="card" style={{ background: '#fff', marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 8px' }}>👥 Sab Owners - Jaldi Control</h3>
+            {owners.map(u => (
+              <div key={u.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
+                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {u.phone ? `📞 ${u.phone}` : '📞 -'}</span>
+                <span className="row-flex">
+                  <button onClick={() => toggleOwnerMaintenance(u)} className="btn" style={{ background: u.maintenance ? '#16a34a' : '#fee2e2', color: u.maintenance ? '#fff' : '#dc2626' }}>{u.maintenance ? 'Chalu' : 'Band'}</button>
+                  <button onClick={() => downloadBackup(u)} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
+                  <button onClick={() => setControlOwner(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎛️ Feature</button>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {tab === 'view' && viewOwner && (
         <div>
           <div className="card" style={{ background: '#0f172a', color: '#fff' }}>
@@ -507,13 +666,11 @@ export default function SuperAdmin() {
               <button onClick={enterShop} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 18px' }}>🚀 Dukaan me Ghuso - Asli Dashboard Dekho</button>
             </div>
           </div>
-
           {debugMsg && (
             <div className="card" style={{ background: '#fef9c3', border: '1px solid #f59e0b', marginTop: 12, fontSize: 12, lineHeight: 1.6, wordBreak: 'break-word' }}>
               <b>🔍 Debug - Kyu 0 Dikh Raha Hai?</b><br />{debugMsg}
             </div>
           )}
-
           <div className="stats-grid" style={{ marginTop: 12 }}>
             <div className="card" style={{ background: '#fff' }}><small>💰 Total Sale</small><h2>₹{viewStats.sale}</h2></div>
             <div className="card" style={{ background: '#fef2f2' }}><small>🔴 Pending</small><h2 style={{ color: 'red' }}>₹{viewStats.pending}</h2></div>
