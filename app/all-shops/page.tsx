@@ -10,17 +10,22 @@ export default function AllShops() {
   const [ledger, setLedger] = useState<any[]>([])
   const [expenses, setExpenses] = useState<any[]>([])
   const [mode, setMode] = useState<'today' | 'month' | 'all'>('all')
+  // ⭐ NAYA - Band Screen ke liye
+  const [checking, setChecking] = useState(true)
+  const [blocked, setBlocked] = useState<any>(null)
 
   async function load() {
     // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
+    // ⭐ Band hai toh sirf Band wali screen, page nahi dikhega
     const chk: any = await checkFeature('reports')
     if (!chk.allowed) {
-      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
-      if (chk.reason === 'feature_off') { alert('🔒 Reports Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
-      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
-      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      if (chk.reason === 'maintenance') { setBlocked({ title: '🛠️ Maintenance Mode', msg: chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }); setChecking(false); return }
+      if (chk.reason === 'feature_off') { setBlocked({ title: '🔒 Reports Band Hai', msg: 'Ye feature tumhare plan me band hai. Paid Plan me ye khul jayega.' }); setChecking(false); return }
+      if (chk.reason === 'expired') { setBlocked({ title: '⏰ Plan Khatam', msg: 'Tumhara plan khatam ho gaya hai. Renew karo toh sab khul jayega.' }); setChecking(false); return }
+      if (chk.reason === 'blocked') { setBlocked({ title: '🚫 Account Block Hai', msg: 'Admin se contact karo.' }); setChecking(false); return }
       window.location.href = '/login'; return
     }
+    setChecking(false)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { window.location.href = '/login'; return }
     const { data: s } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
@@ -107,6 +112,30 @@ export default function AllShops() {
     localStorage.setItem('current_shop_id', shopId)
     localStorage.setItem('current_shop_name', shopName)
     window.location.href = '/'
+  }
+
+  // ⭐ Check pura hone tak page mat dikhao
+  if (checking) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
+        <div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div>
+      </div>
+    )
+  }
+
+  // ⭐ Band hai toh sirf ye screen, page bilkul nahi
+  if (blocked) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
+        <div style={{ textAlign: 'center', maxWidth: 420, width: '100%', background: 'rgba(255,255,255,0.08)', padding: 28, borderRadius: 16 }}>
+          <div style={{ fontSize: 56 }}>🔒</div>
+          <h1 style={{ margin: '10px 0 8px', fontSize: 24 }}>{blocked.title}</h1>
+          <p style={{ fontSize: 15, lineHeight: 1.6, margin: '0 0 18px', opacity: 0.9 }}>{blocked.msg}</p>
+          <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8 }}>💰 Paid Plan Lo - Feature Khol →</a>
+          <a href="/" style={{ display: 'block', background: '#fff', color: '#0f172a', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none' }}>← Dashboard pe Wapas Jao</a>
+        </div>
+      </div>
+    )
   }
 
   return (
