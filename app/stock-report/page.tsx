@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
 export default function StockReport() {
   const [ledger, setLedger] = useState<any[]>([])
@@ -12,6 +12,15 @@ export default function StockReport() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
 
   async function load() {
+    // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
+    const chk: any = await checkFeature('reports')
+    if (!chk.allowed) {
+      if (chk.reason === 'maintenance') { alert('🛠️ ' + (chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')); window.location.href = '/'; return }
+      if (chk.reason === 'feature_off') { alert('🔒 Reports Feature Band Hai - Ye Paid Plan me hai!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'expired') { alert('⏰ Plan Khatam!'); window.location.href = '/pay'; return }
+      if (chk.reason === 'blocked') { alert('🚫 Tera Account Block hai!'); window.location.href = '/login'; return }
+      window.location.href = '/login'; return
+    }
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
     const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
@@ -31,7 +40,6 @@ export default function StockReport() {
   function isCashBill(r: any) { return r.type === 'jama' && isBill(r) }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
 
-  // ✅ FIX - parseItems - Pehle Products List se Naam Milao - , / x2 wale Naam bhi nahi tootenge
   function parseItems() {
     const map: any = {}
     const addToMap = (name: string, qty: number, row: any) => {
@@ -41,7 +49,6 @@ export default function StockReport() {
       if (isCashBill(row)) map[name].cashQty += qty
       if (isCreditBill(row)) map[name].creditQty += qty
     }
-    // Products ke Naam - Sabse Lamba Pehle - Taaki 'Aata 5kg' se pehle 'Aata 5kg x2 Pack' mile
     const prodNames = [...products].map((p: any) => p.name).filter(Boolean).sort((a: string, b: string) => b.length - a.length)
 
     dayRows.forEach((row: any) => {
@@ -52,16 +59,13 @@ export default function StockReport() {
       after = after.replace(/^\s*-\s*/, '')
       after = after.split('(Discount')[0]
 
-      // Rasta 1 - Products List se Milao - Sabse Safe
       let rest = after
       let matchedAny = false
-      // Jab tak rest me kuch bacha hai - Har baar sabse lamba Product Naam dhoondho
       let guard = 0
       while (rest.trim() && guard < 50) {
         guard++
         let found: any = null
         for (const pname of prodNames) {
-          // Pattern: Naam + ' x' + Number - Naam ke aage peeche - , ya start/end ho sakta hai
           const esc = pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
           const re = new RegExp(`(^|,\\s*)${esc}\\s+x(\\d+)`, 'i')
           const m = rest.match(re)
@@ -70,12 +74,9 @@ export default function StockReport() {
         if (!found) break
         addToMap(found.pname, found.qty, row)
         matchedAny = true
-        // Is Match ko rest se hata do - Taaki dobara na mile - Agle Maal ke liye
         rest = rest.replace(found.match, ',')
       }
       if (matchedAny) {
-        // Agar kuch hissa bacha hai jo Product List me nahi mila - Toh use Purane tareeke se try karo
-        // Taaki Delete hua Product bhi dikhe
         const leftover = rest.split(',').map((s: string) => s.trim()).filter(Boolean)
         leftover.forEach((part: string) => {
           const m = part.match(/^(.*)\s+x(\d+)$/)
@@ -86,7 +87,6 @@ export default function StockReport() {
         return
       }
 
-      // Rasta 2 - Backup - Purana tareeka - Product List me naam nahi mila toh - , se todo
       const parts = after.split(',').map((s: string) => s.trim()).filter(Boolean)
       parts.forEach((part: string) => {
         const m = part.match(/^(.*)\s+x(\d+)$/)
