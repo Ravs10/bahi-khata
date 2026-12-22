@@ -3,21 +3,48 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
+// ⭐ Saare Kharcha Category - Purchase alag hai, wo Kharcha NAHI hai
+const CATEGORIES = [
+  'Purchase - Stock (Maal Kharida)',
+  'Rent - Dukaan Kiraya',
+  'Salary - Staff Tankhwah',
+  'Electricity - Bijli Bill',
+  'Water - Paani',
+  'Internet - WiFi / Recharge',
+  'Transport - Delivery / Petrol',
+  'Packing - Panni / Dabba',
+  'Tea-Food - Chai Nashta',
+  'Repair - Marammat',
+  'Cleaning - Safai',
+  'Machine - Machine / Tarazu',
+  'Bank - Bank Charge',
+  'Tax - GST / Tax',
+  'Loan Interest - Byaaj',
+  'Marketing - Vigyapan',
+  'Loss - Nuksaan / Kharab Maal',
+  'Owner Drawing - Ghar ke liye nikala',
+  'Other - Dusra Kharcha',
+]
+const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
+const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
+
 export default function Profit() {
   const [ledger, setLedger] = useState<any[]>([])
   const [expenses, setExpenses] = useState<any[]>([])
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState('Purchase - Stock')
+  const [category, setCategory] = useState(CATEGORIES[0])
   const [amount, setAmount] = useState('')
   const [showAdd, setShowAdd] = useState(false)
   const [shopName, setShopName] = useState('Rav Kirana Store')
-  // ⭐ NAYA - Band Screen ke liye
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
+  // ⭐ NAYA - Stock ki keemat
+  const [openingStock, setOpeningStock] = useState('')
+  const [closingStock, setClosingStock] = useState('')
+  const [autoStock, setAutoStock] = useState<number | null>(null)
 
   async function load() {
-    // ⭐ LEVEL 3 - Band hai toh sirf Band wali screen, page nahi dikhega
     const chk: any = await checkFeature('profit')
     if (!chk.allowed) {
       if (chk.reason === 'maintenance') { setBlocked({ title: '🛠️ Maintenance Mode', msg: chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }); setChecking(false); return }
@@ -32,8 +59,37 @@ export default function Profit() {
     const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     const { data: e } = await supabase.from('expenses').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setLedger(l || []); setExpenses(e || [])
+
+    // ⭐ Abhi dukaan me kitne ka maal pada hai - apne aap gin lo
+    try {
+      const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId)
+      if (p && p.length) {
+        const total = p.reduce((sum: number, x: any) => {
+          const qty = Number(x.stock ?? x.quantity ?? x.qty ?? x.current_stock ?? 0)
+          const cost = Number(x.cost_price ?? x.purchase_price ?? x.buy_price ?? x.cost ?? x.price ?? 0)
+          return sum + qty * cost
+        }, 0)
+        if (total > 0) setAutoStock(Math.round(total))
+      }
+    } catch (err) { }
   }
   useEffect(() => { load() }, [])
+
+  // ⭐ Stock ki keemat mahine ke hisaab se yaad rakho
+  useEffect(() => {
+    const key = `stock_value_${getCurrentShopId()}_${month}`
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || '{}')
+      setOpeningStock(saved.opening ?? '')
+      setClosingStock(saved.closing ?? '')
+    } catch (e) { setOpeningStock(''); setClosingStock('') }
+  }, [month])
+
+  function saveStock(opening: string, closing: string) {
+    setOpeningStock(opening); setClosingStock(closing)
+    const key = `stock_value_${getCurrentShopId()}_${month}`
+    localStorage.setItem(key, JSON.stringify({ opening, closing }))
+  }
 
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
@@ -45,43 +101,54 @@ export default function Profit() {
   const creditSales = monthRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const totalSales = cashSales + creditSales
   const oldCollection = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const otherUdhaar = monthRows.filter((x: any) => x.type === 'udhaar' && !isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const totalUdhaar = creditSales + otherUdhaar
-  const totalJama = cashSales + oldCollection
-  const totalBusiness = totalSales
-  const totalExpense = monthExp.reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const profit = totalBusiness - totalExpense
-  const margin = totalBusiness > 0 ? Math.round((profit / totalBusiness) * 100) : 0
   const cashInHand = cashSales + oldCollection
 
+  // ⭐ SAHI HISAAB - Teen hisse alag alag
+  const purchase = monthExp.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const drawing = monthExp.filter((e: any) => isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const operatingExp = monthExp.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const totalPaidOut = purchase + operatingExp + drawing
+
+  const opening = Number(openingStock) || 0
+  const closing = closingStock === '' ? 0 : Number(closingStock) || 0
+  const stockFilled = openingStock !== '' || closingStock !== ''
+
+  // Beche hue maal ki laagat
+  const cogs = opening + purchase - closing
+  const grossProfit = totalSales - cogs
+  const profit = grossProfit - operatingExp
+  const margin = totalSales > 0 ? Math.round((profit / totalSales) * 100) : 0
+  const grossMargin = totalSales > 0 ? Math.round((grossProfit / totalSales) * 100) : 0
+  // Galla me asal me kitna bacha
+  const netCash = cashInHand - totalPaidOut
+
   const byCat: any = {}
-  monthExp.forEach((e: any) => {
-    if (!byCat[e.category]) byCat[e.category] = 0
-    byCat[e.category] += Number(e.amount)
-  })
+  monthExp.forEach((e: any) => { byCat[e.category] = (byCat[e.category] || 0) + Number(e.amount) })
   const catList = Object.entries(byCat).sort((a: any, b: any) => b[1] - a[1])
 
-  function calcBizForMonth(m: string) {
+  function calcForMonth(m: string) {
     const rows = ledger.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
-    const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const cred = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    return cash + cred
+    const sales = rows.filter((x: any) => isCashBill(x) || isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const exps = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
+    const pur = exps.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const ope = exps.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    let op = 0, cl = 0
+    try { const s = JSON.parse(localStorage.getItem(`stock_value_${getCurrentShopId()}_${m}`) || '{}'); op = Number(s.opening) || 0; cl = Number(s.closing) || 0 } catch (e) { }
+    return { sales, pur, ope, profit: sales - (op + pur - cl) - ope }
   }
 
   function last6() {
     const arr = []
     for (let i = 5; i >= 0; i--) {
-      const d = new Date()
-      d.setMonth(d.getMonth() - i)
+      const d = new Date(); d.setMonth(d.getMonth() - i)
       const m = d.toISOString().slice(0, 7)
-      const biz = calcBizForMonth(m)
-      const exp = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === m).reduce((a: number, b: any) => a + Number(b.amount), 0)
-      arr.push({ month: m, label: d.toLocaleDateString('en-IN', { month: 'short' }), biz, exp, profit: biz - exp })
+      const c = calcForMonth(m)
+      arr.push({ month: m, label: d.toLocaleDateString('en-IN', { month: 'short' }), ...c })
     }
     return arr
   }
   const last6Data = last6()
-  const maxVal = Math.max(...last6Data.map((x: any) => Math.max(x.biz, x.exp, 1)), 1)
+  const maxVal = Math.max(...last6Data.map((x: any) => Math.max(x.sales, x.pur + x.ope, 1)), 1)
 
   async function addExpense() {
     if (!title.trim() || !amount) return alert('Please enter Title and Amount')
@@ -90,7 +157,7 @@ export default function Profit() {
     const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount), shop_id: shopId, owner_id: user?.id }])
     if (error) return alert(error.message)
     setTitle(''); setAmount(''); setShowAdd(false); load()
-    alert('✅ Expense Added Successfully')
+    alert('✅ Save ho gaya')
   }
 
   async function delExpense(id: string) {
@@ -99,19 +166,16 @@ export default function Profit() {
     load()
   }
 
+  const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+
   function downloadCSV() {
-    const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
     const header = ['Date', 'Type', 'Title / Customer', 'Amount']
     const bizLines = monthRows.map((r: any) => {
-      const d = new Date(r.created_at)
       const type = isCashBill(r) ? 'Cash Sale' : isCreditBill(r) ? 'Credit Sale' : r.type === 'jama' ? 'Old Collection' : 'Other Udhaar'
-      return [d.toLocaleDateString('en-IN'), type, `"${(r.note || '').replace(/"/g, '')}"`, r.amount].join(',')
+      return [new Date(r.created_at).toLocaleDateString('en-IN'), type, `"${(r.note || '').replace(/"/g, '')}"`, r.amount].join(',')
     })
-    const expLines = monthExp.map((e: any) => {
-      const d = new Date(e.created_at)
-      return [d.toLocaleDateString('en-IN'), `Expense - ${e.category}`, `"${e.title.replace(/"/g, '')}"`, -Number(e.amount)].join(',')
-    })
-    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `Credit Sales,${creditSales}`, `Total Sales,${totalSales}`, `Old Collection,${oldCollection}`, `Total Expense,${totalExpense}`, `Net Profit (Sales-Expense),${profit}`, `Margin %,${margin}`]
+    const expLines = monthExp.map((e: any) => [new Date(e.created_at).toLocaleDateString('en-IN'), isPurchase(e.category) ? 'Purchase' : `Expense - ${e.category}`, `"${e.title.replace(/"/g, '')}"`, -Number(e.amount)].join(','))
+    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `Credit Sales,${creditSales}`, `Total Sales,${totalSales}`, `Opening Stock,${opening}`, `Purchase,${purchase}`, `Closing Stock,${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Owner Drawing,${drawing}`, `Net Cash,${netCash}`]
     const csv = [header.join(','), ...bizLines, ...expLines, '', ...summary].join('\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -121,37 +185,16 @@ export default function Profit() {
     alert('✅ Profit CSV Downloaded!')
   }
 
-  function printReport() { window.print() }
-
   async function shareProfit() {
-    const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
-    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nCash Sales: ₹${cashSales}\nCredit Sales: ₹${creditSales}\nTotal Sales: ₹${totalSales}\nOld Collection: ₹${oldCollection} (Profit me nahi gina)\nTotal Expense: ₹${totalExpense}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\nCash In Hand: ₹${cashInHand}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
-    if (navigator.share) {
-      try { await navigator.share({ title: 'Monthly Profit Report', text: msg }); return } catch (e) { }
-    }
+    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + Credit ₹${creditSales})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPurana Udhaar Wasool: ₹${oldCollection}\nGalla me Bacha: ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
+    if (navigator.share) { try { await navigator.share({ title: 'Monthly Profit Report', text: msg }); return } catch (e) { } }
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
-  async function shareCSVFile() {
-    const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
-    const csv = `Month,${monthLabel}\nCash Sales,${cashSales}\nCredit Sales,${creditSales}\nTotal Sales,${totalSales}\nOld Collection,${oldCollection}\nTotal Expense,${totalExpense}\nNet Profit,${profit}\n`
-    const file = new File([csv], `Profit-${month}.csv`, { type: 'text/csv' })
-    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ title: 'Profit Report CSV', files: [file] }); return } catch (e) { }
-    }
-    downloadCSV()
-  }
-
-  // ⭐ Check pura hone tak page mat dikhao
   if (checking) {
-    return (
-      <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
-        <div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div>
-      </div>
-    )
+    return <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div></div>
   }
 
-  // ⭐ Band hai toh sirf ye screen, page bilkul nahi
   if (blocked) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -166,6 +209,12 @@ export default function Profit() {
     )
   }
 
+  const row = (label: string, val: number, color = '#0f172a', bold = false) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px dashed #e2e8f0', fontSize: 14, fontWeight: bold ? 'bold' : 'normal', color }}>
+      <span>{label}</span><span>₹{val.toLocaleString('en-IN')}</span>
+    </div>
+  )
+
   return (
     <div className="page-wrap">
       <style>{`
@@ -179,7 +228,6 @@ export default function Profit() {
         .action-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .top-stats { grid-template-columns: repeat(4,1fr); } .action-grid { grid-template-columns: repeat(4,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1fr; align-items:start; } }
-        @media (max-width: 360px) { .page-wrap { padding: 10px; } }
         @media print { body * { visibility: hidden; } .print-area, .print-area * { visibility: visible; } .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
       `}</style>
 
@@ -188,42 +236,68 @@ export default function Profit() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>💰 Monthly Profit - {shopName}</h1>
-            <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Profit = Sale - Expense • Old Collection Profit me nahi gina</p>
+            <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Asli Profit = Sale - Beche Maal ki Laagat - Kharcha</p>
           </div>
           <input type="month" value={month} onChange={e => setMonth(e.target.value)} className="input" style={{ width: 'auto' }} />
         </div>
 
         <div className="anim" style={{ background: profit >= 0 ? 'linear-gradient(135deg,#16a34a,#15803d)' : 'linear-gradient(135deg,#dc2626,#b91c1c)', color: '#fff', padding: 20, borderRadius: 16, marginTop: 14, textAlign: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.15)' }}>
-          <small style={{ opacity: 0.9, letterSpacing: 1 }}>{new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })} - NET PROFIT (Sale - Expense)</small>
-          <h1 style={{ margin: '6px 0 2px', fontSize: 42 }}>₹{profit}</h1>
-          <p style={{ margin: 0, opacity: 0.9, fontSize: 13 }}>{profit >= 0 ? '✅ In Profit' : '⚠️ In Loss'} • Margin {margin}% • Sales ₹{totalSales} - Expense ₹{totalExpense}</p>
-          <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.85 }}>Cash Sale ₹{cashSales} + Credit Sale ₹{creditSales} = Total Sale ₹{totalSales} • Old Collection ₹{oldCollection} alag hai • Cash In Hand ₹{cashInHand}</p>
+          <small style={{ opacity: 0.9, letterSpacing: 1 }}>{monthLabel} - ASLI NET PROFIT</small>
+          <h1 style={{ margin: '6px 0 2px', fontSize: 42 }}>₹{profit.toLocaleString('en-IN')}</h1>
+          <p style={{ margin: 0, opacity: 0.92, fontSize: 13 }}>{profit >= 0 ? '✅ In Profit' : '⚠️ In Loss'} • Margin {margin}% • Gross Profit ₹{grossProfit.toLocaleString('en-IN')} ({grossMargin}%)</p>
+          <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.88 }}>Sale ₹{totalSales.toLocaleString('en-IN')} - Laagat ₹{cogs.toLocaleString('en-IN')} - Kharcha ₹{operatingExp.toLocaleString('en-IN')}</p>
+          {!stockFilled && <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>⚠️ Neeche Stock ki keemat bhar do, tabhi profit ekdam sahi hoga. Bina bhare saara kharida maal becha hua maan liya gaya hai.</p>}
+        </div>
+
+        {/* ⭐ NAYA - Stock ki Keemat */}
+        <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
+          <b style={{ fontSize: 15 }}>📦 Stock ki Keemat - Sahi Profit ke liye jaruri</b>
+          <p style={{ margin: '5px 0 12px', fontSize: 12.5, color: '#92400e', lineHeight: 1.55 }}>
+            Mahine ki <b>shuruaat</b> me dukaan me kitne ka maal tha, aur mahine ke <b>aakhir</b> me kitne ka bacha. Keemat kharid wale daam par ginna, bechne wale par nahi.
+            {autoStock !== null && <> Abhi app ke hisaab se dukaan me lagbhag <b>₹{autoStock.toLocaleString('en-IN')}</b> ka maal hai.</>}
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <small style={{ color: '#92400e', fontWeight: 'bold' }}>Shuruaat ka Stock ₹</small>
+              <input className="input" type="number" placeholder="Ex: 80000" value={openingStock} onChange={e => saveStock(e.target.value, closingStock)} style={{ marginTop: 4 }} />
+            </div>
+            <div>
+              <small style={{ color: '#92400e', fontWeight: 'bold' }}>Aakhir ka Bacha Stock ₹</small>
+              <input className="input" type="number" placeholder="Ex: 65000" value={closingStock} onChange={e => saveStock(openingStock, e.target.value)} style={{ marginTop: 4 }} />
+            </div>
+          </div>
+          {autoStock !== null && (
+            <button onClick={() => saveStock(openingStock, String(autoStock))} style={{ width: '100%', marginTop: 10, background: '#f59e0b', color: '#fff', padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>
+              ⚡ Aakhir ka Stock apne aap bhar do - ₹{autoStock.toLocaleString('en-IN')}
+            </button>
+          )}
+          <p style={{ margin: '10px 0 0', fontSize: 12, color: '#92400e' }}>Laagat = {opening.toLocaleString('en-IN')} + {purchase.toLocaleString('en-IN')} - {closing.toLocaleString('en-IN')} = <b>₹{cogs.toLocaleString('en-IN')}</b></p>
         </div>
 
         <div className="top-stats">
-          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💵 Cash Sales</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{cashSales}</h2><small style={{ color: '#64748b' }}>Cash me Maal becha</small></div>
-          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🔴 Credit Sales</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{creditSales}</h2><small style={{ color: '#64748b' }}>Udhaar me Maal becha</small></div>
-          <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14 }}><small style={{ color: '#16a34a' }}>🟢 Old Collection</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{oldCollection}</h2><small style={{ color: '#64748b' }}>Purana Udhaar wasool - Profit me nahi</small></div>
-          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Expense</small><h2 style={{ margin: '4px 0 0', color: '#ea580c' }}>₹{totalExpense}</h2><small style={{ color: '#64748b' }}>{monthExp.length} expenses</small></div>
+          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🧾 Total Sales</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalSales.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash ₹{cashSales.toLocaleString('en-IN')} + Udhaar ₹{creditSales.toLocaleString('en-IN')}</small></div>
+          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>📦 Maal Kharida</small><h2 style={{ margin: '4px 0 0', color: '#7c3aed' }}>₹{purchase.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Ye kharcha nahi, stock hai</small></div>
+          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💸 Asli Kharcha</small><h2 style={{ margin: '4px 0 0', color: '#ea580c' }}>₹{operatingExp.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Kiraya, bijli, tankhwah...</small></div>
+          <div className="anim" style={{ background: netCash >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${netCash >= 0 ? '#bbf7d0' : '#fecaca'}`, padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🏦 Galla me Bacha</small><h2 style={{ margin: '4px 0 0', color: netCash >= 0 ? '#16a34a' : '#dc2626' }}>₹{netCash.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Aaya ₹{cashInHand.toLocaleString('en-IN')} - Gaya ₹{totalPaidOut.toLocaleString('en-IN')}</small></div>
         </div>
 
         <div className="action-grid">
           <button onClick={downloadCSV} style={{ background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>📥 Download CSV<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Open in Excel</small></button>
-          <button onClick={printReport} style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print / PDF<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Save as PDF</small></button>
+          <button onClick={() => window.print()} style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print / PDF<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Save as PDF</small></button>
           <button onClick={shareProfit} style={{ background: '#25D366', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 Share Summary<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>WhatsApp / Any App</small></button>
-          <button onClick={shareCSVFile} style={{ background: '#7c3aed', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>📤 Share CSV File<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Direct File Share</small></button>
+          <button onClick={() => setShowAdd(!showAdd)} style={{ background: '#dc2626', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{showAdd ? '❌ Close' : '➕ Add Kharcha'}<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Purchase bhi yahi se</small></button>
         </div>
-
-        <button onClick={() => setShowAdd(!showAdd)} style={{ width: '100%', marginTop: 14, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{showAdd ? '❌ Close' : '➕ + Add Expense'}</button>
 
         {showAdd && (
           <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 10, display: 'grid', gap: 10 }}>
-            <input className="input" placeholder="What was the expense? Ex: Wheat 50kg, Shop Rent" value={title} onChange={e => setTitle(e.target.value)} />
             <select value={category} onChange={e => setCategory(e.target.value)} className="input">
-              <option>Purchase - Stock</option><option>Rent - Shop Rent</option><option>Salary - Staff</option><option>Electricity - Bill</option><option>Transport - Delivery</option><option>Other - Other</option>
+              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
+            {isPurchase(category) && <p style={{ margin: 0, fontSize: 12.5, color: '#7c3aed', background: '#f5f3ff', padding: '9px 11px', borderRadius: 9 }}>📦 Ye kharcha me nahi katega. Ye stock me jayega, aur jab maal bikega tab laagat me katega.</p>}
+            {isDrawing(category) && <p style={{ margin: 0, fontSize: 12.5, color: '#92400e', background: '#fffbeb', padding: '9px 11px', borderRadius: 9 }}>🏠 Ghar ke liye nikala paisa kharcha nahi hai, isliye profit me nahi katega. Sirf galla me kam dikhega.</p>}
+            <input className="input" placeholder={isPurchase(category) ? 'Kis se maal liya? Ex: Sharma Traders - Aata 50kg' : 'Kharcha kis ka hai? Ex: Dukaan Kiraya'} value={title} onChange={e => setTitle(e.target.value)} />
             <input className="input" type="number" placeholder="Amount ₹" value={amount} onChange={e => setAmount(e.target.value)} />
-            <button onClick={addExpense} style={{ background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Save Expense</button>
+            <button onClick={addExpense} style={{ background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Save Karo</button>
           </div>
         )}
       </div>
@@ -231,41 +305,53 @@ export default function Profit() {
       <div className="print-area" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 14 }}>
         <div style={{ textAlign: 'center' }}>
           <h2 style={{ margin: 0 }}>{shopName.toUpperCase()}</h2>
-          <p style={{ margin: '4px 0', fontSize: 13, color: '#64748b' }}>Monthly Profit Report - {new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</p>
-          <p style={{ margin: '4px 0', fontSize: 13 }}>Cash Sale ₹{cashSales} + Credit Sale ₹{creditSales} = Sales ₹{totalBusiness} | Expense ₹{totalExpense} | <b>Net Profit ₹{profit} ({margin}%)</b> | Old Collection ₹{oldCollection} (Not in Profit)</p>
+          <p style={{ margin: '4px 0', fontSize: 13, color: '#64748b' }}>Monthly Profit Report - {monthLabel}</p>
         </div>
         <hr />
-        <div className="layout" style={{ marginTop: 0 }}>
+        <div style={{ maxWidth: 560, margin: '0 auto' }}>
+          {row('💵 Cash Sales', cashSales)}
+          {row('🔴 Credit Sales (Udhaar)', creditSales)}
+          {row('🧾 Total Sales', totalSales, '#16a34a', true)}
+          {row('📦 Shuruaat ka Stock', opening)}
+          {row('➕ Maal Kharida (Purchase)', purchase)}
+          {row('➖ Aakhir ka Bacha Stock', -closing)}
+          {row('🏷️ Beche Maal ki Laagat', cogs, '#7c3aed', true)}
+          {row(`📈 Gross Profit (${grossMargin}%)`, grossProfit, grossProfit >= 0 ? '#16a34a' : '#dc2626', true)}
+          {row('💸 Asli Kharcha', -operatingExp, '#ea580c')}
+          {row(`💰 NET PROFIT (${margin}%)`, profit, profit >= 0 ? '#16a34a' : '#dc2626', true)}
+          <div style={{ height: 10 }} />
+          {row('🟢 Purana Udhaar Wasool (Profit me nahi)', oldCollection, '#64748b')}
+          {row('🏠 Ghar ke liye nikala (Profit me nahi)', drawing, '#64748b')}
+          {row('🏦 Galla me Bacha', netCash, netCash >= 0 ? '#16a34a' : '#dc2626', true)}
+        </div>
+
+        <div className="layout">
           <div>
-            <h3 style={{ margin: '0 0 10px' }}>🧾 Expenses This Month</h3>
-            {catList.length > 0 && (
-              <div style={{ marginBottom: 12 }}>
-                {catList.map(([cat, amt]: any) => (
-                  <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '6px 0', borderBottom: '1px dashed #eee' }}>
-                    <span>{cat}</span><b>₹{amt}</b>
-                  </div>
-                ))}
+            <h3 style={{ margin: '0 0 10px' }}>🧾 Is Mahine ka Kharcha</h3>
+            {catList.length > 0 && catList.map(([cat, amt]: any) => (
+              <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '6px 0', borderBottom: '1px dashed #eee' }}>
+                <span>{cat}</span><b>₹{Number(amt).toLocaleString('en-IN')}</b>
               </div>
-            )}
-            {monthExp.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No expense added this month. Add expense to get correct profit.</p>}
+            ))}
+            {monthExp.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Is mahine kuch nahi dala. Purchase aur kharcha dalo tabhi sahi profit aayega.</p>}
             {monthExp.map((e: any) => (
               <div key={e.id} className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
                 <div><b>{e.title}</b><br /><small style={{ color: '#64748b' }}>{e.category} • {new Date(e.created_at).toLocaleDateString('en-IN')}</small></div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><b style={{ color: '#dc2626' }}>-₹{e.amount}</b><button onClick={() => delExpense(e.id)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>🗑️</button></div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><b style={{ color: isPurchase(e.category) ? '#7c3aed' : '#dc2626' }}>-₹{Number(e.amount).toLocaleString('en-IN')}</b><button onClick={() => delExpense(e.id)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>🗑️</button></div>
               </div>
             ))}
           </div>
           <div>
-            <h3 style={{ margin: '0 0 12px' }}>📊 Last 6 Months - Sales vs Expense vs Profit</h3>
+            <h3 style={{ margin: '0 0 12px' }}>📊 Pichhle 6 Mahine</h3>
             {last6Data.map((m: any) => (
               <div key={m.month} style={{ marginBottom: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><b>{m.label} {m.month.slice(0, 4)}</b><span style={{ color: m.profit >= 0 ? '#16a34a' : '#dc2626', fontWeight: 'bold' }}>Profit ₹{m.profit}</span></div>
-                <div style={{ height: 8, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 4, display: 'flex' }}><div style={{ width: `${(m.biz / maxVal) * 100}%`, background: '#16a34a' }}></div></div>
-                <div style={{ height: 8, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 2, display: 'flex' }}><div style={{ width: `${(m.exp / maxVal) * 100}%`, background: '#f59e0b' }}></div></div>
-                <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>🟢 Sales ₹{m.biz} • 🟠 Expense ₹{m.exp}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><b>{m.label} {m.month.slice(0, 4)}</b><span style={{ color: m.profit >= 0 ? '#16a34a' : '#dc2626', fontWeight: 'bold' }}>Profit ₹{m.profit.toLocaleString('en-IN')}</span></div>
+                <div style={{ height: 8, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 4 }}><div style={{ width: `${(m.sales / maxVal) * 100}%`, height: '100%', background: '#16a34a' }}></div></div>
+                <div style={{ height: 8, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 2 }}><div style={{ width: `${((m.pur + m.ope) / maxVal) * 100}%`, height: '100%', background: '#f59e0b' }}></div></div>
+                <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>🟢 Sale ₹{m.sales.toLocaleString('en-IN')} • 🟠 Purchase+Kharcha ₹{(m.pur + m.ope).toLocaleString('en-IN')}</div>
               </div>
             ))}
-            <p style={{ fontSize: 11, color: '#94a3b8' }}>Profit = Sales (Cash + Credit) - Expense. Old Collection Profit me nahi gina jata.</p>
+            <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.6 }}>Profit = Sale - (Shuruaat Stock + Purchase - Aakhir Stock) - Kharcha. Purana udhaar wasool aur ghar ke liye nikala paisa profit me nahi gina jata.</p>
           </div>
         </div>
       </div>
