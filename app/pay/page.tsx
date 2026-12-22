@@ -17,10 +17,16 @@ export default function PayPage() {
   const [method, setMethod] = useState('UPI')
   const [myPayments, setMyPayments] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  // ⭐ Cash Receipt ke liye
+  const [receiptNo, setReceiptNo] = useState('')
+  const [receiptDate, setReceiptDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [receiptUrl, setReceiptUrl] = useState('')
 
   // 👇 YAHAN APNA UPI ID / NUMBER DAAL DE - OWNER YAHIN PE PAYMENT KAREGA
   const MY_UPI = '9823456789@paytm'
   const MY_NAME = 'BAHI KHATA'
+  // ⭐ Receipt Photo Upload karne ki site - Meri Apni ImgBazar
+  const UPLOAD_SITE = 'https://imgbazar.pages.dev/'
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -34,34 +40,49 @@ export default function PayPage() {
   useEffect(() => { load() }, [])
 
   async function submit() {
-    // ⭐ FIX - Cash pe UTR wala check nahi lagega, koi bhi text chalega
+    let proof = ''
     if (method === 'Cash') {
-      if (!utr.trim()) return alert('⚠️ Cash kisko diya, kab diya - Likho! Bina likhe Verify nahi hoga!')
+      // ⭐ Cash me Receipt Number + Date, YA Photo Link - Ek toh chahiye hi
+      const hasReceipt = receiptNo.trim() && receiptDate
+      const hasPhoto = receiptUrl.trim()
+      if (!hasReceipt && !hasPhoto) return alert('⚠️ Cash ka Proof do! Ya toh Receipt Number + Date likho, ya Receipt ki Photo ka Link daalo. Bina Proof ke Approve nahi hoga!')
+      if (hasPhoto && !receiptUrl.trim().toLowerCase().startsWith('http')) return alert('⚠️ Photo ka Link galat hai - ImgBazar se jo poora link mila hai, wahi daalo')
+      const parts = []
+      if (receiptNo.trim()) parts.push(`Receipt No: ${receiptNo.trim()}`)
+      if (receiptDate) parts.push(`Date: ${receiptDate}`)
+      if (hasPhoto) parts.push(`Photo: ${receiptUrl.trim()}`)
+      proof = parts.join(' | ')
     } else {
       if (!utr.trim()) return alert('⚠️ UTR / Transaction ID daalo! Bina UTR ke Verify nahi hoga!')
       if (utr.trim().length < 6) return alert('⚠️ UTR galat lag raha hai - Poora 12 Digit wala daalo!')
+      proof = utr.trim()
     }
-    if (!confirm(`₹${selected.price} - ${selected.name} - ${method === 'Cash' ? 'Cash: ' : 'UTR: '}${utr} - Bheju?`)) return
+    if (!confirm(`₹${selected.price} - ${selected.name} - ${method === 'Cash' ? proof : 'UTR: ' + proof} - Bheju?`)) return
     setLoading(true)
     const { error } = await supabase.from('payments').insert({
       owner_id: user.id,
       owner_email: user.email,
       amount: selected.price,
       method,
-      utr: utr.trim(),
+      utr: proof,
       plan: 'paid',
       days: selected.days,
       status: 'pending'
     })
     setLoading(false)
     if (error) return alert(error.message)
-    alert('✅ Payment Request Bhej diya! Admin Approve karte hi Plan On ho jayega - Thoda Wait karo!')
-    setUtr('')
+    alert('✅ Payment Request Bhej diya! Admin Proof check karke Approve karega - Thoda Wait karo!')
+    setUtr(''); setReceiptNo(''); setReceiptUrl('')
     load()
   }
 
   const pending = myPayments.find(p => p.status === 'pending')
   const lastApproved = myPayments.find(p => p.status === 'approved')
+  // History me Photo link alag se nikaal ke dikhao
+  const photoLink = (text: string) => {
+    const m = (text || '').match(/https?:\/\/\S+/)
+    return m ? m[0] : ''
+  }
 
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', padding: 16, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
@@ -80,8 +101,9 @@ export default function PayPage() {
       {pending && (
         <div style={{ background: '#fef9c3', border: '2px solid #f59e0b', padding: 14, borderRadius: 12, marginBottom: 12 }}>
           <b>⏳ Tera Payment Pending Hai!</b>
-          <p style={{ margin: '4px 0 0', fontSize: 13 }}>₹{pending.amount} - {pending.method === 'Cash' ? 'Cash: ' : 'UTR: '}{pending.utr} - {new Date(pending.created_at).toLocaleString('en-IN')}</p>
-          <p style={{ margin: '4px 0 0', fontSize: 13 }}>Admin Approve kar raha hai - Dobara mat bhejo - Thoda Wait karo!</p>
+          <p style={{ margin: '4px 0 0', fontSize: 13, wordBreak: 'break-all' }}>₹{pending.amount} - {pending.method === 'Cash' ? '' : 'UTR: '}{pending.utr} - {new Date(pending.created_at).toLocaleString('en-IN')}</p>
+          {photoLink(pending.utr) && <p style={{ margin: '4px 0 0', fontSize: 13 }}>📸 <a href={photoLink(pending.utr)} target="_blank" rel="noreferrer">Receipt Photo Dekho</a></p>}
+          <p style={{ margin: '4px 0 0', fontSize: 13 }}>Admin Proof check karke Approve kar raha hai - Dobara mat bhejo - Thoda Wait karo!</p>
         </div>
       )}
 
@@ -105,21 +127,56 @@ export default function PayPage() {
           <p style={{ margin: 0, fontSize: 13 }}>Naam: {MY_NAME} - Amount: <b>₹{selected.price}</b></p>
           <button onClick={() => { navigator.clipboard.writeText(MY_UPI); alert('✅ UPI Copy ho gaya!') }} style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', marginTop: 8 }}>📋 UPI Copy Karo</button>
         </div>
-        <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Payment karne ke baad UPI App me jo 12 Digit ka UTR / Transaction ID milta hai - Wo neeche daalo!</p>
+        <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>UPI se diya hai toh 12 Digit ka UTR neeche daalo. Cash diya hai toh neeche Cash wala button dabake Receipt ka Proof do.</p>
       </div>
 
-      {/* UTR BHARO */}
+      {/* PROOF BHARO */}
       <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
-        <h3 style={{ margin: '0 0 8px' }}>{method === 'Cash' ? '3️⃣ Cash - Kisko Diya, Kab Diya Likho:' : '3️⃣ UTR / Transaction ID Daalo:'}</h3>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+        <h3 style={{ margin: '0 0 8px' }}>{method === 'Cash' ? '3️⃣ Cash ka Proof Do - Receipt Number ya Photo:' : '3️⃣ UTR / Transaction ID Daalo:'}</h3>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
           <button onClick={() => setMethod('UPI')} style={{ flex: 1, background: method === 'UPI' ? '#0f172a' : '#f1f5f9', color: method === 'UPI' ? '#fff' : '#000', border: 'none', padding: 10, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>UPI</button>
           <button onClick={() => setMethod('Cash')} style={{ flex: 1, background: method === 'Cash' ? '#0f172a' : '#f1f5f9', color: method === 'Cash' ? '#fff' : '#000', border: 'none', padding: 10, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>Cash Diya Hai</button>
         </div>
-        <input value={utr} onChange={e => setUtr(e.target.value)} placeholder={method === 'Cash' ? 'Cash - Kisko Diya? Kab Diya? - Likho' : 'UTR - Jaise: 412345678901'} style={{ width: '100%', padding: 12, borderRadius: 8, border: '1px solid #ddd', fontSize: 15, boxSizing: 'border-box' }} />
-        <button onClick={submit} disabled={loading} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: 14, borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginTop: 10, fontSize: 16 }}>
+
+        {method === 'UPI' && (
+          <input value={utr} onChange={e => setUtr(e.target.value)} placeholder="UTR - Jaise: 412345678901" style={{ width: '100%', padding: 12, borderRadius: 8, border: '1px solid #ddd', fontSize: 15, boxSizing: 'border-box' }} />
+        )}
+
+        {method === 'Cash' && (
+          <div>
+            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 12, borderRadius: 10, fontSize: 13, lineHeight: 1.7, color: '#92400e' }}>
+              <b>⚠️ Bina Proof ke Cash Approve nahi hoga!</b><br />
+              Cash dete time jo <b>Receipt</b> mili thi, uska <b>Number + Date</b> likho, <b>ya</b> usi Receipt ki <b>Photo ka Link</b> daalo. Dono de doge toh Approve jaldi hoga.
+            </div>
+
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 'bold', margin: '12px 0 4px' }}>🧾 Receipt Number:</label>
+            <input value={receiptNo} onChange={e => setReceiptNo(e.target.value)} placeholder="Jaise: 4521" style={{ width: '100%', padding: 12, borderRadius: 8, border: '1px solid #ddd', fontSize: 15, boxSizing: 'border-box' }} />
+
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 'bold', margin: '12px 0 4px' }}>📅 Receipt ki Date - Cash Kab Diya Tha:</label>
+            <input type="date" value={receiptDate} onChange={e => setReceiptDate(e.target.value)} style={{ width: '100%', padding: 12, borderRadius: 8, border: '1px solid #ddd', fontSize: 15, boxSizing: 'border-box', background: '#fff' }} />
+
+            <div style={{ textAlign: 'center', color: '#94a3b8', fontWeight: 'bold', fontSize: 13, margin: '14px 0 10px' }}>— YA —</div>
+
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 'bold', margin: '0 0 4px' }}>📸 Receipt ki Photo ka Link:</label>
+            <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 8px', lineHeight: 1.6 }}>
+              Step 1: Neeche wala button dabao, ImgBazar site khulegi<br />
+              Step 2: Waha Receipt ki Photo upload karo<br />
+              Step 3: Jo link mile, use copy karke yaha paste kar do
+            </p>
+            <a href={UPLOAD_SITE} target="_blank" rel="noreferrer" style={{ display: 'block', background: '#7c3aed', color: '#fff', padding: 13, borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', marginBottom: 8 }}>
+              📸 Receipt Photo Upload Karo - ImgBazar Khulega →
+            </a>
+            <input value={receiptUrl} onChange={e => setReceiptUrl(e.target.value)} placeholder="Photo ka Link yaha paste karo - ImgBazar se jo link mila" style={{ width: '100%', padding: 12, borderRadius: 8, border: '1px solid #ddd', fontSize: 14, boxSizing: 'border-box' }} />
+            {receiptUrl.trim().toLowerCase().startsWith('http') && (
+              <p style={{ fontSize: 13, margin: '8px 0 0' }}>✅ Link mil gaya - <a href={receiptUrl.trim()} target="_blank" rel="noreferrer">Photo Khul Rahi Hai ya Nahi, Check Karo</a></p>
+            )}
+          </div>
+        )}
+
+        <button onClick={submit} disabled={loading} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: 14, borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginTop: 14, fontSize: 16 }}>
           {loading ? 'Bhej raha hu...' : `✅ ₹${selected.price} - Payment Request Bhejo`}
         </button>
-        <p style={{ fontSize: 11, color: '#64748b', textAlign: 'center', margin: '8px 0 0' }}>Admin Approve karte hi Plan turant On ho jayega!</p>
+        <p style={{ fontSize: 11, color: '#64748b', textAlign: 'center', margin: '8px 0 0' }}>Admin Proof check karke Approve karega, tabhi Plan On hoga!</p>
       </div>
 
       {/* HISTORY */}
@@ -127,9 +184,13 @@ export default function PayPage() {
         <h3 style={{ margin: '0 0 8px' }}>📜 Meri Payment History</h3>
         {myPayments.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Payment nahi bheja!</p>}
         {myPayments.map(p => (
-          <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13, flexWrap: 'wrap', gap: 4 }}>
-            <span>₹{p.amount} - {p.method} - {p.method === 'Cash' ? 'Cash: ' : 'UTR: '}{p.utr} - {new Date(p.created_at).toLocaleDateString('en-IN')}</span>
-            <span style={{ background: p.status === 'approved' ? '#16a34a' : p.status === 'rejected' ? '#dc2626' : '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{p.status.toUpperCase()}</span>
+          <div key={p.id} style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+              <span>₹{p.amount} - {p.method} - {new Date(p.created_at).toLocaleDateString('en-IN')}</span>
+              <span style={{ background: p.status === 'approved' ? '#16a34a' : p.status === 'rejected' ? '#dc2626' : '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{p.status.toUpperCase()}</span>
+            </div>
+            <div style={{ color: '#64748b', fontSize: 12, marginTop: 2, wordBreak: 'break-all' }}>{p.method === 'Cash' ? '' : 'UTR: '}{p.utr}</div>
+            {photoLink(p.utr) && <div style={{ fontSize: 12, marginTop: 2 }}>📸 <a href={photoLink(p.utr)} target="_blank" rel="noreferrer">Receipt Photo Dekho</a></div>}
           </div>
         ))}
       </div>
