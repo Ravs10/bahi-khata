@@ -100,6 +100,15 @@ export default function SuperAdmin() {
     const base = Math.max(oldTime, Date.now())
     return new Date(base + Number(days) * 24 * 60 * 60 * 1000).toISOString()
   }
+  // ⭐ NAYA - Payment ke Proof me se Photo ka Link nikaalo
+  function photoLink(text: string) {
+    const m = String(text || '').match(/https?:\/\/\S+/)
+    return m ? m[0] : ''
+  }
+  // ⭐ NAYA - Link hata ke bacha hua Proof text - Receipt No / Date
+  function proofText(text: string) {
+    return String(text || '').replace(/Photo:\s*https?:\/\/\S+/g, '').replace(/https?:\/\/\S+/g, '').replace(/\|\s*$/g, '').replace(/^\s*\|/g, '').trim()
+  }
   async function approvePayment(p: any) {
     if (busy) return
     if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
@@ -489,10 +498,30 @@ export default function SuperAdmin() {
         <div>
           <button onClick={manualPayment} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 10, width: '100%', marginBottom: 12, fontSize: 14 }}>➕ Manual Payment Add karo</button>
           {payments.length === 0 && <p style={{ textAlign: 'center', color: '#64748b' }}>Abhi koi Payment nahi aaya - Owner ko bol Payment karke UTR bheje</p>}
-          {payments.map(p => (
+          {payments.map(p => {
+            const photo = photoLink(p.utr)
+            const proof = proofText(p.utr)
+            return (
             <div key={p.id} className="list-card" style={{ border: p.status === 'pending' ? '2px solid #f59e0b' : '1px solid #eee' }}>
-              <b style={{ wordBreak: 'break-word' }}>{p.owner_email}</b> - ₹{p.amount} - {p.method} - UTR: <span style={{ wordBreak: 'break-all' }}>{p.utr || '-'}</span> - {p.days} Din - {new Date(p.created_at).toLocaleString('en-IN')}
-              <div style={{ marginTop: 6 }}><span style={{ background: p.status === 'approved' ? '#16a34a' : p.status === 'rejected' ? '#dc2626' : '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{p.status.toUpperCase()}</span></div>
+              <b style={{ wordBreak: 'break-word' }}>{p.owner_email}</b> - ₹{p.amount} - {p.method} - {p.days} Din - {new Date(p.created_at).toLocaleString('en-IN')}
+              {/* ⭐ NAYA - Proof saaf dikhao, lamba link text me nahi */}
+              <div style={{ marginTop: 6, fontSize: 13, background: '#f8fafc', padding: '8px 10px', borderRadius: 8 }}>
+                {p.method === 'Cash' ? '🧾 ' : '🔢 UTR: '}<b>{proof || (photo ? 'Receipt Photo neeche hai' : '-')}</b>
+              </div>
+              {/* ⭐ NAYA - Receipt ki Photo yahi dikhegi, click karne par badi khulegi */}
+              {photo && (
+                <div style={{ marginTop: 10 }}>
+                  <a href={photo} target="_blank" rel="noreferrer" style={{ display: 'block' }}>
+                    <img src={photo} alt="Receipt Photo" loading="lazy" style={{ width: '100%', maxWidth: 420, maxHeight: 420, objectFit: 'contain', borderRadius: 12, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'block' }} />
+                  </a>
+                  <div className="row-flex" style={{ marginTop: 8 }}>
+                    <a href={photo} target="_blank" rel="noreferrer" className="btn" style={{ background: '#7c3aed', color: '#fff', textDecoration: 'none', display: 'inline-block' }}>📸 Badi Photo Dekho - ImgBazar</a>
+                    <button onClick={() => { navigator.clipboard.writeText(photo); alert('✅ Photo ka Link Copy ho gaya!') }} className="btn" style={{ background: '#f1f5f9', color: '#0f172a' }}>📋 Link Copy Karo</button>
+                  </div>
+                  <p style={{ fontSize: 11, color: '#94a3b8', margin: '6px 0 0', wordBreak: 'break-all' }}>{photo}</p>
+                </div>
+              )}
+              <div style={{ marginTop: 8 }}><span style={{ background: p.status === 'approved' ? '#16a34a' : p.status === 'rejected' ? '#dc2626' : '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{p.status.toUpperCase()}</span></div>
               {p.status === 'pending' && (
                 <div className="row-flex" style={{ marginTop: 8 }}>
                   <button onClick={() => approvePayment(p)} disabled={busy} className="btn" style={{ background: '#16a34a', color: '#fff' }}>✅ Approve - Plan On karo</button>
@@ -500,7 +529,8 @@ export default function SuperAdmin() {
                 </div>
               )}
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
