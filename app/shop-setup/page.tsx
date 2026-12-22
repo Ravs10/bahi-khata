@@ -101,8 +101,12 @@ export default function ShopSetup() {
   async function confirmDelete() {
     if (!deleteTarget) return
     if (!isOwner) {
+      // ⭐ NAYA - Manager se Reason puchho, Owner ko yehi dikhega
+      const reason = prompt('Dukaan Delete karne ka Reason likho - Owner ko yehi dikhega:')
+      if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai - Bina Reason request nahi jayegi')
       const { data: { user } } = await supabase.auth.getUser()
-      await supabase.from('approval_requests').insert([{ shop_id: deleteTarget.id, requested_by: user?.id, action_type: 'delete_shop', action_data: { shop_name: deleteTarget.shop_name, shop_id: deleteTarget.id }, status: 'pending' }])
+      const { error } = await supabase.from('approval_requests').insert([{ shop_id: deleteTarget.id, requested_by: user?.id, action_type: 'delete_shop', action_data: { shop_name: deleteTarget.shop_name, shop_id: deleteTarget.id, reason: reason.trim() }, status: 'pending' }])
+      if (error) return alert(error.message)
       alert('✅ Delete Request Owner ko bhej di - Owner Approve karega tabhi Delete hogi')
       setDeleteTarget(null)
       load()
@@ -177,12 +181,17 @@ export default function ShopSetup() {
     load()
   }
 
-  async function removeStaff(memberId: string, staffName: string) {
+  async function removeStaff(memberId: string, staffName: string, shopId?: string) {
     if (!isOwner) {
       if (!confirm(`${staffName} ko hatane ke liye Owner Approval bheju?`)) return
+      // ⭐ NAYA - Manager se Reason puchho, Owner ko yehi dikhega
+      const reason = prompt(`${staffName} ko hatane ka Reason likho - Owner ko yehi dikhega:`)
+      if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai - Bina Reason request nahi jayegi')
       const { data: { user } } = await supabase.auth.getUser()
-      const shopId = shops[0]?.id
-      await supabase.from('approval_requests').insert([{ shop_id: shopId, requested_by: user?.id, action_type: 'remove_staff', action_data: { member_id: memberId, staff_name: staffName }, status: 'pending' }])
+      // ⭐ FIX - Pehle hamesha pehli dukaan ja rahi thi, ab sahi dukaan jayegi
+      const targetShopId = shopId || shops[0]?.id
+      const { error } = await supabase.from('approval_requests').insert([{ shop_id: targetShopId, requested_by: user?.id, action_type: 'remove_staff', action_data: { member_id: memberId, staff_name: staffName, reason: reason.trim() }, status: 'pending' }])
+      if (error) return alert(error.message)
       alert('✅ Remove Request Owner ko bhej di')
       load()
       return
@@ -194,6 +203,7 @@ export default function ShopSetup() {
   }
 
   const currentId = typeof window !== 'undefined' ? getCurrentShopId() : ''
+  const pendingTotal = approvals.length + staffRequests.length
 
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', padding: 16, fontFamily: 'system-ui' }}>
@@ -204,6 +214,12 @@ export default function ShopSetup() {
         <span>{isOwner ? '👑 OWNER' : '👔 MANAGER'} - {myEmail}</span>
         <span>{shops.length} Dukaan</span>
       </div>
+      {/* ⭐ NAYA - Owner ke liye alag Approval Tab */}
+      {isOwner && (
+        <a href="/approvals" style={{ display: 'block', background: pendingTotal > 0 ? '#dc2626' : '#16a34a', color: '#fff', padding: 14, borderRadius: 12, fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', marginTop: 10, fontSize: 15 }}>
+          ✅ Approval {pendingTotal > 0 ? `- ${pendingTotal} Request Pending Hai, Tap Karke Dekho →` : '- Koi Request Pending nahi hai →'}
+        </a>
+      )}
       {!isOwner && <p style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / Delete ke liye Owner Approval chahiye.</p>}
       {shops.length === 0 && isOwner && (
         <div style={{ background: '#f0fdf4', padding: 20, borderRadius: 14, marginTop: 12, border: '1px solid #bbf7d0', textAlign: 'center' }}>
@@ -260,9 +276,15 @@ export default function ShopSetup() {
         <div style={{ background: '#fef2f2', padding: 14, borderRadius: 12, marginTop: 12, border: '1px solid #fecaca' }}>
           <h3 style={{ margin: '0 0 8px' }}>⚠️ Manager ke Kaam - Approval Chahiye ({approvals.length})</h3>
           {approvals.map((a: any) => (
-            <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 13 }}><b>{a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || ''}</span>
-              <div style={{ display: 'flex', gap: 6 }}><button onClick={() => approveAction(a)} style={{ background: '#16a34a', color: '#fff', padding: '6px 10px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Approve</button><button onClick={() => rejectAction(a.id)} style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>❌ Reject</button></div>
+            <div key={a.id} style={{ background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13 }}><b>{a.action_type === 'delete_shop' ? '🗑️ Dukaan Delete' : a.action_type === 'remove_staff' ? '👔 Staff Hatao' : a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || ''} - {shops.find((s: any) => s.id === a.shop_id)?.shop_name || ''}</span>
+                <div style={{ display: 'flex', gap: 6 }}><button onClick={() => approveAction(a)} style={{ background: '#16a34a', color: '#fff', padding: '6px 10px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Approve</button><button onClick={() => rejectAction(a.id)} style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>❌ Reject</button></div>
+              </div>
+              {/* ⭐ NAYA - Reason yaha bhi dikhega */}
+              <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 10px', borderRadius: 8, marginTop: 8, fontSize: 13 }}>
+                <b>📝 Reason:</b> {a.action_data?.reason || 'Reason nahi likha gaya'}
+              </div>
             </div>
           ))}
         </div>
@@ -291,7 +313,7 @@ export default function ShopSetup() {
             {(members[s.id] || []).map((m: any) => (
               <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '6px 10px', borderRadius: 8, marginTop: 4 }}>
                 <span style={{ fontSize: 13 }}><b>{m.role === 'manager' ? '👔 Manager:' : '👷 Staff:'}</b> {m.profiles?.full_name || m.profiles?.email} <small style={{ color: '#64748b' }}>({m.profiles?.email})</small></span>
-                <button onClick={() => removeStaff(m.id, m.profiles?.full_name || m.profiles?.email)} style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12 }}>{isOwner ? 'Remove ❌' : 'Remove Request 📩'}</button>
+                <button onClick={() => removeStaff(m.id, m.profiles?.full_name || m.profiles?.email, s.id)} style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12 }}>{isOwner ? 'Remove ❌' : 'Remove Request 📩'}</button>
               </div>
             ))}
           </div>
@@ -304,6 +326,7 @@ export default function ShopSetup() {
             <h3 style={{ margin: '10px 0 6px' }}>{isOwner ? 'Are you sure to delete?' : 'Owner ko Request bheju?'}</h3>
             <p style={{ margin: '0 0 4px', fontSize: 14 }}>🏪 <b>{deleteTarget.shop_name}</b> ko {isOwner ? 'delete kar de?' : 'delete karne ke liye Owner ko Request bheju?'}</p>
             <p style={{ margin: '0 0 16px', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Iska saara Data - Stock, Customer, Bill, Pending - Sab Delete ho jayega! Ye wapas nahi aayega!</p>
+            {!isOwner && <p style={{ margin: '0 0 16px', fontSize: 12, color: '#92400e', fontWeight: 'bold' }}>📝 YES dabane ke baad Reason likhna padega - Owner ko wahi dikhega</p>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={() => setDeleteTarget(null)} style={{ flex: 1, background: '#e2e8f0', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>❌ NO - Cancel</button>
               <button onClick={confirmDelete} style={{ flex: 1, background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{isOwner ? '✅ YES - Delete' : '📩 YES - Request Bhejo'}</button>
