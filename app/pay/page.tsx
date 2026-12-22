@@ -34,9 +34,14 @@ export default function PayPage() {
   useEffect(() => { load() }, [])
 
   async function submit() {
-    if (!utr.trim()) return alert('⚠️ UTR / Transaction ID daalo! Bina UTR ke Verify nahi hoga!')
-    if (utr.trim().length < 6) return alert('⚠️ UTR galat lag raha hai - Poora 12 Digit wala daalo!')
-    if (!confirm(`₹${selected.price} - ${selected.name} - UTR: ${utr} - Bheju?`)) return
+    // ⭐ FIX - Cash pe UTR wala check nahi lagega, koi bhi text chalega
+    if (method === 'Cash') {
+      if (!utr.trim()) return alert('⚠️ Cash kisko diya, kab diya - Likho! Bina likhe Verify nahi hoga!')
+    } else {
+      if (!utr.trim()) return alert('⚠️ UTR / Transaction ID daalo! Bina UTR ke Verify nahi hoga!')
+      if (utr.trim().length < 6) return alert('⚠️ UTR galat lag raha hai - Poora 12 Digit wala daalo!')
+    }
+    if (!confirm(`₹${selected.price} - ${selected.name} - ${method === 'Cash' ? 'Cash: ' : 'UTR: '}${utr} - Bheju?`)) return
     setLoading(true)
     const { error } = await supabase.from('payments').insert({
       owner_id: user.id,
@@ -75,7 +80,7 @@ export default function PayPage() {
       {pending && (
         <div style={{ background: '#fef9c3', border: '2px solid #f59e0b', padding: 14, borderRadius: 12, marginBottom: 12 }}>
           <b>⏳ Tera Payment Pending Hai!</b>
-          <p style={{ margin: '4px 0 0', fontSize: 13 }}>₹{pending.amount} - UTR: {pending.utr} - {new Date(pending.created_at).toLocaleString('en-IN')}</p>
+          <p style={{ margin: '4px 0 0', fontSize: 13 }}>₹{pending.amount} - {pending.method === 'Cash' ? 'Cash: ' : 'UTR: '}{pending.utr} - {new Date(pending.created_at).toLocaleString('en-IN')}</p>
           <p style={{ margin: '4px 0 0', fontSize: 13 }}>Admin Approve kar raha hai - Dobara mat bhejo - Thoda Wait karo!</p>
         </div>
       )}
@@ -105,7 +110,7 @@ export default function PayPage() {
 
       {/* UTR BHARO */}
       <div style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
-        <h3 style={{ margin: '0 0 8px' }}>3️⃣ UTR / Transaction ID Daalo:</h3>
+        <h3 style={{ margin: '0 0 8px' }}>{method === 'Cash' ? '3️⃣ Cash - Kisko Diya, Kab Diya Likho:' : '3️⃣ UTR / Transaction ID Daalo:'}</h3>
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           <button onClick={() => setMethod('UPI')} style={{ flex: 1, background: method === 'UPI' ? '#0f172a' : '#f1f5f9', color: method === 'UPI' ? '#fff' : '#000', border: 'none', padding: 10, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>UPI</button>
           <button onClick={() => setMethod('Cash')} style={{ flex: 1, background: method === 'Cash' ? '#0f172a' : '#f1f5f9', color: method === 'Cash' ? '#fff' : '#000', border: 'none', padding: 10, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>Cash Diya Hai</button>
@@ -123,7 +128,7 @@ export default function PayPage() {
         {myPayments.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Payment nahi bheja!</p>}
         {myPayments.map(p => (
           <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13, flexWrap: 'wrap', gap: 4 }}>
-            <span>₹{p.amount} - {p.method} - UTR: {p.utr} - {new Date(p.created_at).toLocaleDateString('en-IN')}</span>
+            <span>₹{p.amount} - {p.method} - {p.method === 'Cash' ? 'Cash: ' : 'UTR: '}{p.utr} - {new Date(p.created_at).toLocaleDateString('en-IN')}</span>
             <span style={{ background: p.status === 'approved' ? '#16a34a' : p.status === 'rejected' ? '#dc2626' : '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11 }}>{p.status.toUpperCase()}</span>
           </div>
         ))}
