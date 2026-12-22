@@ -39,10 +39,12 @@ export default function Profit() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
-  // ⭐ NAYA - Stock ki keemat
+  // ⭐ Stock ki keemat
   const [openingStock, setOpeningStock] = useState('')
   const [closingStock, setClosingStock] = useState('')
   const [autoStock, setAutoStock] = useState<number | null>(null)
+  const [valuations, setValuations] = useState<any[]>([])   // ⭐ NAYA - Database wali stock keemat
+  const [stockSaved, setStockSaved] = useState(false)        // ⭐ NAYA - Save hua ya nahi
 
   async function load() {
     const chk: any = await checkFeature('profit')
@@ -60,6 +62,10 @@ export default function Profit() {
     const { data: e } = await supabase.from('expenses').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setLedger(l || []); setExpenses(e || [])
 
+    // ⭐ NAYA - Database se stock ki keemat uthao
+    const { data: v } = await supabase.from('stock_valuations').select('*').eq('shop_id', shopId)
+    setValuations(v || [])
+
     // ⭐ Abhi dukaan me kitne ka maal pada hai - apne aap gin lo
     try {
       const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId)
@@ -75,20 +81,37 @@ export default function Profit() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ Stock ki keemat mahine ke hisaab se yaad rakho
+  // ⭐ Database se is mahine ki stock keemat dabbe me bhar do
   useEffect(() => {
-    const key = `stock_value_${getCurrentShopId()}_${month}`
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) || '{}')
-      setOpeningStock(saved.opening ?? '')
-      setClosingStock(saved.closing ?? '')
-    } catch (e) { setOpeningStock(''); setClosingStock('') }
-  }, [month])
+    const found = valuations.find((x: any) => x.month === month)
+    setOpeningStock(found ? String(found.opening_stock ?? '') : '')
+    setClosingStock(found ? String(found.closing_stock ?? '') : '')
+  }, [month, valuations])
 
-  function saveStock(opening: string, closing: string) {
+  // ⭐ Database me save karo - ek dukaan, ek mahina, ek hi line
+  async function saveStock(opening: string, closing: string) {
     setOpeningStock(opening); setClosingStock(closing)
-    const key = `stock_value_${getCurrentShopId()}_${month}`
-    localStorage.setItem(key, JSON.stringify({ opening, closing }))
+    const shopId = getCurrentShopId()
+    if (!shopId) return
+    const { data: { user } } = await supabase.auth.getUser()
+    const row = {
+      shop_id: shopId,
+      owner_id: user?.id,
+      month,
+      opening_stock: Number(opening) || 0,
+      closing_stock: Number(closing) || 0,
+      updated_at: new Date().toISOString(),
+    }
+    const { error } = await supabase
+      .from('stock_valuations')
+      .upsert(row, { onConflict: 'shop_id,month' })
+    if (error) { alert('Stock save nahi hua: ' + error.message); return }
+    setValuations(prev => {
+      const rest = prev.filter((x: any) => x.month !== month)
+      return [...rest, row]
+    })
+    setStockSaved(true)
+    setTimeout(() => setStockSaved(false), 2000)
   }
 
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
@@ -132,8 +155,10 @@ export default function Profit() {
     const exps = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
     const pur = exps.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const ope = exps.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    let op = 0, cl = 0
-    try { const s = JSON.parse(localStorage.getItem(`stock_value_${getCurrentShopId()}_${m}`) || '{}'); op = Number(s.opening) || 0; cl = Number(s.closing) || 0 } catch (e) { }
+    // ⭐ NAYA - Pichhle mahine ki stock keemat bhi database se
+    const found = valuations.find((x: any) => x.month === m)
+    const op = Number(found?.opening_stock) || 0
+    const cl = Number(found?.closing_stock) || 0
     return { sales, pur, ope, profit: sales - (op + pur - cl) - ope }
   }
 
@@ -249,7 +274,7 @@ export default function Profit() {
           {!stockFilled && <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>⚠️ Neeche Stock ki keemat bhar do, tabhi profit ekdam sahi hoga. Bina bhare saara kharida maal becha hua maan liya gaya hai.</p>}
         </div>
 
-        {/* ⭐ NAYA - Stock ki Keemat */}
+        {/* ⭐ Stock ki Keemat - Database me save hoti hai */}
         <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <b style={{ fontSize: 15 }}>📦 Stock ki Keemat - Sahi Profit ke liye jaruri</b>
           <p style={{ margin: '5px 0 12px', fontSize: 12.5, color: '#92400e', lineHeight: 1.55 }}>
@@ -271,6 +296,7 @@ export default function Profit() {
               ⚡ Aakhir ka Stock apne aap bhar do - ₹{autoStock.toLocaleString('en-IN')}
             </button>
           )}
+          {stockSaved && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#16a34a', fontWeight: 'bold' }}>✅ Database me save ho gaya</p>}
           <p style={{ margin: '10px 0 0', fontSize: 12, color: '#92400e' }}>Laagat = {opening.toLocaleString('en-IN')} + {purchase.toLocaleString('en-IN')} - {closing.toLocaleString('en-IN')} = <b>₹{cogs.toLocaleString('en-IN')}</b></p>
         </div>
 
