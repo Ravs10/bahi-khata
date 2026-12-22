@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import ImpersonateBanner from './ImpersonateBanner'
+import AppHeader from './AppHeader'
 
 // ✅ Title + Description - Browser Tab me dikhega
 export const metadata: Metadata = {
@@ -38,7 +39,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* ✅ Impersonate Laal Patti - Sirf Super Admin ko dikhegi */}
         <ImpersonateBanner />
 
-        {children}
+        {/* ⭐ NAYA - Header + Neeche wala Menu - Login/Signup par apne aap chhup jayega */}
+        <AppHeader />
+
+        {/* ⭐ NAYA - Neeche wale Menu ke peeche aakhri button na chhupe */}
+        <div style={{ paddingBottom: 76 }}>
+          {children}
+        </div>
       </body>
     </html>
   )
