@@ -2,15 +2,16 @@
 import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { supabase } from '../lib/supabase'
+import { getCurrentShopId, getCurrentShopName, getMyRole, fixShopForCurrentUser, isImpersonating } from '../lib/shop'
 
 export default function AppHeader() {
   const path = usePathname()
   const [role, setRole] = useState('')
   const [email, setEmail] = useState('')
   const [shopName, setShopName] = useState('Bahi-Khata')
+  const [hasShop, setHasShop] = useState(true)
   const [pending, setPending] = useState(0)
   const [moreOpen, setMoreOpen] = useState(false)
-  // ⭐ NAYA - Developer wala card
   const [devOpen, setDevOpen] = useState(false)
 
   // Login / Signup par Header-Menu nahi dikhega
@@ -21,28 +22,31 @@ export default function AppHeader() {
   useEffect(() => {
     if (hide) return
     async function load() {
-      // Dukaan ka naam - jo bhi naam se save ho, utha lo
-      const name = localStorage.getItem('current_shop_name') || localStorage.getItem('shop_name') || localStorage.getItem('impersonate_shop_name') || ''
-      if (name) setShopName(name)
+      // ⭐ Manager ki dukaan pakki kar do, galat dukaan padi ho toh theek ho jaye
+      try { await fixShopForCurrentUser(supabase) } catch (e) { }
 
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      setEmail(user.email || '')
+      // ⭐ Dukaan ka naam wahi se jaha se poori app leti hai
+      const shopId = getCurrentShopId()
+      setHasShop(!!shopId)
+      setShopName(shopId ? getCurrentShopName() : '🏪 Dukaan Banao')
 
-      const { data: prof } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-      const r = prof?.role || ''
+      // ⭐ Asli role - profiles se nahi, dukaan se banta hai
+      const my: any = await getMyRole(supabase)
+      if (!my.userId) return
+      setEmail(my.email || '')
+      const r = isImpersonating() ? 'owner' : my.role
       setRole(r)
 
       // 🔔 Ghanti ki ginti
       try {
-        if (r === 'super_admin') {
-          // Super Admin ko Payment Pending dikhe
+        if (my.role === 'super_admin' && !isImpersonating()) {
           const { count } = await supabase.from('payments').select('id', { count: 'exact', head: true }).eq('status', 'pending')
           setPending(count || 0)
         } else if (r === 'owner') {
-          // Owner ko Approval Pending dikhe
           const { count } = await supabase.from('approval_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')
           setPending(count || 0)
+        } else {
+          setPending(0)
         }
       } catch (e) { }
     }
@@ -60,7 +64,6 @@ export default function AppHeader() {
   const roleLabel = role === 'super_admin' ? '👑 Super Admin' : role === 'owner' ? '👑 Owner' : role === 'manager' ? '👔 Manager' : role === 'staff' ? '👷 Staff' : ''
   const bellLink = role === 'super_admin' ? '/super-admin' : '/approvals'
 
-  // Neeche wali patti ke 4 button
   const bottom = [
     { href: '/', icon: '🏠', label: 'Dashboard' },
     { href: '/billing', icon: '🧾', label: 'Billing' },
@@ -68,7 +71,6 @@ export default function AppHeader() {
     { href: '/customers', icon: '👥', label: 'Customer' },
   ]
 
-  // More ke andar wale - Owner wale Manager ko nahi dikhenge
   const more = [
     { href: '/ledger', icon: '📒', label: 'Credit Ledger', show: true },
     { href: '/reports', icon: '📊', label: 'Daily Report', show: true },
@@ -76,7 +78,7 @@ export default function AppHeader() {
     { href: '/reminders', icon: '🔔', label: 'Reminder', show: true },
     { href: '/download-report', icon: '📥', label: 'Download Report', show: true },
     { href: '/profit', icon: '💰', label: 'Monthly Profit', show: role !== 'staff' },
-    { href: '/shop-setup', icon: '🏪', label: 'My Shops', show: role === 'owner' || role === 'super_admin' },
+    { href: '/shop-setup', icon: '🏪', label: hasShop ? 'My Shops' : 'Dukaan Banao', show: role === 'owner' || role === 'super_admin' },
     { href: '/all-shops', icon: '🏬', label: 'All Shops Report', show: role === 'owner' || role === 'super_admin' },
     { href: '/shop-profit-graph', icon: '📈', label: 'Shop Profit Graph', show: role === 'owner' || role === 'super_admin' },
     { href: '/approvals', icon: '✅', label: `Approval${pending > 0 && role === 'owner' ? ` (${pending} Pending)` : ''}`, show: role === 'owner' || role === 'super_admin' },
@@ -99,11 +101,11 @@ export default function AppHeader() {
         .dev-btn:active { transform: scale(0.97); }
       `}</style>
 
-      {/* ⭐ HEADER - Upar chipka rahega */}
+      {/* ⭐ HEADER */}
       <div style={{ position: 'sticky', top: 0, zIndex: 900, background: '#0f172a', color: '#fff', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
         <a href="/shop-setup" style={{ color: '#fff', textDecoration: 'none', minWidth: 0 }}>
-          <div style={{ fontWeight: 'bold', fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>🏪 {shopName}</div>
-          <div style={{ fontSize: 11, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{email}</div>
+          <div style={{ fontWeight: 'bold', fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hasShop ? `🏪 ${shopName}` : shopName}</div>
+          <div style={{ fontSize: 11, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hasShop ? email : 'Pehle apni dukaan banao →'}</div>
         </a>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {roleLabel && <span style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
@@ -116,7 +118,7 @@ export default function AppHeader() {
         </div>
       </div>
 
-      {/* ⭐ MORE MENU - Neeche se upar khulega */}
+      {/* ⭐ MORE MENU */}
       {moreOpen && (
         <div onClick={() => setMoreOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 950 }}>
           <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: '#fff', borderRadius: '18px 18px 0 0', padding: '14px 14px 84px', maxHeight: '78vh', overflowY: 'auto' }}>
@@ -130,7 +132,6 @@ export default function AppHeader() {
                   <div style={{ fontSize: 20, marginBottom: 3 }}>{m.icon}</div>{m.label}
                 </a>
               ))}
-              {/* ⭐ NAYA - Developer wala option - Sabko dikhega */}
               <button onClick={() => { setMoreOpen(false); setDevOpen(true) }} className="dev-btn" style={{ background: 'linear-gradient(135deg, #0f172a, #431407)', color: '#fff', padding: '13px 10px', borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 13, textAlign: 'center', cursor: 'pointer', fontFamily: 'inherit' }}>
                 <div style={{ fontSize: 20, marginBottom: 3 }}>👨‍💻</div>Developer
               </button>
@@ -140,7 +141,7 @@ export default function AppHeader() {
         </div>
       )}
 
-      {/* ⭐ NAYA - DEVELOPER CARD - Velora */}
+      {/* ⭐ DEVELOPER CARD - Velora */}
       {devOpen && (
         <div onClick={() => setDevOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.72)', zIndex: 970, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
           <div onClick={e => e.stopPropagation()} className="dev-card" style={{ width: '100%', maxWidth: 520, maxHeight: '92vh', overflowY: 'auto', background: 'linear-gradient(180deg, #0f172a 0%, #1c1917 58%, #431407 100%)', color: '#fff', borderRadius: '24px 24px 0 0', padding: '18px 20px 96px', textAlign: 'center' }}>
@@ -148,7 +149,6 @@ export default function AppHeader() {
               <button onClick={() => setDevOpen(false)} style={{ background: 'rgba(255,255,255,0.14)', color: '#fff', border: 'none', width: 34, height: 34, borderRadius: 10, fontWeight: 'bold', cursor: 'pointer' }}>✕</button>
             </div>
 
-            {/* Logo - Click karte hi Website khulegi */}
             <a href="https://velora-cloud.run4ravish.workers.dev" target="_blank" rel="noreferrer" title="Velora ki Website Kholo" style={{ display: 'inline-block', textDecoration: 'none' }}>
               <img src="/velora-logo.png" alt="Velora Logo" className="velora-logo" style={{ width: 118, height: 118, objectFit: 'contain', background: '#fff', borderRadius: 26, padding: 10 }} />
             </a>
@@ -200,7 +200,7 @@ export default function AppHeader() {
         </div>
       )}
 
-      {/* ⭐ BOTTOM MENU - Neeche chipka rahega */}
+      {/* ⭐ BOTTOM MENU */}
       <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 960, background: '#fff', borderTop: '1px solid #e2e8f0', display: 'flex', boxShadow: '0 -2px 10px rgba(0,0,0,0.08)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {bottom.map(b => {
           const active = path === b.href
