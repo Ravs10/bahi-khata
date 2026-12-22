@@ -140,15 +140,26 @@ export async function fixShopForCurrentUser(supabase: any) {
   const my = await getMyRole(supabase)
   // 👑 Super Admin ki koi dukaan nahi - Uska Shop Fix mat karo
   if (my.role === 'super_admin') return
+
   if (my.role === 'owner') {
-    // Owner hai - Agar LocalStorage me kisi aur ki dukaan padi hai, toh hata do
-    const curId = getCurrentShopId()
-    if (curId && !my.shopIds.includes(curId)) {
-      clearCurrentShop()
+    if (my.shopIds.length === 0) {
+      // Dukaan hai hi nahi - purani padi ho toh saaf kar do
+      if (getCurrentShopId()) clearCurrentShop()
       return
+    }
+    const curId = getCurrentShopId()
+    // ⭐ Chuni hui dukaan sahi hai toh kuch mat karo
+    if (curId && my.shopIds.includes(curId)) return
+    // ⭐ NAYA - Dukaan chuni nahi hai ya kisi aur ki padi hai
+    // Toh Owner ki pehli dukaan apne aap chun lo
+    const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
+    if (shop) {
+      localStorage.setItem('current_shop_name', shop.shop_name)
+      localStorage.setItem('current_shop_id', my.shopIds[0])
     }
     return
   }
+
   // Manager / Staff - Sirf Apni 1 Shop - Switch Shop Button bhi kaam nahi karega
   if (my.shopIds.length === 0) return
   if (getCurrentShopId() !== my.shopIds[0]) {
