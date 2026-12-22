@@ -2,14 +2,12 @@ import type { Metadata, Viewport } from 'next'
 import ImpersonateBanner from './ImpersonateBanner'
 import AppHeader from './AppHeader'
 
-// ✅ Title + Description - Browser Tab me dikhega
 export const metadata: Metadata = {
   title: 'Bahi-Khata ERP - Apni Dukaan ka Hisaab',
   description: 'Complete Shop ERP - Billing, Udhaar, Stock, Customer, Profit - Har Owner ka Data 100% Private',
   manifest: '/manifest.json',
 }
 
-// ✅ Viewport - Mobile Responsive ke liye - Sabse Jaruri
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
@@ -27,22 +25,37 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           html { -webkit-text-size-adjust: 100%; }
           body { margin: 0; overflow-x: hidden; }
           img, video { max-width: 100%; height: auto; }
-          input, select, textarea, button { font-size: 16px; font-family: inherit; }
+          input, select, textarea, button { font-size: 16px; font-family: inherit; max-width: 100%; }
           input[type="date"] { min-height: 44px; }
           button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
           a { -webkit-tap-highlight-color: transparent; }
-          /* Scrollbar - Patli aur Sundar */
+          table { max-width: 100%; }
           ::-webkit-scrollbar { width: 6px; height: 6px; }
           ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+
+          /* ⭐ RESPONSIVE - Har screen ke hisaab se */
+          /* Mobile - chhota phone */
+          @media (max-width: 480px) {
+            h1 { font-size: 24px !important; }
+            h2 { font-size: 20px !important; }
+          }
+          /* Tablet aur Laptop - page beech me patla na rahe, fail jaye */
+          @media (min-width: 768px) {
+            body > div > div[style*="max-width"],
+            body > div > div[style*="maxWidth"] {
+              max-width: 1280px !important;
+              width: 100% !important;
+            }
+          }
+          /* Badi screen - kinare se chipka na rahe */
+          @media (min-width: 1400px) {
+            body > div > div[style*="max-width"] { max-width: 1400px !important; }
+          }
         `}</style>
 
-        {/* ✅ Impersonate Laal Patti - Sirf Super Admin ko dikhegi */}
         <ImpersonateBanner />
-
-        {/* ⭐ NAYA - Header + Neeche wala Menu - Login/Signup par apne aap chhup jayega */}
         <AppHeader />
 
-        {/* ⭐ NAYA - Neeche wale Menu ke peeche aakhri button na chhupe */}
         <div style={{ paddingBottom: 76 }}>
           {children}
         </div>
