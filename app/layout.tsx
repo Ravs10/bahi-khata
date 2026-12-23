@@ -96,7 +96,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span className="foot-brand">
               Developed by
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/velora-white-logo.png" alt="Velora" />
+              <img src="/velora-white-text-logo.png" alt="Velora" />
             </span>
             <span className="foot-dot">•</span>
             <span>Founded by <span className="foot-founder">YADAV RAVISH</span></span>
