@@ -17,12 +17,19 @@ export default function Customers() {
   const [payAmount, setPayAmount] = useState('')
   const [payType, setPayType] = useState<'jama' | 'udhaar'>('jama')
   const [shopName, setShopName] = useState('Rav Kirana Store')
-  // ⭐ NAYA
   const [showAdd, setShowAdd] = useState(true)
   const [showList, setShowList] = useState(true)
   const [showTop, setShowTop] = useState(true)
   const [topPeriod, setTopPeriod] = useState<'month' | 'quarter' | 'year'>('month')
-  const [recordOf, setRecordOf] = useState<any>(null)   // ⭐ Kis customer ka poora record khula hai
+  const [recordOf, setRecordOf] = useState<any>(null)
+  // ⭐ Offer bhejne ke liye
+  const [showOffer, setShowOffer] = useState(false)
+  const [offerText, setOfferText] = useState('')
+  const [offerTo, setOfferTo] = useState<'all' | 'pending' | 'top'>('all')
+  const [offerQueue, setOfferQueue] = useState<any[]>([])
+  const [offerIndex, setOfferIndex] = useState(0)
+  const [offerDone, setOfferDone] = useState<string[]>([])
+  const [showGuide, setShowGuide] = useState(false)
 
   async function load() {
     const shopId = getCurrentShopId()
@@ -41,14 +48,12 @@ export default function Customers() {
     const n = (r.note || '').toLowerCase()
     return r.type === 'udhaar' && n.includes('bill')
   }
-  // ⭐ Bill hai ya nahi - Cash Bill + Credit Bill dono
   function isBill(r: any) { return isCashBill(r) || isCreditBill(r) }
 
   function balance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
     const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    // ⭐ NAYA - Kul Kharid, Cash + Udhaar dono bill
     const bills = rows.filter((x: any) => isBill(x))
     const shopping = bills.reduce((a: number, b: any) => a + Number(b.amount), 0)
     const cashShopping = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -61,7 +66,6 @@ export default function Customers() {
     }
   }
 
-  // ⭐ NAYA - Kisi samay me kitni kharid ki
   function shoppingInPeriod(cid: string, days: number) {
     const from = Date.now() - days * 86400000
     const rows = ledger.filter((x: any) => x.customer_id === cid && isBill(x) && new Date(x.created_at).getTime() >= from)
@@ -70,7 +74,6 @@ export default function Customers() {
 
   async function addCustomer() {
     if (!name.trim()) return alert('Enter Customer Name')
-    // ⭐ NAYA - Ek hi number do baar nahi
     const cleanPhone = phone.replace(/\D/g, '').slice(-10)
     if (cleanPhone.length === 10) {
       const already = customers.find((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone)
@@ -134,7 +137,6 @@ export default function Customers() {
     window.open(`https://wa.me/${final}?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
-  // ⭐ NAYA - Jo grahak aana band kar gaya, use bulao
   function whatsappBulao(c: any) {
     if (!c.phone) return alert('No phone number')
     const msg = `🙏 *Namaste ${c.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\nBahut din ho gaye aap aaye nahi. Sab theek hai na?\nDukaan par naya maal aaya hai, ek baar ho jaiye. 🙏`
@@ -147,6 +149,37 @@ export default function Customers() {
   const pendingCount = enriched.filter((c: any) => c.baki > 0).length
   const clearCount = enriched.filter((c: any) => c.baki <= 0).length
   const noPhoneCount = enriched.filter((c: any) => !c.phone).length
+  const withPhoneCount = enriched.filter((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10).length === 10).length
+
+  // ⭐ Taiyaar Offer ke namune
+  const OFFER_TEMPLATES = [
+    { label: '🎉 Diwali Offer', text: 'Diwali ki shubhkamnaye! 🪔\nAaj se Diwali tak sab saaman par *10% chhoot*.\nJaldi aaiye, stock seemit hai!' },
+    { label: '🎨 Holi Offer', text: 'Holi ki shubhkamnaye! 🎨\nRang, gulaal aur mithaas par *khaas chhoot*.\nAaj hi le jaiye!' },
+    { label: '📦 Naya Maal Aaya', text: 'Dukaan par *naya maal* aa gaya hai! 📦\nTaza stock, sahi daam.\nEk baar ho jaiye.' },
+    { label: '💰 Chhoot Wala Din', text: 'Aaj *khaas chhoot* wala din hai! 💰\nSab saaman par chhoot, sirf aaj ke liye.\nDer mat kijiye!' },
+    { label: '🙏 Dhanyavaad', text: 'Aap hamare purane grahak hai, iske liye *dhanyavaad* 🙏\nAgle bill par aapke liye khaas chhoot rahegi.' },
+  ]
+
+  function offerList() {
+    const withPhone = enriched.filter((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10).length === 10)
+    if (offerTo === 'pending') return withPhone.filter((c: any) => c.baki > 0).sort((a: any, b: any) => b.baki - a.baki)
+    if (offerTo === 'top') return [...withPhone].sort((a: any, b: any) => b.shopping - a.shopping).slice(0, 20)
+    return withPhone
+  }
+
+  function startOffer() {
+    if (!offerText.trim()) return alert('Pehle Offer likho, ya upar se namuna chuno')
+    const list = offerList()
+    if (list.length === 0) return alert('Inme se kisi ka number nahi hai')
+    setOfferQueue(list); setOfferIndex(0); setOfferDone([])
+  }
+
+  function sendOfferTo(c: any) {
+    const msg = `🙏 *Namaste ${c.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\n${offerText.trim()}${c.baki > 0 ? `\n\nℹ️ Aapka ₹${c.baki.toLocaleString('en-IN')} baki bhi hai.` : ''}`
+    const ph = String(c.phone).replace(/\D/g, '').slice(-10)
+    window.open(`https://wa.me/91${ph}?text=${encodeURIComponent(msg)}`, '_blank')
+    if (!offerDone.includes(c.id)) setOfferDone([...offerDone, c.id])
+  }
 
   let filtered = enriched.filter((c: any) => c.name.toLowerCase().includes(search.toLowerCase()) || (c.phone || '').includes(search))
   if (filter === 'pending') filtered = filtered.filter((c: any) => c.baki > 0)
@@ -154,7 +187,6 @@ export default function Customers() {
   if (filter === 'nophone') filtered = filtered.filter((c: any) => !c.phone)
   filtered = [...filtered].sort((a: any, b: any) => b.baki - a.baki)
 
-  // ⭐ NAYA - Top Shopping Customer
   const periodDays = topPeriod === 'month' ? 30 : topPeriod === 'quarter' ? 90 : 365
   const periodLabel = topPeriod === 'month' ? 'Pichhle 30 Din' : topPeriod === 'quarter' ? 'Pichhle 3 Mahine' : 'Pichhla 1 Saal'
   const topList = enriched
@@ -165,7 +197,6 @@ export default function Customers() {
   const maxTop = Math.max(...topList.map((c: any) => c.period.amount), 1)
   const medal = (i: number) => i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`
 
-  // ⭐ NAYA - Jo 30 din se nahi aaya
   const inactive = enriched
     .filter((c: any) => c.daysSince !== null && c.daysSince >= 30)
     .sort((a: any, b: any) => b.daysSince - a.daysSince)
@@ -177,7 +208,6 @@ export default function Customers() {
     return { label: `✅ CLEAR - No Dues`, bg: '#16a34a', cardBg: '#ffffff', border: '#16a34a', text: '#16a34a' }
   }
 
-  // ⭐ NAYA - Ek customer ka poora record
   const recordRows = recordOf ? ledger.filter((x: any) => x.customer_id === recordOf.id) : []
   const recordBal = recordOf ? balance(recordOf.id) : null
   const recordMonth = recordOf ? shoppingInPeriod(recordOf.id, 30) : { amount: 0, bills: 0 }
@@ -199,18 +229,20 @@ export default function Customers() {
         .card-high { animation: pulseRed 1.5s ease-out infinite; }
         .pop { animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
         .slide-up { animation: slideUp 0.35s ease both; }
-        .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+        .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease; font-family: inherit; }
         .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
-        .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition:all 0.15s; }
+        .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition:all 0.15s; font-family: inherit; }
         .small-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 8px 18px rgba(0,0,0,0.16); }
         .small-btn:active { transform: scale(0.92); }
-        .filter-btn { cursor:pointer; transition: all 0.2s ease; }
+        .filter-btn { cursor:pointer; transition: all 0.2s ease; font-family: inherit; }
         .filter-btn:hover { transform: translateY(-2px); }
         .filter-btn.active { background:#0f172a !important; color:#fff !important; }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:12px; }
         .list-grid { display:grid; grid-template-columns:1fr; gap:10px; }
         .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
         .record-stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        .guide-step { display:flex; gap:12px; padding:12px 0; border-bottom:1px dashed #e2e8f0; }
+        .guide-num { flex-shrink:0; width:30px; height:30px; border-radius:50%; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:14px; }
         @media (min-width: 600px) { .record-stats { grid-template-columns: repeat(3,1fr); } }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .list-grid { grid-template-columns: repeat(2,1fr); } .top-stats { grid-template-columns: repeat(4,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1.8fr; align-items:start; } .form-box { position: sticky; top: 76px; } }
@@ -234,7 +266,101 @@ export default function Customers() {
         </div>
       )}
 
-      {/* ⭐ NAYA - Top Shopping Customer */}
+      {/* ⭐ Offer Bhejo */}
+      <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14, marginTop: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <b style={{ fontSize: 16 }}>📣 Offer Bhejo - Sab Customer ko</b>
+          <button onClick={() => setShowOffer(!showOffer)} className="small-btn" style={{ padding: '8px 13px', borderRadius: 20, background: '#16a34a', color: '#fff', fontSize: 12 }}>
+            {showOffer ? '🙈 Band Karo' : '📣 Offer Banao'}
+          </button>
+        </div>
+
+        {showOffer && (
+          <div className="slide-up" style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {OFFER_TEMPLATES.map(t => (
+                <button key={t.label} onClick={() => setOfferText(t.text)} className="small-btn" style={{ padding: '8px 12px', borderRadius: 20, background: '#fff', border: '1px solid #bbf7d0', fontSize: 12 }}>{t.label}</button>
+              ))}
+            </div>
+
+            <textarea
+              className="input"
+              rows={5}
+              placeholder={'Offer likho...\nEx: Aaj sab saaman par 10% chhoot!'}
+              value={offerText}
+              onChange={e => setOfferText(e.target.value)}
+              style={{ resize: 'vertical', lineHeight: 1.6 }}
+            />
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button onClick={() => setOfferTo('all')} className={`filter-btn ${offerTo === 'all' ? 'active' : ''}`} style={{ padding: '9px 13px', borderRadius: 20, border: '1px solid #bbf7d0', background: '#fff', fontWeight: 'bold', fontSize: 12 }}>👥 Sabko</button>
+              <button onClick={() => setOfferTo('pending')} className={`filter-btn ${offerTo === 'pending' ? 'active' : ''}`} style={{ padding: '9px 13px', borderRadius: 20, border: '1px solid #fecaca', background: '#fef2f2', fontWeight: 'bold', fontSize: 12, color: '#dc2626' }}>🔴 Sirf Udhaar Walo ko</button>
+              <button onClick={() => setOfferTo('top')} className={`filter-btn ${offerTo === 'top' ? 'active' : ''}`} style={{ padding: '9px 13px', borderRadius: 20, border: '1px solid #fde68a', background: '#fffbeb', fontWeight: 'bold', fontSize: 12, color: '#92400e' }}>🏆 Top 20 Grahak ko</button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 12.5, color: '#166534' }}>
+              📱 <b>{offerList().length} customer</b> ko jayega jinka number hai.
+              {customers.length - withPhoneCount > 0 && ` ${customers.length - withPhoneCount} ka number nahi hai, wo chhut jayenge.`}
+            </p>
+
+            {offerQueue.length === 0 ? (
+              <button onClick={startOffer} className="small-btn" style={{ background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, fontSize: 15 }}>
+                🚀 Shuru Karo - Ek Ek Karke Bhejo
+              </button>
+            ) : (
+              <div style={{ background: '#fff', border: '1px solid #bbf7d0', borderRadius: 12, padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, flexWrap: 'wrap', gap: 6 }}>
+                  <b>{offerDone.length} / {offerQueue.length} ko gaya</b>
+                  <span style={{ color: '#64748b' }}>{offerQueue.length - offerDone.length} bache hai</span>
+                </div>
+                <div style={{ height: 10, background: '#dcfce7', borderRadius: 10, overflow: 'hidden', margin: '8px 0 12px' }}>
+                  <div style={{ width: `${(offerDone.length / offerQueue.length) * 100}%`, height: '100%', background: '#16a34a', transition: 'width 0.4s ease' }}></div>
+                </div>
+
+                {offerIndex < offerQueue.length ? (
+                  <>
+                    <div style={{ textAlign: 'center', padding: '6px 0 12px' }}>
+                      <div style={{ fontSize: 13, color: '#64748b' }}>Ab isko bhejo ({offerIndex + 1} / {offerQueue.length})</div>
+                      <div style={{ fontSize: 20, fontWeight: 'bold', marginTop: 2 }}>👤 {offerQueue[offerIndex].name}</div>
+                      <div style={{ fontSize: 13, color: '#64748b' }}>📞 {offerQueue[offerIndex].phone}{offerQueue[offerIndex].baki > 0 ? ` • Baki ₹${offerQueue[offerIndex].baki.toLocaleString('en-IN')}` : ''}</div>
+                    </div>
+                    <button
+                      onClick={() => sendOfferTo(offerQueue[offerIndex])}
+                      className="small-btn"
+                      style={{ width: '100%', background: '#25D366', color: '#fff', padding: 15, borderRadius: 12, fontSize: 15 }}
+                    >
+                      💬 {offerQueue[offerIndex].name} ko WhatsApp Bhejo
+                    </button>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                      <button onClick={() => setOfferIndex(offerIndex + 1)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: 12, borderRadius: 10 }}>
+                        {offerIndex + 1 >= offerQueue.length ? '✅ Khatam' : 'Agla Customer →'}
+                      </button>
+                      <button onClick={() => setOfferIndex(offerIndex + 1)} className="small-btn" style={{ background: '#f1f5f9', padding: '12px 16px', borderRadius: 10 }}>⏭️ Chhodo</button>
+                    </div>
+                    <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748b', textAlign: 'center' }}>WhatsApp khulega, waha bhejne wala button dabao, phir wapas aake Agla dabao</p>
+                  </>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '10px 0' }}>
+                    <div style={{ fontSize: 40 }}>🎉</div>
+                    <b>Sabko bhej diya! {offerDone.length} customer ko offer gaya.</b>
+                    <button onClick={() => { setOfferQueue([]); setOfferIndex(0); setOfferDone([]) }} className="small-btn" style={{ display: 'block', width: '100%', marginTop: 12, background: '#0f172a', color: '#fff', padding: 13, borderRadius: 12 }}>✅ Band Karo</button>
+                  </div>
+                )}
+
+                {offerIndex < offerQueue.length && (
+                  <button onClick={() => { setOfferQueue([]); setOfferIndex(0); setOfferDone([]) }} className="small-btn" style={{ width: '100%', marginTop: 8, background: '#fee2e2', color: '#dc2626', padding: 11, borderRadius: 10 }}>❌ Rok Do</button>
+                )}
+              </div>
+            )}
+
+            <p style={{ margin: 0, fontSize: 11.5, color: '#92400e', background: '#fffbeb', padding: '8px 10px', borderRadius: 9 }}>
+              ⚠️ Ek din me 100 se zyada ko mat bhejo, aur roz roz mat bhejo. WhatsApp number band kar deta hai. Hafta me ek offer kaafi hai.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* ⭐ Top Shopping Customer */}
       <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>🏆 Top Shopping Customer</b>
@@ -264,7 +390,7 @@ export default function Customers() {
         )}
       </div>
 
-      {/* ⭐ NAYA - Jo grahak aana band kar gaya */}
+      {/* ⭐ Jo grahak aana band kar gaya */}
       {inactive.length > 0 && (
         <div className="anim" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <b style={{ fontSize: 16 }}>😴 Jo Grahak Aana Band Kar Gaya ({inactive.length})</b>
@@ -343,7 +469,6 @@ export default function Customers() {
                         <div style={{ display: 'flex', gap: 8, fontSize: 12, color: '#64748b', marginTop: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, flexWrap: 'wrap' }}>
                           <span>Credit <b style={{ color: '#dc2626' }}>₹{c.udhaar.toLocaleString('en-IN')}</b></span><span>|</span><span>Received <b style={{ color: '#16a34a' }}>₹{c.jama.toLocaleString('en-IN')}</b></span><span>|</span><span>Balance <b style={{ color: s.text }}>₹{c.baki.toLocaleString('en-IN')}</b></span>
                         </div>
-                        {/* ⭐ NAYA - Kul Kharid */}
                         <div style={{ fontSize: 12, color: '#92400e', marginTop: 6, background: '#fffbeb', padding: '8px 10px', borderRadius: 8 }}>
                           🛒 Kul Kharid <b>₹{c.shopping.toLocaleString('en-IN')}</b> • {c.billCount} bill • Cash ₹{c.cashShopping.toLocaleString('en-IN')} • Udhaar ₹{c.creditShopping.toLocaleString('en-IN')}
                         </div>
@@ -383,7 +508,81 @@ export default function Customers() {
         </div>
       </div>
 
-      {/* ⭐ NAYA - Ek Customer ka Poora Record */}
+      {/* ⭐ NAYA - Is Page ki Step to Step Guide */}
+      <div className="anim" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <b style={{ fontSize: 16 }}>📖 Is Page ko Kaise Use Kare - Step to Step Guide</b>
+          <button onClick={() => setShowGuide(!showGuide)} className="small-btn" style={{ padding: '8px 13px', borderRadius: 20, background: '#0f172a', color: '#fff', fontSize: 12 }}>
+            {showGuide ? '🙈 Guide Band Karo' : '👁️ Guide Padho'}
+          </button>
+        </div>
+
+        {showGuide && (
+          <div className="slide-up" style={{ marginTop: 8 }}>
+
+            <h3 style={{ margin: '16px 0 4px', fontSize: 15 }}>➕ Naya Customer Add Karna</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ New Customer</b> wale dabbe me grahak ka <b>naam</b> likho, jaise Ramesh Bhaiya.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uska <b>10 ank ka WhatsApp number</b> likho. Number zaroor lo, bina number ke bill aur offer WhatsApp par nahi jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>+ Add Customer</b> dabao. Ho gaya.<br /><small style={{ color: '#64748b' }}>💡 Billing ke time naam-number bharne se bhi customer apne aap ban jaata hai. Dono jagah se chalega. Ek hi number do baar add nahi hoga.</small></div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🔍 Customer Dhoondhna</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>🔍 Search</b> wale dabbe me naam ya number likho, list apne aap chhanti jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ya upar wale button dabao: <b>All</b> sabke liye, <b>🔴 Pending</b> jinka baki hai, <b>✅ Clear</b> jinka hisaab saaf hai, <b>📵 No Phone</b> jinka number nahi hai.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>List me <b>sabse zyada baki wala sabse upar</b> dikhta hai. Laal rang matlab ₹1,000 se zyada baki, narangi matlab kuch baki, hara matlab saaf, neela matlab grahak ne zyada de diya.</div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>💵 Jama aur Udhaar Dalna</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Grahak ne <b>paisa diya</b> toh uske dabbe me <b>💵 + Jama</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Grahak ne <b>udhaar liya</b> aur bill nahi kata, toh <b>🔴 + Udhaar</b> dabao.<br /><small style={{ color: '#64748b' }}>💡 Agar bill kaat rahe ho toh yaha udhaar mat dalo, billing se hi Credit chuno. Warna do baar jud jayega.</small></div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Rakam likho aur <b>✅ Save</b> dabao. Baki apne aap badal jayega.</div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>📜 Kisi Customer ka Poora Record Dekhna</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uske dabbe me <b>📜 Poora Record</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar dikhega: <b>kul kharid, dena baki, pichhle 30 din ki kharid, cash kharid, udhaar kharid, ek bill ka ausat</b>.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche uski <b>saari history</b> tareekh ke saath: kab bill kata, kab udhaar liya, kab jama diya.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Wahi se <b>💬 WhatsApp par Hisaab Bhejo</b> ya <b>📞 Call</b> bhi kar sakte ho. Band karne ke liye <b>← Wapas Jao</b> dabao.</div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>💬 WhatsApp par Baki Yaad Dilana</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Customer ke dabbe me <b>💬 WhatsApp</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>WhatsApp khulega, message pehle se likha hoga jisme uska baki bhi hoga. Bas <b>bhejne wala button</b> dabao.</div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>📣 Offer Bhejna - Sab Customer ko</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>📣 Offer Banao</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar se taiyaar namuna chuno, jaise <b>🎉 Diwali Offer</b>, ya khud apna offer likho. Namuna chunne ke baad use badal bhi sakte ho.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Chuno kisko bhejna hai: <b>👥 Sabko</b>, <b>🔴 Sirf Udhaar Walo ko</b>, ya <b>🏆 Top 20 Grahak ko</b>. Neeche likha aayega kitno ko jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚀 Shuru Karo</b> dabao. Pehle customer ka naam aayega.</div></div>
+            <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 WhatsApp Bhejo</b> dabao. WhatsApp khulega, message likha hoga uske naam ke saath. Waha bhejne wala button dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Wapas app me aao aur <b>Agla Customer →</b> dabao. Aise hi ek ek karke sabko bhej do. Upar patti me dikhega kitno ko gaya, kitne bache.</div></div>
+            <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Kisi ko nahi bhejna toh <b>⏭️ Chhodo</b> dabao. Beech me rokna ho toh <b>❌ Rok Do</b>.<br /><small style={{ color: '#92400e' }}>⚠️ Ek din me 100 se zyada ko mat bhejo, roz roz mat bhejo. WhatsApp number band kar deta hai. Hafta me ek offer kaafi hai.</small></div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🏆 Top Shopping Customer Dekhna</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏆 Top Shopping Customer</b> wale dabbe me <b>Mahina</b>, <b>3 Mahina</b> ya <b>Saal</b> chuno.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Sabse zyada kharidne wala sabse upar, 🥇🥈🥉 ke saath. Cash aur udhaar dono gina hai.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>In grahako ko sambhal ke rakho. Tyohar par inko pehle offer bhejo.<br /><small style={{ color: '#64748b' }}>💡 Walk-in wale bill is list me nahi aate, kyunki unka naam nahi hota. Isliye billing ke time naam-number lo.</small></div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>😴 Jo Grahak Aana Band Kar Gaya</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jo grahak <b>30 din se nahi aaya</b>, wo is list me apne aap aa jayega. Saath me likha hoga kitne din ho gaye.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 Bulao</b> dabao, WhatsApp par pyar bhara message jayega. <b>📜 Record</b> dabao toh uska poora hisaab khulega.</div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>✏️ Naam-Number Badalna aur Hatana</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Naam ya number galat hai toh <b>✏️ Edit Name / Phone</b> dabao, theek karke <b>✅ Save</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Customer hatana hai toh <b>🗑️ Remove</b> dabao.<br /><small style={{ color: '#dc2626' }}>⚠️ Uska purana hisaab ledger me reh jayega, lekin naam list se hat jayega. Baki wala grahak mat hatao.</small></div></div>
+
+            <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🙈 Show / Hide Button</h3>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har hisse ke upar <b>🙈 Hide</b> aur <b>👁️ Show</b> wala button hai. Mobile par screen chhoti hoti hai, jo hissa kaam ka nahi use chhupa do, list jaldi dikhegi.</div></div>
+
+            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12, marginTop: 16 }}>
+              <b style={{ fontSize: 14 }}>💡 Teen baat yaad rakho</b>
+              <div style={{ fontSize: 13.5, lineHeight: 1.75, marginTop: 6 }}>
+                1. Har grahak ka <b>number lo</b>. Bina number ke na bill jayega, na offer, na baki yaad dila paoge.<br />
+                2. <b>Udhaar billing se dalo</b>, yaha se sirf tab dalo jab bill nahi kata ho. Warna do baar jud jayega.<br />
+                3. Hafta me ek baar <b>🔴 Pending</b> wali list kholo aur sabko WhatsApp kar do. Paisa wasool hota rahega.
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ⭐ Ek Customer ka Poora Record */}
       {recordOf && recordBal && (
         <div onClick={() => setRecordOf(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.72)', zIndex: 990, overflowY: 'auto', padding: 14 }}>
           <div onClick={e => e.stopPropagation()} className="pop" style={{ width: '100%', maxWidth: 720, margin: '24px auto 90px', background: '#fff', borderRadius: 18, padding: 18 }}>
