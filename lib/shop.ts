@@ -66,20 +66,41 @@ export function getImpersonatedOwnerEmail() {
   return localStorage.getItem('impersonate_owner') || ''
 }
 
+// ⭐ NAYA - Chuni hui dukaan DATABASE me save karo
+// Taaki dusre phone par bhi wahi dukaan khule
+export async function saveShopToDatabase(shopId: string) {
+  try {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    await supabase.from('profiles').update({ current_shop_id: shopId || null }).eq('id', user.id)
+  } catch (e) { }
+}
+
+// ⭐ NAYA - Phone me bhi likho aur Database me bhi
+// Phone wala isliye rakha hai taaki page turant khule, intezaar na karna pade
+async function applyShop(name: string, id: string) {
+  localStorage.setItem('current_shop_name', name)
+  localStorage.setItem('current_shop_id', id)
+  await saveShopToDatabase(id)
+}
+
 // 🔒 SET SHOP - Manager / Impersonate me Block
-export function setCurrentShop(name: string, id: string) {
+export async function setCurrentShop(name: string, id: string) {
   // Impersonate me hai toh Switch mat karne do
   if (isImpersonating()) { alert('👁️ Tu Impersonate me hai - Pehle Wapas Super Admin pe Jao!'); return }
   // Manager hai toh - Switch mat karne do - Ye check Shop-Setup page me bhi hai - Yahan Double Lock hai
   const myRoleNow = typeof window !== 'undefined' ? localStorage.getItem('my_role_cache') : null
   // Note: Role ka Pakka Check fixShopForCurrentUser me hota hai - Yahan sirf Impersonate Lock kaafi hai
-  localStorage.setItem('current_shop_name', name)
-  localStorage.setItem('current_shop_id', id)
+  // ⭐ Pehle Database me save karo, phir page badlo
+  // Warna page badalte hi save wala kaam adhoora reh jayega
+  await applyShop(name, id)
   window.location.href = '/'
 }
 export function clearCurrentShop() {
   localStorage.removeItem('current_shop_id')
   localStorage.removeItem('current_shop_name')
+  // ⭐ Database se bhi saaf kar do
+  saveShopToDatabase('')
 }
 // 👁️ Super Admin - Kisi ki Dukaan me Ghusna
 export function startImpersonate(shopName: string, shopId: string, ownerEmail: string) {
@@ -124,20 +145,20 @@ export async function getMyRole(supabase: any) {
   // Manager/Staff sirf tab jab uski khud ki koi Shop nahi hai
   const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', user.id)
   if (myShops && myShops.length > 0) {
-    return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: myShops.map((s: any) => s.id), userId: user.id }
+    return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: myShops.map((s: any) => s.id), userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
   const { data: members } = await supabase.from('shop_members').select('shop_id, role').eq('user_id', user.id)
   if (members && members.length > 0) {
     // Manager = Sirf 1 Shop - Pehli wali hi - Dusri kabhi nahi
-    return { role: members[0].role || 'manager', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [members[0].shop_id], userId: user.id }
+    return { role: members[0].role || 'manager', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [members[0].shop_id], userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
-  return { role: profile?.role || 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id }
+  return { role: profile?.role || 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id, savedShopId: profile?.current_shop_id || '' }
 }
 
 export async function fixShopForCurrentUser(supabase: any) {
   // 👁️ Impersonate me hai toh Fix mat karo - Sabse Pehle Check
   if (isImpersonating()) return
-  const my = await getMyRole(supabase)
+  const my: any = await getMyRole(supabase)
   // 👑 Super Admin ki koi dukaan nahi - Uska Shop Fix mat karo
   if (my.role === 'super_admin') return
 
@@ -147,16 +168,38 @@ export async function fixShopForCurrentUser(supabase: any) {
       if (getCurrentShopId()) clearCurrentShop()
       return
     }
+
+    // ⭐ NAYA - Pehle DATABASE wali dukaan dekho
+    // Dusre phone par dukaan badli thi toh yaha bhi wahi khulegi
+    const savedId = my.savedShopId || ''
+    if (savedId && my.shopIds.includes(savedId)) {
+      if (getCurrentShopId() !== savedId) {
+        const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', savedId).single()
+        if (shop) {
+          localStorage.setItem('current_shop_name', shop.shop_name)
+          localStorage.setItem('current_shop_id', savedId)
+          // ⭐ Page ko dobara kholo taaki sahi dukaan ka data aaye
+          // Sirf tab jab page pehle se galat dukaan par khula ho
+          if (typeof window !== 'undefined' && !sessionStorage.getItem('shop_synced')) {
+            sessionStorage.setItem('shop_synced', '1')
+            window.location.reload()
+          }
+        }
+      }
+      return
+    }
+
     const curId = getCurrentShopId()
-    // ⭐ Chuni hui dukaan sahi hai toh kuch mat karo
-    if (curId && my.shopIds.includes(curId)) return
-    // ⭐ NAYA - Dukaan chuni nahi hai ya kisi aur ki padi hai
+    // ⭐ Phone wali dukaan sahi hai toh use Database me bhi likh do
+    if (curId && my.shopIds.includes(curId)) {
+      if (savedId !== curId) await saveShopToDatabase(curId)
+      return
+    }
+
+    // ⭐ Dukaan chuni nahi hai, ya kisi aur ki padi hai, ya delete ho gayi hai
     // Toh Owner ki pehli dukaan apne aap chun lo
     const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
-    if (shop) {
-      localStorage.setItem('current_shop_name', shop.shop_name)
-      localStorage.setItem('current_shop_id', my.shopIds[0])
-    }
+    if (shop) await applyShop(shop.shop_name, my.shopIds[0])
     return
   }
 
@@ -164,6 +207,8 @@ export async function fixShopForCurrentUser(supabase: any) {
   if (my.shopIds.length === 0) return
   if (getCurrentShopId() !== my.shopIds[0]) {
     const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
-    if (shop) { localStorage.setItem('current_shop_name', shop.shop_name); localStorage.setItem('current_shop_id', my.shopIds[0]) }
+    if (shop) await applyShop(shop.shop_name, my.shopIds[0])
+  } else if (my.savedShopId !== my.shopIds[0]) {
+    await saveShopToDatabase(my.shopIds[0])
   }
 }
