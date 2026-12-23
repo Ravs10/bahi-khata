@@ -25,6 +25,7 @@ export default function huBilling() {
   const [effOwnerId, setEffOwnerId] = useState('')
   const [cashPaid, setCashPaid] = useState('')
   const [waPhone, setWaPhone] = useState('')   // ⭐ Walk-in customer ka WhatsApp number
+  const [waName, setWaName] = useState('')     // ⭐ Walk-in customer ka naam
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
 
@@ -93,6 +94,13 @@ export default function huBilling() {
   const historyCredit = history.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const walkInCount = ledger.filter((x: any) => !x.customer_id).length
 
+  // ⭐ Walk-in ka naam-number bhara hai ya nahi
+  const hasWalkInInfo = !selectedCustomer && (waName.trim() !== '' || waPhone.length === 10)
+  // ⭐ Number pehle se kisi customer ka hai toh wo wala
+  const existingByPhone = waPhone.length === 10
+    ? customers.find((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10) === waPhone)
+    : null
+
   function addToCart(p: any) {
     if (imp) return alert('👁️ Tu Impersonate me hai - Sirf Dekh sakta hai - Bill nahi kaat sakta!')
     if (Number(p.stock) <= 0) return alert(`${p.name} is Out of Stock!`)
@@ -116,39 +124,73 @@ export default function huBilling() {
     if (v === 0) setCart(cart.filter((x: any) => x.id !== id))
     else setCart(cart.map((x: any) => x.id === id ? { ...x, qty: v } : x))
   }
+
   async function checkout() {
     if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
-    if (payMode === 'udhaar' && !selectedCustomer) return alert('Select Customer for Credit')
+    if (waPhone && waPhone.length !== 10) return alert('📱 Number 10 ank ka daalo, ya khaali chhod do')
+    if (payMode === 'udhaar' && !selectedCustomer && !hasWalkInInfo) return alert('Udhaar ke liye Customer chuno, ya upar Naam-Number bhar do')
     if (payMode === 'udhaar' && (Number(cashPaid) || 0) > total) return alert(`Cash ₹${cashPaid} Bill ₹${total} se zyada hai! Cash kam daalo ya Cash Mode chuno.`)
+
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
     const shopId = getCurrentShopId()
     const ownerId = effOwnerId || (await getEffectiveOwnerId())
+
+    // ⭐ STEP 1 - Customer pakka karo, bill kaatne se PEHLE
+    let custId: string | null = selectedCustomer ? selectedCustomer.id : null
+    let custName = selectedCustomer?.name || 'Walk-in Customer'
+    let custPhone = selectedCustomer?.phone || waPhone || ''
+    let oldBaki = bal.baki
+
+    if (!selectedCustomer && hasWalkInInfo) {
+      if (existingByPhone) {
+        // ⭐ Number pehle se hai - wahi purana customer, naya nahi banega
+        custId = existingByPhone.id
+        custName = existingByPhone.name
+        custPhone = existingByPhone.phone || waPhone
+        oldBaki = custBalance(existingByPhone.id).baki
+      } else {
+        // ⭐ Naya customer banao
+        const { data: newCust, error: custErr } = await supabase
+          .from('customers')
+          .insert([{ shop_id: shopId, owner_id: ownerId, name: waName.trim() || `Customer ${waPhone}`, phone: waPhone || null }])
+          .select()
+          .single()
+        if (custErr) return alert('Customer save nahi hua: ' + custErr.message)
+        custId = newCust.id
+        custName = newCust.name
+        custPhone = newCust.phone || waPhone
+        oldBaki = 0
+      }
+    }
+    const finalNewBaki = payMode === 'udhaar' ? oldBaki + creditPart : oldBaki
+
+    // ⭐ STEP 2 - Bill kaato, sahi customer ke naam par
     if (payMode === 'udhaar' && cashPart > 0 && creditPart > 0) {
       const cashNote = `Cash Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const creditNote = `Credit Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-      const { error: e1 } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: cashPart, note: cashNote }])
+      const { error: e1 } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: cashPart, note: cashNote }])
       if (e1) return alert(e1.message)
-      const { error: e2 } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'udhaar', amount: creditPart, note: creditNote }])
+      const { error: e2 } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'udhaar', amount: creditPart, note: creditNote }])
       if (e2) return alert(e2.message)
     } else if (payMode === 'udhaar' && cashPart > 0 && creditPart === 0) {
       const note = `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-      const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: total, note }])
+      const { error } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: total, note }])
       if (error) return alert(error.message)
     } else {
       const note = payMode === 'cash'
         ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
         : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-      const { error } = await supabase.from('ledger').insert([{ customer_id: selectedCustomer ? selectedCustomer.id : null, shop_id: shopId, owner_id: ownerId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
+      const { error } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
       if (error) return alert(error.message)
     }
     for (const item of cart) {
       const prod = products.find((p: any) => p.id === item.id)
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id).eq('shop_id', shopId)
     }
-    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : creditPart > 0 && cashPart > 0 ? `Partial - Cash ₹${cashPart} + Credit ₹${creditPart}` : 'Credit'} Bill - ₹${total} - ${selectedCustomer?.name || 'Walk-in'} - ${itemsText.slice(0, 100)}`)
-    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, cashPart, creditPart, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
-    setLastBill(bill); setCart([]); setDiscount(''); setCashPaid(''); setWaPhone(''); setTab('cart'); load()
+    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : creditPart > 0 && cashPart > 0 ? `Partial - Cash ₹${cashPart} + Credit ₹${creditPart}` : 'Credit'} Bill - ₹${total} - ${custName} - ${itemsText.slice(0, 100)}`)
+    const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: custName, phone: custPhone, items: [...cart], total, subtotal, discount: disc, mode: payMode, cashPart, creditPart, oldBaki, newBaki: finalNewBaki, shopName, shopPhone, shopAddress }
+    setLastBill(bill); setCart([]); setDiscount(''); setCashPaid(''); setTab('cart'); load()
     alert(payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Bill Saved - Total ₹${total} (Cash ₹${cashPart} + Udhaar ₹${creditPart})` : `✅ Bill Saved - ₹${total}`)
   }
 
@@ -194,7 +236,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
     window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`, '_blank')
   }
   function printBill() { window.print() }
-  function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30) }
+  function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30); if (c) { setWaName(''); setWaPhone('') } }
   const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
   const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
 
@@ -232,15 +274,14 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
         .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; } .small-btn:active { transform: scale(0.92); }
         .prod-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+        .walkin-2 { display:grid; grid-template-columns:1fr; gap:8px; }
 
         /* ⭐ HOVER + ANIMATION */
         @keyframes popIn { 0% { opacity: 0; transform: scale(0.92) translateY(10px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
         @keyframes slideUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes waPulse { 0%, 100% { box-shadow: 0 6px 18px rgba(37,211,102,0.4); } 50% { box-shadow: 0 10px 30px rgba(37,211,102,0.75); } }
-        @keyframes floatBar { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
         .bill-pop { animation: popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
         .slide-up { animation: slideUp 0.35s ease both; }
-        .floating-bar { animation: floatBar 0.4s ease both; }
         .btn-hover { transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease; cursor: pointer; }
         .btn-hover:hover { transform: translateY(-3px); filter: brightness(1.08); box-shadow: 0 12px 26px rgba(0,0,0,0.22); }
         .btn-hover:active { transform: scale(0.96); }
@@ -251,8 +292,9 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
         .prod { animation: fadeUp 0.35s ease both; }
 
+        @media (min-width: 600px) { .walkin-2 { grid-template-columns: 1fr 1fr; } }
         @media (min-width: 768px) { .page-wrap { padding: 24px; padding-bottom:90px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
-        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .floating-bar { display:none !important; } .prod-grid { grid-template-columns: repeat(4,1fr); } }
+        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .prod-grid { grid-template-columns: repeat(4,1fr); } }
         @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
       `}</style>
 
@@ -276,6 +318,44 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           <option value="">Walk-in Customer (No Name) - {walkInCount} Bills</option>
           {customers.map((c: any) => { const b = custBalance(c.id); return <option key={c.id} value={c.id}>{c.name} - {c.phone || 'No Phone'} - Baki ₹{b.baki}</option> })}
         </select>
+
+        {/* ⭐ NAYA - Walk-in ka Naam-Number, bill se pehle, dono optional */}
+        {!selectedCustomer && (
+          <div className="slide-up" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
+            <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 4 }}>🚶 Naya grahak hai? Naam-Number daal do</label>
+            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#64748b' }}>Grahak bataye toh bharo, na bataye toh khaali chhod do. Bill WhatsApp par jayega aur grahak save ho jayega.</p>
+            <div className="walkin-2">
+              <input
+                className="input"
+                placeholder="Naam - Ex: Ramesh Bhaiya"
+                value={waName}
+                onChange={e => setWaName(e.target.value)}
+              />
+              <input
+                className="input"
+                type="tel"
+                maxLength={10}
+                placeholder="WhatsApp Number - 9876543210"
+                value={waPhone}
+                onChange={e => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              />
+            </div>
+            {existingByPhone && (
+              <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 10px', borderRadius: 9 }}>
+                ℹ️ Ye number <b>{existingByPhone.name}</b> ka hai, jo pehle se customer hai. Bill usi ke naam par katega, purana baki ₹{custBalance(existingByPhone.id).baki} hai.
+              </p>
+            )}
+            {hasWalkInInfo && !existingByPhone && (
+              <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#166534' }}>
+                ✅ Bill katte hi ye naya Customer ban jayega{waPhone.length === 10 ? ' aur bill WhatsApp par bhej sakoge' : ''}
+              </p>
+            )}
+            {waPhone && waPhone.length !== 10 && (
+              <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Number 10 ank ka daalo, ya khaali chhod do</p>
+            )}
+          </div>
+        )}
+
         {selectedCustomer ? (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
             <span style={{ background: bal.baki > 0 ? '#fef2f2' : '#f0fdf4', color: bal.baki > 0 ? '#dc2626' : '#16a34a', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>{bal.baki > 0 ? `🔴 Old Balance: ₹${bal.baki}` : '✅ Balance Clear (Cash Bills Not Counted)'}</span>
@@ -323,7 +403,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
       {tab === 'cart' && (
         <div className="no-print anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
-          <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || 'Walk-in Customer'}</h3>
+          <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || waName.trim() || 'Walk-in Customer'}</h3>
           <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai.</p>
           {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>← Go to Add Products</button></div>}
           {cart.map((x: any) => (
@@ -344,7 +424,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 13 }}>Discount ₹</span><input type="number" placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #ddd' }} /></div>
               <h2 style={{ margin: '12px 0' }}>Total: ₹{total}</h2>
               {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode === 'udhaar' ? `→ New Balance ₹${newBaki}` : '(Cash - Balance will NOT change)'}</p>}
-              {!selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>🚶 Walk-in Customer - Cash Bill, History me Walk-in me dikhega</p>}
+              {!selectedCustomer && hasWalkInInfo && <p style={{ fontSize: 12, color: '#166534' }}>✅ {existingByPhone ? `${existingByPhone.name} ke naam par bill katega, purana baki ₹${custBalance(existingByPhone.id).baki}` : 'Naya Customer ban jayega aur bill usi ke naam par katega'}</p>}
+              {!selectedCustomer && !hasWalkInInfo && <p style={{ fontSize: 12, color: '#64748b' }}>🚶 Walk-in Customer - Cash Bill, History me Walk-in me dikhega</p>}
               <div style={{ display: 'flex', gap: 8 }}>
                 <button onClick={() => { setPayMode('cash'); setCashPaid('') }} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold' }}>💵 Cash</button>
                 <button onClick={() => setPayMode('udhaar')} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold' }}>🔴 Credit</button>
@@ -432,7 +513,6 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 ? 'Partial - Cash + Credit' : lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
           </div>
 
-          {/* ⭐ WhatsApp Bill - Walk-in ke liye number wala dabba */}
           <div className="no-print slide-up" style={{ maxWidth: 400, margin: '0 auto', width: '100%', display: 'grid', gap: 10 }}>
             {!lastBill.phone && (
               <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
@@ -445,7 +525,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                   value={waPhone}
                   onChange={e => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                 />
-                <small style={{ color: '#64748b', fontSize: 12 }}>Walk-in customer hai, isliye number haath se dalna padega</small>
+                <small style={{ color: '#64748b', fontSize: 12 }}>Upar number nahi dala tha, yaha daal ke bhej do</small>
               </div>
             )}
             <button onClick={sendWhatsApp} className="btn-hover wa-btn" style={{ background: '#25D366', color: '#fff', padding: 16, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 16 }}>
@@ -454,13 +534,16 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <button onClick={printBill} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>
               🖨️ Print Bill
             </button>
+            <button
+              onClick={() => { setLastBill(null); setWaName(''); setWaPhone(''); setTab('add') }}
+              className="btn-hover"
+              style={{ background: '#fff', color: '#0f172a', padding: 14, borderRadius: 12, border: '1px solid #ddd', fontWeight: 'bold' }}
+            >
+              ➕ Naya Bill Banao
+            </button>
           </div>
         </div>
       )}
-
-      <div className="no-print floating-bar" style={{ position: 'fixed', bottom: 12, left: 12, right: 12, zIndex: 99, background: cart.length === 0 ? '#fef3c7' : '#0f172a', color: cart.length === 0 ? '#92400e' : '#fff', padding: '12px 14px', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.4)' }}>
-        {cart.length === 0 ? <><b style={{ fontSize: 13 }}>👆 Add Products Tab se Item dabao</b><span>🛒</span></> : <><div style={{ minWidth: 0 }}><b>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')}</div></div><button onClick={() => setTab('cart')} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', marginLeft: 8, flexShrink: 0 }}>Go to Cart →</button></>}
-      </div>
     </div>
   )
 }
