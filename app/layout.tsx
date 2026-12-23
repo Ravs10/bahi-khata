@@ -140,7 +140,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             >
               Developed by
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/velora-white-logo.png" alt="Velora" />
+              <img src="/velora-text.png" alt="Velora" />
               <span className="foot-arrow">↗</span>
             </a>
             <span className="foot-dot">•</span>
