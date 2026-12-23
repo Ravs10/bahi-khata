@@ -51,6 +51,36 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           @media (min-width: 1400px) {
             body > div > div[style*="max-width"] { max-width: 1400px !important; }
           }
+
+          /* ⭐ NAYA - Footer sirf Tablet aur Desktop par, Mobile par nahi */
+          .app-footer { display: none; }
+          @media (min-width: 768px) {
+            .app-footer {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              flex-wrap: wrap;
+              gap: 10px 14px;
+              background: linear-gradient(135deg,#0f172a,#1e293b);
+              color: #e2e8f0;
+              padding: 20px 24px;
+              margin-top: 28px;
+              font-size: 13.5px;
+              text-align: center;
+              animation: footerFade 0.6s ease;
+            }
+            .app-footer .foot-dot { opacity: 0.4; }
+            .app-footer .foot-brand { display: inline-flex; align-items: center; gap: 8px; }
+            .app-footer img {
+              height: 26px;
+              width: auto;
+              object-fit: contain;
+              transition: transform 0.25s ease;
+            }
+            .app-footer img:hover { transform: scale(1.12); }
+            .app-footer .foot-founder { font-weight: 900; letter-spacing: 1.5px; color: #fff; }
+          }
+          @keyframes footerFade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         `}</style>
 
         <ImpersonateBanner />
@@ -58,6 +88,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
         <div style={{ paddingBottom: 76 }}>
           {children}
+
+          {/* ⭐ NAYA - Footer, har page ke neeche */}
+          <footer className="app-footer">
+            <span style={{ fontWeight: 'bold', color: '#fff' }}>📒 Bahi-Khata ERP</span>
+            <span className="foot-dot">•</span>
+            <span className="foot-brand">
+              Developed by
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/velora-white-logo.png" alt="Velora" />
+            </span>
+            <span className="foot-dot">•</span>
+            <span>Founded by <span className="foot-founder">YADAV RAVISH</span></span>
+          </footer>
         </div>
       </body>
     </html>
