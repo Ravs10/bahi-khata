@@ -84,6 +84,8 @@ export default function AppHeader() {
     { href: '/approvals', icon: '✅', label: `Approval${pending > 0 && role === 'owner' ? ` (${pending} Pending)` : ''}`, show: role === 'owner' || role === 'super_admin' },
     { href: '/pay', icon: '💳', label: 'Pay / Renew', show: role === 'owner' },
     { href: '/super-admin', icon: '👑', label: `Super Admin${pending > 0 && role === 'super_admin' ? ` (${pending} Payment Pending)` : ''}`, show: role === 'super_admin' },
+        { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' },
+    { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' },
   ].filter(x => x.show)
 
   return (
