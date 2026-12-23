@@ -21,6 +21,8 @@ export default function Home() {
   const [features, setFeatures] = useState<any>({ billing: true, reminder: true, profit: true, reports: true, download: true })
   // ⭐ NAYA - Dukaan hai hi nahi toh alag screen dikhao
   const [noShop, setNoShop] = useState<any>(null)
+  // ⭐ NAYA - Plan wala dabba aakhri 30 din me, 7 din me ek baar yaad dilayega
+  const [showPlanReminder, setShowPlanReminder] = useState(false)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -37,6 +39,19 @@ export default function Home() {
       }
     }
   }, [])
+
+  // ⭐ NAYA - Aakhri baar kab band kiya tha, 7 din ho gaye toh dobara dikhao
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const lastClosed = Number(localStorage.getItem('plan_reminder_closed_at') || 0)
+    const sevenDays = 7 * 24 * 60 * 60 * 1000
+    if (!lastClosed || Date.now() - lastClosed >= sevenDays) setShowPlanReminder(true)
+  }, [])
+
+  function closePlanReminder() {
+    localStorage.setItem('plan_reminder_closed_at', String(Date.now()))
+    setShowPlanReminder(false)
+  }
 
   function timeLeft(exp: string) {
     const diff = new Date(exp).getTime() - now
@@ -225,6 +240,12 @@ export default function Home() {
         @keyframes shine { 0%{background-position: -200% center} 100%{background-position: 200% center} }
         @keyframes floatBadge { 0%,100%{transform: translateY(0)} 50%{transform: translateY(-3px)} }
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
+        @keyframes planSlide { from {opacity:0; transform: translateY(-14px) scale(0.98)} to {opacity:1; transform: translateY(0) scale(1)} }
+        @keyframes planGlow { 0%,100%{box-shadow: 0 0 0 0 rgba(22,163,74,0.35)} 50%{box-shadow: 0 0 0 7px rgba(22,163,74,0)} }
+        .plan-reminder { animation: planSlide 0.45s ease, planGlow 2.2s ease-in-out infinite; transition: all 0.25s ease; }
+        .plan-reminder:hover { transform: translateY(-3px) scale(1.01); box-shadow: 0 12px 28px rgba(0,0,0,0.16); }
+        .plan-close { transition: all 0.2s ease; }
+        .plan-close:hover { transform: scale(1.25) rotate(90deg); color: #dc2626 !important; }
         .header { animation: slideDown 0.6s ease; }
         .card { animation: fadeUp 0.6s ease; transition: all 0.25s ease; cursor:pointer; }
         .card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
@@ -288,8 +309,25 @@ export default function Home() {
         </a>
       )}
 
+      {/* ⭐ Hara dabba: sirf aakhri 30 din me, 7 din me ek baar */}
+      {/* Aakhri 3 din me hamesha dikhega, laal wale ke saath, band nahi hoga */}
       {planInfo && planInfo.role !== 'super_admin' && (
-        <div style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
+        planInfo.status === 'blocked' ||
+        !planInfo.plan_expiry ||
+        (new Date(planInfo.plan_expiry).getTime() - now) <= 3 * 24 * 60 * 60 * 1000 ||
+        (
+          showPlanReminder &&
+          (new Date(planInfo.plan_expiry).getTime() - now) <= 30 * 24 * 60 * 60 * 1000
+        )
+      ) && (
+        <div className="plan-reminder" style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
+          {/* ⭐ Band karne ka button - sirf tab jab expiry me 3 din se zyada bache ho */}
+          {planInfo.status !== 'blocked' && planInfo.plan_expiry &&
+            (new Date(planInfo.plan_expiry).getTime() - now) > 3 * 24 * 60 * 60 * 1000 && (
+            <div style={{ textAlign: 'right', marginBottom: 2 }}>
+              <button onClick={closePlanReminder} className="plan-close" style={{ background: 'transparent', border: 'none', fontSize: 16, cursor: 'pointer', color: '#64748b', padding: '2px 6px', lineHeight: 1 }}>✕</button>
+            </div>
+          )}
           {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry}` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
           {planInfo.status !== 'blocked' && (
             <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>
