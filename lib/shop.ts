@@ -204,7 +204,13 @@ export async function fixShopForCurrentUser(supabase: any) {
   }
 
   // Manager / Staff - Sirf Apni 1 Shop - Switch Shop Button bhi kaam nahi karega
-  if (my.shopIds.length === 0) return
+  if (my.shopIds.length === 0) {
+    // ⭐ NAYA - Manager hata diya gaya hai ya dukaan delete ho gayi
+    // Purani dukaan phone aur database dono se saaf kar do
+    // Warna hataya gaya aadmi purani dukaan dekhta rahega
+    if (getCurrentShopId()) clearCurrentShop()
+    return
+  }
   if (getCurrentShopId() !== my.shopIds[0]) {
     const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
     if (shop) await applyShop(shop.shop_name, my.shopIds[0])
