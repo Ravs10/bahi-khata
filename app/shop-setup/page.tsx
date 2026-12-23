@@ -23,6 +23,8 @@ export default function ShopSetup() {
   const [myEmail, setMyEmail] = useState('')
   // ⭐ NAYA - User Guide khula hai ya band
   const [showGuide, setShowGuide] = useState(false)
+  // ⭐ NAYA - Har dukaan ke Owner, Manager, Staff ke email
+  const [people, setPeople] = useState<any>({})
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -39,6 +41,9 @@ export default function ShopSetup() {
         for (const s of data) {
           const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
           setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
+          // ⭐ NAYA - Owner samet sabke email
+          const { data: ppl } = await supabase.rpc('get_shop_people', { p_shop: s.id })
+          setPeople((prev: any) => ({ ...prev, [s.id]: ppl || [] }))
         }
       }
       const { data: req } = await supabase.from('staff_requests').select('*').in('shop_id', shopIds).eq('status', 'pending')
@@ -54,6 +59,9 @@ export default function ShopSetup() {
       for (const s of data) {
         const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
         setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
+        // ⭐ NAYA - Owner samet sabke email
+        const { data: ppl } = await supabase.rpc('get_shop_people', { p_shop: s.id })
+        setPeople((prev: any) => ({ ...prev, [s.id]: ppl || [] }))
       }
     }
     const myShopIds = (data || []).map((s: any) => s.id)
@@ -233,7 +241,7 @@ export default function ShopSetup() {
         .shop-actions { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
         .shop-actions > * { flex: 1 1 auto; text-align: center; white-space: nowrap; }
         .member-row { transition: all 0.2s ease; }
-        .member-row:hover { background: #eef2f7 !important; }
+        .member-row:hover { filter: brightness(0.97); transform: translateX(2px); }
         .break-text { word-break: break-word; overflow-wrap: anywhere; }
         @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
@@ -390,15 +398,35 @@ export default function ShopSetup() {
                     <button onClick={() => setDeleteTarget(s)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>{isOwner ? '🗑️ Delete' : '🗑️ Request'}</button>
                   </div>
                 </div>
+
+                {/* ⭐ NAYA - Pehle Owner, phir Manager, phir Staff, sab email ke saath */}
                 <div style={{ marginTop: 10, borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
-                  <small style={{ fontWeight: 'bold', color: '#64748b' }}>👔 Manager / Staff:</small>
-                  {(members[s.id] || []).length === 0 && <div style={{ fontSize: 12, color: '#94a3b8' }}>Koi Staff nahi hai - Upar se Add karo</div>}
-                  {(members[s.id] || []).map((m: any) => (
-                    <div key={m.id} className="member-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#f8fafc', padding: '6px 10px', borderRadius: 8, marginTop: 4 }}>
-                      <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 0 }}><b>{m.role === 'manager' ? '👔 Manager:' : '👷 Staff:'}</b> {m.profiles?.full_name || m.profiles?.email || 'Naam nahi mila'} <small style={{ color: '#64748b' }}>({m.profiles?.email || ''})</small></span>
-                      <button onClick={() => removeStaff(m.id, m.profiles?.full_name || m.profiles?.email || 'Staff', s.id)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }}>{isOwner ? 'Remove ❌' : 'Remove Request 📩'}</button>
-                    </div>
-                  ))}
+                  <small style={{ fontWeight: 'bold', color: '#64748b' }}>👥 Is Dukaan Ke Log:</small>
+                  {(() => {
+                    const list = people[s.id] || []
+                    const order: any = { owner: 0, manager: 1, staff: 2 }
+                    const sorted = [...list].sort((a: any, b: any) => (order[a.role] ?? 9) - (order[b.role] ?? 9))
+                    if (sorted.length === 0) return <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>Jaankari load ho rahi hai...</div>
+                    return sorted.map((p: any, i: number) => (
+                      <div key={(p.member_id || p.user_id || i) + p.role} className="member-row" style={{
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                        background: p.role === 'owner' ? '#fffbeb' : p.role === 'manager' ? '#eff6ff' : '#f8fafc',
+                        border: '1px solid ' + (p.role === 'owner' ? '#fde68a' : p.role === 'manager' ? '#bfdbfe' : '#e2e8f0'),
+                        padding: '7px 10px', borderRadius: 8, marginTop: 5
+                      }}>
+                        <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 0, lineHeight: 1.55 }}>
+                          <b>{p.role === 'owner' ? '👑 Owner:' : p.role === 'manager' ? '👔 Manager:' : '👷 Staff:'}</b>{' '}
+                          {p.full_name ? <>{p.full_name} <small style={{ color: '#64748b' }}>({p.email || 'Email nahi mila'})</small></> : (p.email || 'Email nahi mila')}
+                        </span>
+                        {p.role !== 'owner' && p.member_id && (
+                          <button onClick={() => removeStaff(p.member_id, p.full_name || p.email || 'Staff', s.id)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }}>{isOwner ? 'Remove ❌' : 'Remove Request 📩'}</button>
+                        )}
+                      </div>
+                    ))
+                  })()}
+                  {(people[s.id] || []).filter((p: any) => p.role !== 'owner').length === 0 && (
+                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>Koi Manager / Staff nahi hai - Upar se Add karo</div>
+                  )}
                 </div>
               </div>
             ))}
@@ -425,7 +453,7 @@ export default function ShopSetup() {
             <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar tum khud <b>Manager</b> ho aur naya Staff lana hai, toh button par <b>📩 Request Bhejo</b> likha aayega. Request Owner ke paas jayegi. Owner approve karega tabhi wo Staff banega.</div></div>
             <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔔 Staff Request</b> wala peela dabba tab dikhta hai jab koi request pending ho. Owner ko <b>✅ Approve</b> aur <b>❌ Reject</b> ke button dikhenge. Manager ko sirf ye dikhega ki Owner ke jawab ka intezaar karo.</div></div>
             <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan delete karne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo.</div></div>
-            <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche uske <b>Manager aur Staff ki list</b> hai. Kisi ko hatana ho toh <b>Remove ❌</b> dabao. Hatate hi wo us dukaan ka data nahi dekh payega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
+            <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Kisi ko hatana ho toh uski line par <b>Remove ❌</b> dabao. Hatate hi wo us dukaan ka data nahi dekh payega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
             <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
               <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
