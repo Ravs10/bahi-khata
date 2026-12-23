@@ -17,6 +17,12 @@ export default function Customers() {
   const [payAmount, setPayAmount] = useState('')
   const [payType, setPayType] = useState<'jama' | 'udhaar'>('jama')
   const [shopName, setShopName] = useState('Rav Kirana Store')
+  // ⭐ NAYA
+  const [showAdd, setShowAdd] = useState(true)
+  const [showList, setShowList] = useState(true)
+  const [showTop, setShowTop] = useState(true)
+  const [topPeriod, setTopPeriod] = useState<'month' | 'quarter' | 'year'>('month')
+  const [recordOf, setRecordOf] = useState<any>(null)   // ⭐ Kis customer ka poora record khula hai
 
   async function load() {
     const shopId = getCurrentShopId()
@@ -27,27 +33,55 @@ export default function Customers() {
   }
   useEffect(() => { load() }, [])
 
-  // ✅ FIX - shop.ts / billing wala Rule - Cash Bill ko Jama me mat gino
   function isCashBill(r: any) {
     const n = (r.note || '').toLowerCase()
     return r.type === 'jama' && n.includes('bill')
   }
+  function isCreditBill(r: any) {
+    const n = (r.note || '').toLowerCase()
+    return r.type === 'udhaar' && n.includes('bill')
+  }
+  // ⭐ Bill hai ya nahi - Cash Bill + Credit Bill dono
+  function isBill(r: any) { return isCashBill(r) || isCreditBill(r) }
 
   function balance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    // ✅ Sahi Jama = Sirf Purana Wasool - Cash Bill Hata diya
     const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    return { udhaar, jama, baki: udhaar - jama, total: rows.length, last: rows[0]?.created_at }
+    // ⭐ NAYA - Kul Kharid, Cash + Udhaar dono bill
+    const bills = rows.filter((x: any) => isBill(x))
+    const shopping = bills.reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const cashShopping = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const creditShopping = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const lastBill = bills[0]?.created_at
+    const daysSince = lastBill ? Math.floor((Date.now() - new Date(lastBill).getTime()) / 86400000) : null
+    return {
+      udhaar, jama, baki: udhaar - jama, total: rows.length, last: rows[0]?.created_at,
+      shopping, cashShopping, creditShopping, billCount: bills.length, lastBill, daysSince,
+    }
+  }
+
+  // ⭐ NAYA - Kisi samay me kitni kharid ki
+  function shoppingInPeriod(cid: string, days: number) {
+    const from = Date.now() - days * 86400000
+    const rows = ledger.filter((x: any) => x.customer_id === cid && isBill(x) && new Date(x.created_at).getTime() >= from)
+    return { amount: rows.reduce((a: number, b: any) => a + Number(b.amount), 0), bills: rows.length }
   }
 
   async function addCustomer() {
     if (!name.trim()) return alert('Enter Customer Name')
+    // ⭐ NAYA - Ek hi number do baar nahi
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10)
+    if (cleanPhone.length === 10) {
+      const already = customers.find((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone)
+      if (already) return alert(`⚠️ Ye number pehle se ${already.name} ka hai!\nWahi customer list me hai, naya mat banao.`)
+    }
     const shopId = getCurrentShopId()
     const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: phone.trim(), shop_id: shopId, owner_id: user?.id }])
+    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: cleanPhone || phone.trim(), shop_id: shopId, owner_id: user?.id }])
     if (error) return alert(error.message)
     setName(''); setPhone(''); load()
+    alert('✅ Customer ban gaya')
   }
 
   async function del(id: string, cname: string) {
@@ -100,6 +134,14 @@ export default function Customers() {
     window.open(`https://wa.me/${final}?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
+  // ⭐ NAYA - Jo grahak aana band kar gaya, use bulao
+  function whatsappBulao(c: any) {
+    if (!c.phone) return alert('No phone number')
+    const msg = `🙏 *Namaste ${c.name} Ji*\n\n*${shopName.toUpperCase()}* se bol raha hu.\n\nBahut din ho gaye aap aaye nahi. Sab theek hai na?\nDukaan par naya maal aaya hai, ek baar ho jaiye. 🙏`
+    const ph = String(c.phone).replace(/\D/g, '').slice(-10)
+    window.open(`https://wa.me/91${ph}?text=${encodeURIComponent(msg)}`, '_blank')
+  }
+
   const enriched = customers.map((c: any) => ({ ...c, ...balance(c.id) }))
   const totalPending = enriched.reduce((a: number, b: any) => a + Math.max(0, b.baki), 0)
   const pendingCount = enriched.filter((c: any) => c.baki > 0).length
@@ -112,12 +154,34 @@ export default function Customers() {
   if (filter === 'nophone') filtered = filtered.filter((c: any) => !c.phone)
   filtered = [...filtered].sort((a: any, b: any) => b.baki - a.baki)
 
+  // ⭐ NAYA - Top Shopping Customer
+  const periodDays = topPeriod === 'month' ? 30 : topPeriod === 'quarter' ? 90 : 365
+  const periodLabel = topPeriod === 'month' ? 'Pichhle 30 Din' : topPeriod === 'quarter' ? 'Pichhle 3 Mahine' : 'Pichhla 1 Saal'
+  const topList = enriched
+    .map((c: any) => ({ ...c, period: shoppingInPeriod(c.id, periodDays) }))
+    .filter((c: any) => c.period.amount > 0)
+    .sort((a: any, b: any) => b.period.amount - a.period.amount)
+    .slice(0, 10)
+  const maxTop = Math.max(...topList.map((c: any) => c.period.amount), 1)
+  const medal = (i: number) => i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`
+
+  // ⭐ NAYA - Jo 30 din se nahi aaya
+  const inactive = enriched
+    .filter((c: any) => c.daysSince !== null && c.daysSince >= 30)
+    .sort((a: any, b: any) => b.daysSince - a.daysSince)
+
   function getStatus(c: any) {
     if (c.baki > 1000) return { label: `🔴 HIGH PENDING ₹${c.baki}`, bg: '#dc2626', cardBg: '#fef2f2', border: '#dc2626', text: '#dc2626' }
     if (c.baki > 0) return { label: `🟠 PENDING ₹${c.baki}`, bg: '#f59e0b', cardBg: '#fffbeb', border: '#f59e0b', text: '#d97706' }
     if (c.baki < 0) return { label: `🔵 ADVANCE ₹${Math.abs(c.baki)}`, bg: '#0284c7', cardBg: '#f0f9ff', border: '#0284c7', text: '#0284c7' }
     return { label: `✅ CLEAR - No Dues`, bg: '#16a34a', cardBg: '#ffffff', border: '#16a34a', text: '#16a34a' }
   }
+
+  // ⭐ NAYA - Ek customer ka poora record
+  const recordRows = recordOf ? ledger.filter((x: any) => x.customer_id === recordOf.id) : []
+  const recordBal = recordOf ? balance(recordOf.id) : null
+  const recordMonth = recordOf ? shoppingInPeriod(recordOf.id, 30) : { amount: 0, bills: 0 }
+  const recordFirst = recordRows.length ? recordRows[recordRows.length - 1]?.created_at : null
 
   return (
     <div className="page-wrap">
@@ -128,19 +192,28 @@ export default function Customers() {
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.45} }
         @keyframes pulseRed { 0%{box-shadow:0 0 0 0 rgba(220,38,38,0.4)} 100%{box-shadow:0 0 0 8px rgba(220,38,38,0)} }
+        @keyframes popIn { 0% { opacity: 0; transform: scale(0.94) translateY(14px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
         .anim { animation: fadeUp 0.4s ease; }
         .blink { animation: blink 1.2s ease-in-out infinite; }
         .card-high { animation: pulseRed 1.5s ease-out infinite; }
-        .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
+        .pop { animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+        .slide-up { animation: slideUp 0.35s ease both; }
+        .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+        .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
         .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition:all 0.15s; }
+        .small-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 8px 18px rgba(0,0,0,0.16); }
         .small-btn:active { transform: scale(0.92); }
-        .filter-btn { cursor:pointer; }
+        .filter-btn { cursor:pointer; transition: all 0.2s ease; }
+        .filter-btn:hover { transform: translateY(-2px); }
         .filter-btn.active { background:#0f172a !important; color:#fff !important; }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:12px; }
         .list-grid { display:grid; grid-template-columns:1fr; gap:10px; }
         .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+        .record-stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        @media (min-width: 600px) { .record-stats { grid-template-columns: repeat(3,1fr); } }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .list-grid { grid-template-columns: repeat(2,1fr); } .top-stats { grid-template-columns: repeat(4,1fr); } }
-        @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1.8fr; align-items:start; } .form-box { position: sticky; top: 20px; } }
+        @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1.8fr; align-items:start; } .form-box { position: sticky; top: 76px; } }
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
@@ -149,29 +222,92 @@ export default function Customers() {
 
       <div className="top-stats">
         <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Customers</small><h2 style={{ margin: '4px 0 0' }}>{customers.length}</h2></div>
-        <div className="anim" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>🔴 Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{totalPending}</h2></div>
+        <div className="anim" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>🔴 Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{totalPending.toLocaleString('en-IN')}</h2></div>
         <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12 }}><small style={{ color: '#d97706' }}>🟠 Pending Customers</small><h2 style={{ margin: '4px 0 0', color: '#d97706' }}>{pendingCount}</h2></div>
         <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>✅ Clear</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>{clearCount}</h2></div>
       </div>
 
       {pendingCount > 0 && (
         <div className="anim" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 14, borderRadius: 14, marginTop: 12 }}>
-          <b className="blink" style={{ color: '#dc2626' }}>🔴 {pendingCount} Customers Have Pending - Total ₹{totalPending} To Collect!</b>
+          <b className="blink" style={{ color: '#dc2626' }}>🔴 {pendingCount} Customers Have Pending - Total ₹{totalPending.toLocaleString('en-IN')} To Collect!</b>
           <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>Sabse zyada baki wala sabse upar dikhega.</div>
+        </div>
+      )}
+
+      {/* ⭐ NAYA - Top Shopping Customer */}
+      <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <b style={{ fontSize: 16 }}>🏆 Top Shopping Customer</b>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button onClick={() => setTopPeriod('month')} className={`filter-btn ${topPeriod === 'month' ? 'active' : ''}`} style={{ padding: '8px 13px', borderRadius: 20, border: '1px solid #fde68a', background: '#fff', fontWeight: 'bold', fontSize: 12 }}>📅 Mahina</button>
+            <button onClick={() => setTopPeriod('quarter')} className={`filter-btn ${topPeriod === 'quarter' ? 'active' : ''}`} style={{ padding: '8px 13px', borderRadius: 20, border: '1px solid #fde68a', background: '#fff', fontWeight: 'bold', fontSize: 12 }}>📅 3 Mahina</button>
+            <button onClick={() => setTopPeriod('year')} className={`filter-btn ${topPeriod === 'year' ? 'active' : ''}`} style={{ padding: '8px 13px', borderRadius: 20, border: '1px solid #fde68a', background: '#fff', fontWeight: 'bold', fontSize: 12 }}>📅 Saal</button>
+            <button onClick={() => setShowTop(!showTop)} className="small-btn" style={{ padding: '8px 13px', borderRadius: 20, background: '#0f172a', color: '#fff', fontSize: 12 }}>{showTop ? '🙈 Hide' : '👁️ Show'}</button>
+          </div>
+        </div>
+        {showTop && (
+          <div className="slide-up" style={{ marginTop: 12 }}>
+            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#92400e' }}>{periodLabel} me sabse zyada kharidne wale. Cash aur Udhaar dono gina hai. Walk-in wale bill isme nahi aayenge.</p>
+            {topList.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13, margin: 0 }}>Is samay me kisi naam wale customer ne kharid nahi ki.</p>}
+            {topList.map((c: any, i: number) => (
+              <div key={c.id} style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14, flexWrap: 'wrap' }}>
+                  <span><b>{medal(i)} {c.name}</b> <small style={{ color: '#64748b' }}>{c.period.bills} bill{c.baki > 0 ? ` • Baki ₹${c.baki.toLocaleString('en-IN')}` : ''}</small></span>
+                  <b style={{ color: '#92400e' }}>₹{c.period.amount.toLocaleString('en-IN')}</b>
+                </div>
+                <div style={{ height: 9, background: '#fef3c7', borderRadius: 10, overflow: 'hidden', marginTop: 4 }}>
+                  <div style={{ width: `${(c.period.amount / maxTop) * 100}%`, height: '100%', background: i === 0 ? '#f59e0b' : '#fbbf24', transition: 'width 0.5s ease' }}></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ⭐ NAYA - Jo grahak aana band kar gaya */}
+      {inactive.length > 0 && (
+        <div className="anim" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 16, borderRadius: 14, marginTop: 12 }}>
+          <b style={{ fontSize: 16 }}>😴 Jo Grahak Aana Band Kar Gaya ({inactive.length})</b>
+          <p style={{ margin: '4px 0 12px', fontSize: 12, color: '#0369a1' }}>30 din se nahi aaya. WhatsApp karke bula lo, naya grahak laane se purana rokna sasta padta hai.</p>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {inactive.slice(0, 10).map((c: any) => (
+              <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#fff', padding: '10px 12px', borderRadius: 10 }}>
+                <span style={{ fontSize: 13 }}>
+                  <b>👤 {c.name}</b>
+                  <br /><small style={{ color: '#64748b' }}>{c.daysSince} din ho gaye • Kul Kharid ₹{c.shopping.toLocaleString('en-IN')}{c.baki > 0 ? ` • Baki ₹${c.baki.toLocaleString('en-IN')}` : ''}</small>
+                </span>
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <button onClick={() => setRecordOf(c)} className="small-btn" style={{ background: '#0f172a', color: '#fff', padding: '9px 12px', fontSize: 12 }}>📜 Record</button>
+                  {c.phone && <button onClick={() => whatsappBulao(c)} className="small-btn" style={{ background: '#25D366', color: '#fff', padding: '9px 12px', fontSize: 12 }}>💬 Bulao</button>}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       <div className="layout">
         <div className="form-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, display: 'grid', gap: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
-          <h3 style={{ margin: 0 }}>➕ New Customer</h3>
-          <input className="input" placeholder="Customer Name - Ex: Ramesh" value={name} onChange={e => setName(e.target.value)} />
-          <input className="input" placeholder="Phone - Ex: 9876543210" type="tel" value={phone} onChange={e => setPhone(e.target.value)} />
-          <button onClick={addCustomer} style={{ background: '#0f172a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>+ Add Customer</button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <h3 style={{ margin: 0 }}>➕ New Customer</h3>
+            <button onClick={() => setShowAdd(!showAdd)} className="small-btn" style={{ padding: '7px 12px', borderRadius: 20, background: '#0f172a', color: '#fff', fontSize: 12 }}>{showAdd ? '🙈 Hide' : '👁️ Show'}</button>
+          </div>
+          {showAdd && (
+            <div className="slide-up" style={{ display: 'grid', gap: 10 }}>
+              <input className="input" placeholder="Customer Name - Ex: Ramesh" value={name} onChange={e => setName(e.target.value)} />
+              <input className="input" placeholder="Phone - Ex: 9876543210" type="tel" maxLength={10} value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+              <button onClick={addCustomer} className="small-btn" style={{ background: '#0f172a', color: '#fff', padding: 13, borderRadius: 10, fontWeight: 'bold' }}>+ Add Customer</button>
+              <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>💡 Billing ke time bhi customer add ho jaata hai. Yaha se bhi kar sakte ho.</p>
+            </div>
+          )}
           <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🔴 Red = High Pending (1000+) • 🟠 Orange = Pending • ✅ Green/White = Clear • 🔵 Blue = Advance</p>
         </div>
 
         <div>
-          <input className="input" placeholder="🔍 Search Name or Phone..." value={search} onChange={e => setSearch(e.target.value)} style={{ background: '#fff' }} />
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input className="input" placeholder="🔍 Search Name or Phone..." value={search} onChange={e => setSearch(e.target.value)} style={{ background: '#fff', flex: 1 }} />
+            <button onClick={() => setShowList(!showList)} className="small-btn" style={{ padding: '12px 14px', borderRadius: 10, background: '#0f172a', color: '#fff', fontSize: 12, flexShrink: 0 }}>{showList ? '🙈 Hide List' : '👁️ Show List'}</button>
+          </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button onClick={() => setFilter('all')} className={`filter-btn ${filter === 'all' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>All ({customers.length})</button>
             <button onClick={() => setFilter('pending')} className={`filter-btn ${filter === 'pending' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #fecaca', background: '#fef2f2', fontWeight: 'bold', color: '#dc2626' }}>🔴 Pending ({pendingCount})</button>
@@ -180,64 +316,152 @@ export default function Customers() {
           </div>
 
           <h3 style={{ margin: '14px 0 10px' }}>Customer List ({filtered.length}) - Highest Pending on Top</h3>
-          <div className="list-grid">
-            {filtered.map((c: any) => {
-              const s = getStatus(c)
-              const isEditing = editingId === c.id
-              const isPayOpen = showPay === c.id
-              return (
-                <div key={c.id} className={`anim ${c.baki > 1000 ? 'card-high' : ''}`} style={{ background: s.cardBg, padding: 14, borderRadius: 12, border: `2px solid ${s.border}`, borderLeft: `6px solid ${s.border}` }}>
-                  {isEditing ? (
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      <input className="input" value={editName} onChange={e => setEditName(e.target.value)} placeholder="Name" />
-                      <input className="input" value={editPhone} onChange={e => setEditPhone(e.target.value)} placeholder="Phone" />
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button onClick={() => saveEdit(c.id)} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 10 }}>✅ Save</button>
-                        <button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>❌ Cancel</button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
-                        <div><b style={{ fontSize: 16 }}>👤 {c.name}</b><div style={{ fontSize: 12, color: '#64748b' }}>{c.phone ? `📞 ${c.phone}` : '📵 No Phone - Add to send WhatsApp'}<br />{c.total} entries • Last: {c.last ? new Date(c.last).toLocaleDateString('en-IN') : 'No Entry'}</div></div>
-                        <span style={{ fontSize: 11, background: s.bg, color: '#fff', padding: '4px 8px', borderRadius: 10, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{s.label}</span>
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, fontSize: 12, color: '#64748b', marginTop: 8, background: '#fff', padding: '8px 10px', borderRadius: 8 }}>
-                        <span>Credit <b style={{ color: '#dc2626' }}>₹{c.udhaar}</b></span><span>|</span><span>Received <b style={{ color: '#16a34a' }}>₹{c.jama}</b></span><span>|</span><span>Balance <b style={{ color: s.text }}>₹{c.baki}</b></span>
-                      </div>
-                      {isPayOpen ? (
-                        <div style={{ background: '#fff', padding: 10, borderRadius: 10, marginTop: 8, display: 'grid', gap: 8, border: '1px solid #e2e8f0' }}>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button onClick={() => setPayType('jama')} className="small-btn" style={{ flex: 1, background: payType === 'jama' ? '#16a34a' : '#f1f5f9', color: payType === 'jama' ? '#fff' : '#000', padding: 10 }}>🟢 Jama (Received)</button>
-                            <button onClick={() => setPayType('udhaar')} className="small-btn" style={{ flex: 1, background: payType === 'udhaar' ? '#dc2626' : '#f1f5f9', color: payType === 'udhaar' ? '#fff' : '#000', padding: 10 }}>🔴 Udhaar (Credit)</button>
-                          </div>
-                          <input className="input" type="number" placeholder="Amount ₹" value={payAmount} onChange={e => setPayAmount(e.target.value)} />
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button onClick={() => savePay(c)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: 10 }}>✅ Save</button>
-                            <button onClick={() => setShowPay(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>Cancel</button>
-                          </div>
+          {!showList && <p style={{ color: '#94a3b8', fontSize: 13 }}>List chhupa di hai. Upar 👁️ Show List dabao.</p>}
+          {showList && (
+            <div className="list-grid">
+              {filtered.map((c: any) => {
+                const s = getStatus(c)
+                const isEditing = editingId === c.id
+                const isPayOpen = showPay === c.id
+                return (
+                  <div key={c.id} className={`anim ${c.baki > 1000 ? 'card-high' : ''}`} style={{ background: s.cardBg, padding: 14, borderRadius: 12, border: `2px solid ${s.border}`, borderLeft: `6px solid ${s.border}` }}>
+                    {isEditing ? (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        <input className="input" value={editName} onChange={e => setEditName(e.target.value)} placeholder="Name" />
+                        <input className="input" value={editPhone} onChange={e => setEditPhone(e.target.value)} placeholder="Phone" />
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button onClick={() => saveEdit(c.id)} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 10 }}>✅ Save</button>
+                          <button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>❌ Cancel</button>
                         </div>
-                      ) : (
-                        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                          <button onClick={() => { setShowPay(c.id); setPayType('jama'); setPayAmount('') }} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>💵 + Jama</button>
-                          <button onClick={() => { setShowPay(c.id); setPayType('udhaar'); setPayAmount('') }} className="small-btn" style={{ flex: 1, background: '#dc2626', color: '#fff', padding: '9px 6px', fontSize: 12 }}>🔴 + Udhaar</button>
-                          <button onClick={() => whatsapp(c)} className="small-btn" style={{ flex: 1, background: '#25D366', color: '#fff', padding: '9px 6px', fontSize: 12 }}>💬 WhatsApp</button>
-                          <button onClick={() => callCustomer(c.phone)} className="small-btn" style={{ background: '#0ea5e9', color: '#fff', padding: '9px 10px', fontSize: 12 }}>📞</button>
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                        <button onClick={() => startEdit(c)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: '8px 6px', fontSize: 12 }}>✏️ Edit Name / Phone</button>
-                        <button onClick={() => del(c.id, c.name)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 12px', fontSize: 12 }}>🗑️ Remove</button>
                       </div>
-                    </>
-                  )}
-                </div>
-              )
-            })}
-            {filtered.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center' }}>No customer found.</p>}
-          </div>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
+                          <div style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>👤 {c.name}</b><div style={{ fontSize: 12, color: '#64748b' }}>{c.phone ? `📞 ${c.phone}` : '📵 No Phone - Add to send WhatsApp'}<br />{c.total} entries • Last: {c.last ? new Date(c.last).toLocaleDateString('en-IN') : 'No Entry'}{c.daysSince !== null && c.daysSince >= 30 ? ` • 😴 ${c.daysSince} din se nahi aaya` : ''}</div></div>
+                          <span style={{ fontSize: 11, background: s.bg, color: '#fff', padding: '4px 8px', borderRadius: 10, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{s.label}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, fontSize: 12, color: '#64748b', marginTop: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, flexWrap: 'wrap' }}>
+                          <span>Credit <b style={{ color: '#dc2626' }}>₹{c.udhaar.toLocaleString('en-IN')}</b></span><span>|</span><span>Received <b style={{ color: '#16a34a' }}>₹{c.jama.toLocaleString('en-IN')}</b></span><span>|</span><span>Balance <b style={{ color: s.text }}>₹{c.baki.toLocaleString('en-IN')}</b></span>
+                        </div>
+                        {/* ⭐ NAYA - Kul Kharid */}
+                        <div style={{ fontSize: 12, color: '#92400e', marginTop: 6, background: '#fffbeb', padding: '8px 10px', borderRadius: 8 }}>
+                          🛒 Kul Kharid <b>₹{c.shopping.toLocaleString('en-IN')}</b> • {c.billCount} bill • Cash ₹{c.cashShopping.toLocaleString('en-IN')} • Udhaar ₹{c.creditShopping.toLocaleString('en-IN')}
+                        </div>
+                        {isPayOpen ? (
+                          <div className="slide-up" style={{ background: '#fff', padding: 10, borderRadius: 10, marginTop: 8, display: 'grid', gap: 8, border: '1px solid #e2e8f0' }}>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button onClick={() => setPayType('jama')} className="small-btn" style={{ flex: 1, background: payType === 'jama' ? '#16a34a' : '#f1f5f9', color: payType === 'jama' ? '#fff' : '#000', padding: 10 }}>🟢 Jama (Received)</button>
+                              <button onClick={() => setPayType('udhaar')} className="small-btn" style={{ flex: 1, background: payType === 'udhaar' ? '#dc2626' : '#f1f5f9', color: payType === 'udhaar' ? '#fff' : '#000', padding: 10 }}>🔴 Udhaar (Credit)</button>
+                            </div>
+                            <input className="input" type="number" placeholder="Amount ₹" value={payAmount} onChange={e => setPayAmount(e.target.value)} />
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button onClick={() => savePay(c)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: 10 }}>✅ Save</button>
+                              <button onClick={() => setShowPay(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>Cancel</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                            <button onClick={() => { setShowPay(c.id); setPayType('jama'); setPayAmount('') }} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>💵 + Jama</button>
+                            <button onClick={() => { setShowPay(c.id); setPayType('udhaar'); setPayAmount('') }} className="small-btn" style={{ flex: 1, background: '#dc2626', color: '#fff', padding: '9px 6px', fontSize: 12 }}>🔴 + Udhaar</button>
+                            <button onClick={() => whatsapp(c)} className="small-btn" style={{ flex: 1, background: '#25D366', color: '#fff', padding: '9px 6px', fontSize: 12 }}>💬 WhatsApp</button>
+                            <button onClick={() => callCustomer(c.phone)} className="small-btn" style={{ background: '#0ea5e9', color: '#fff', padding: '9px 10px', fontSize: 12 }}>📞</button>
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                          <button onClick={() => setRecordOf(c)} className="small-btn" style={{ flex: 1, minWidth: 120, background: '#7c3aed', color: '#fff', padding: '9px 6px', fontSize: 12 }}>📜 Poora Record</button>
+                          <button onClick={() => startEdit(c)} className="small-btn" style={{ flex: 1, minWidth: 110, background: '#0f172a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>✏️ Edit Name / Phone</button>
+                          <button onClick={() => del(c.id, c.name)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12 }}>🗑️ Remove</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+              {filtered.length === 0 && <p style={{ color: '#94a3b8', textAlign: 'center' }}>No customer found.</p>}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* ⭐ NAYA - Ek Customer ka Poora Record */}
+      {recordOf && recordBal && (
+        <div onClick={() => setRecordOf(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.72)', zIndex: 990, overflowY: 'auto', padding: 14 }}>
+          <div onClick={e => e.stopPropagation()} className="pop" style={{ width: '100%', maxWidth: 720, margin: '24px auto 90px', background: '#fff', borderRadius: 18, padding: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ margin: 0, fontSize: 22 }}>👤 {recordOf.name}</h2>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
+                  {recordOf.phone ? `📞 ${recordOf.phone}` : '📵 No Phone'}
+                  {recordFirst ? ` • Pehli baar ${new Date(recordFirst).toLocaleDateString('en-IN')}` : ''}
+                  {recordBal.lastBill ? ` • Aakhri kharid ${new Date(recordBal.lastBill).toLocaleDateString('en-IN')}` : ''}
+                </p>
+              </div>
+              <button onClick={() => setRecordOf(null)} className="small-btn" style={{ background: '#f1f5f9', width: 38, height: 38, borderRadius: 10, fontWeight: 'bold', flexShrink: 0 }}>✕</button>
+            </div>
+
+            <div className="record-stats" style={{ marginTop: 14 }}>
+              <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#92400e' }}>🛒 Kul Kharid</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold', color: '#92400e' }}>₹{recordBal.shopping.toLocaleString('en-IN')}</div>
+                <small style={{ color: '#64748b' }}>{recordBal.billCount} bill</small>
+              </div>
+              <div style={{ background: recordBal.baki > 0 ? '#fef2f2' : '#f0fdf4', border: `1px solid ${recordBal.baki > 0 ? '#fecaca' : '#bbf7d0'}`, padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#64748b' }}>{recordBal.baki > 0 ? '🔴 Dena Baki' : '✅ Hisaab Saaf'}</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold', color: recordBal.baki > 0 ? '#dc2626' : '#16a34a' }}>₹{recordBal.baki.toLocaleString('en-IN')}</div>
+                <small style={{ color: '#64748b' }}>Udhaar ₹{recordBal.udhaar.toLocaleString('en-IN')} • Jama ₹{recordBal.jama.toLocaleString('en-IN')}</small>
+              </div>
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#64748b' }}>📅 Pichhle 30 Din</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold' }}>₹{recordMonth.amount.toLocaleString('en-IN')}</div>
+                <small style={{ color: '#64748b' }}>{recordMonth.bills} bill</small>
+              </div>
+              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#64748b' }}>💵 Cash Kharid</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold', color: '#16a34a' }}>₹{recordBal.cashShopping.toLocaleString('en-IN')}</div>
+                <small style={{ color: '#64748b' }}>Nakad diya</small>
+              </div>
+              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#64748b' }}>🔴 Udhaar Kharid</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold', color: '#dc2626' }}>₹{recordBal.creditShopping.toLocaleString('en-IN')}</div>
+                <small style={{ color: '#64748b' }}>Bill par udhaar</small>
+              </div>
+              <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#64748b' }}>🧾 Ek Bill Aausat</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold', color: '#7c3aed' }}>₹{recordBal.billCount > 0 ? Math.round(recordBal.shopping / recordBal.billCount).toLocaleString('en-IN') : 0}</div>
+                <small style={{ color: '#64748b' }}>{recordBal.daysSince !== null ? `${recordBal.daysSince} din pehle aaya tha` : 'Abhi kharid nahi ki'}</small>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+              {recordOf.phone && <button onClick={() => whatsapp(recordOf)} className="small-btn" style={{ flex: 1, minWidth: 140, background: '#25D366', color: '#fff', padding: 13 }}>💬 WhatsApp par Hisaab Bhejo</button>}
+              {recordOf.phone && <button onClick={() => callCustomer(recordOf.phone)} className="small-btn" style={{ flex: 1, minWidth: 110, background: '#0ea5e9', color: '#fff', padding: 13 }}>📞 Call Karo</button>}
+            </div>
+
+            <h3 style={{ margin: '18px 0 8px' }}>📜 Saari History ({recordRows.length})</h3>
+            {recordRows.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Is customer ka abhi koi hisaab nahi hai.</p>}
+            <div style={{ display: 'grid', gap: 6 }}>
+              {recordRows.map((h: any) => {
+                const cash = isCashBill(h)
+                const cred = isCreditBill(h)
+                return (
+                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderRadius: 10, background: cash ? '#f0fdf4' : cred ? '#fef2f2' : '#f8fafc' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <b style={{ fontSize: 13, color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>
+                        {cash ? '💵 Cash Bill' : cred ? '🔴 Udhaar Bill' : h.type === 'udhaar' ? '🔴 Udhaar Diya' : '🟢 Jama Mila'}
+                      </b>
+                      <br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>
+                      {h.note && <><br /><small style={{ wordBreak: 'break-word' }}>{h.note}</small></>}
+                    </div>
+                    <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a', flexShrink: 0 }}>₹{Number(h.amount).toLocaleString('en-IN')}</b>
+                  </div>
+                )
+              })}
+            </div>
+
+            <button onClick={() => setRecordOf(null)} className="small-btn" style={{ width: '100%', marginTop: 16, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12 }}>← Wapas Jao</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
