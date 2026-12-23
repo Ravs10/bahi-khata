@@ -52,7 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             body > div > div[style*="max-width"] { max-width: 1400px !important; }
           }
 
-          /* ⭐ NAYA - Footer sirf Tablet aur Desktop par, Mobile par nahi */
+          /* ⭐ Footer sirf Tablet aur Desktop par, Mobile par nahi */
           .app-footer { display: none; }
           @media (min-width: 768px) {
             .app-footer {
@@ -60,27 +60,65 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               align-items: center;
               justify-content: center;
               flex-wrap: wrap;
-              gap: 10px 14px;
+              gap: 12px 18px;
               background: linear-gradient(135deg,#0f172a,#1e293b);
               color: #e2e8f0;
-              padding: 20px 24px;
-              margin-top: 28px;
-              font-size: 13.5px;
+              padding: 26px 28px;
+              margin-top: 32px;
+              font-size: 17px;
+              line-height: 1.5;
               text-align: center;
               animation: footerFade 0.6s ease;
             }
-            .app-footer .foot-dot { opacity: 0.4; }
-            .app-footer .foot-brand { display: inline-flex; align-items: center; gap: 8px; }
-            .app-footer img {
-              height: 26px;
+            .app-footer .foot-dot { opacity: 0.4; font-size: 20px; }
+            .app-footer .foot-app { font-weight: 900; font-size: 19px; color: #fff; letter-spacing: 0.3px; }
+            .app-footer .foot-founder { font-weight: 900; font-size: 18px; letter-spacing: 2px; color: #fff; }
+
+            /* ⭐ Velora wala link - click karne par site khulegi */
+            .app-footer .foot-link {
+              display: inline-flex;
+              align-items: center;
+              gap: 10px;
+              color: #e2e8f0;
+              text-decoration: none;
+              padding: 8px 16px;
+              border-radius: 30px;
+              border: 1px solid rgba(255,255,255,0.22);
+              background: rgba(255,255,255,0.06);
+              cursor: pointer;
+              transition: all 0.25s ease;
+              animation: footPulse 2.6s ease-in-out infinite;
+            }
+            .app-footer .foot-link:hover {
+              transform: translateY(-3px) scale(1.05);
+              background: rgba(255,255,255,0.16);
+              border-color: rgba(255,255,255,0.55);
+              color: #fff;
+              box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+              animation: none;
+            }
+            .app-footer .foot-link:active { transform: scale(0.96); }
+            .app-footer .foot-link img {
+              height: 38px;
               width: auto;
               object-fit: contain;
               transition: transform 0.25s ease;
             }
-            .app-footer img:hover { transform: scale(1.12); }
-            .app-footer .foot-founder { font-weight: 900; letter-spacing: 1.5px; color: #fff; }
+            .app-footer .foot-link:hover img { transform: scale(1.14) rotate(-2deg); }
+            .app-footer .foot-arrow { font-size: 15px; opacity: 0.75; transition: all 0.25s ease; }
+            .app-footer .foot-link:hover .foot-arrow { opacity: 1; transform: translate(2px,-2px); }
+          }
+          @media (min-width: 1200px) {
+            .app-footer { font-size: 18px; padding: 30px 32px; }
+            .app-footer .foot-app { font-size: 21px; }
+            .app-footer .foot-founder { font-size: 20px; }
+            .app-footer .foot-link img { height: 44px; }
           }
           @keyframes footerFade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+          @keyframes footPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,0.28); }
+            50% { box-shadow: 0 0 0 8px rgba(255,255,255,0); }
+          }
         `}</style>
 
         <ImpersonateBanner />
@@ -89,15 +127,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div style={{ paddingBottom: 76 }}>
           {children}
 
-          {/* ⭐ NAYA - Footer, har page ke neeche */}
+          {/* ⭐ Footer, har page ke neeche - sirf Tablet aur Desktop par */}
           <footer className="app-footer">
-            <span style={{ fontWeight: 'bold', color: '#fff' }}>📒 Bahi-Khata ERP</span>
+            <span className="foot-app">📒 Bahi-Khata ERP</span>
             <span className="foot-dot">•</span>
-            <span className="foot-brand">
+            <a
+              className="foot-link"
+              href="https://velora-cloud.run4ravish.workers.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Velora Cloud kholo"
+            >
               Developed by
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/velora-white-text-logo.png" alt="Velora" />
-            </span>
+              <img src="/velora-white-logo.png" alt="Velora" />
+              <span className="foot-arrow">↗</span>
+            </a>
             <span className="foot-dot">•</span>
             <span>Founded by <span className="foot-founder">YADAV RAVISH</span></span>
           </footer>
