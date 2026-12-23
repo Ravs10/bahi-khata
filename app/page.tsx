@@ -19,6 +19,8 @@ export default function Home() {
   const [isImp, setIsImp] = useState(false)
   const [maintenance, setMaintenance] = useState<any>(null)
   const [features, setFeatures] = useState<any>({ billing: true, reminder: true, profit: true, reports: true, download: true })
+  // ⭐ NAYA - Dukaan hai hi nahi toh alag screen dikhao
+  const [noShop, setNoShop] = useState<any>(null)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -87,9 +89,16 @@ export default function Home() {
       const { data: myNotices } = await supabase.from('admin_notices').select('*').or(`owner_id.eq.${user.id},is_global.eq.true`).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
       setNotices(myNotices || [])
       await fixShopForCurrentUser(supabase)
-      const my = await getMyRole(supabase)
+      const my: any = await getMyRole(supabase)
       setMyRole(my.role); setMyEmail(my.email)
       setShopName(getCurrentShopName())
+
+      // ⭐ NAYA - Dukaan hai hi nahi
+      // Owner hai toh dukaan banani hai, Manager hai toh use hata diya gaya hai
+      if (my.role !== 'super_admin' && !impNow && (!my.shopIds || my.shopIds.length === 0)) {
+        setNoShop({ role: my.role, email: my.email })
+        return
+      }
 
       let effectiveOwnerId = user.id
       const impShopId = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
@@ -106,8 +115,10 @@ export default function Home() {
       }
 
       if (my.role === 'owner' && !impShopId) {
-        const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').eq('owner_id', user.id)
-        const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').eq('owner_id', user.id)
+        // ⭐ THEEK KIYA - In tables me owner_id hai hi nahi, shop_id hai
+        // Pehle ye hamesha khaali aata tha, Approval wala dabba kabhi dikha hi nahi
+        const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').in('shop_id', my.shopIds)
+        const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').in('shop_id', my.shopIds)
         setPendingApprovals((p?.length || 0) + (s?.length || 0))
       }
       const shopId = getCurrentShopId()
@@ -177,6 +188,32 @@ export default function Home() {
     )
   }
 
+  // ⭐ NAYA - Dukaan nahi hai wali screen
+  if (noShop) {
+    const isManager = noShop.role === 'manager' || noShop.role === 'staff'
+    return (
+      <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
+        <div style={{ textAlign: 'center', maxWidth: 420, width: '100%', background: 'rgba(255,255,255,0.08)', padding: 28, borderRadius: 16 }}>
+          <div style={{ fontSize: 56 }}>{isManager ? '🚫' : '🏪'}</div>
+          <h1 style={{ margin: '10px 0 8px', fontSize: 24 }}>
+            {isManager ? 'Tumhe Dukaan Se Hata Diya Gaya Hai' : 'Tumhari Koi Dukaan Nahi Hai'}
+          </h1>
+          <p style={{ fontSize: 15, lineHeight: 1.65, margin: '0 0 8px', opacity: 0.92 }}>
+            {isManager
+              ? 'Ab tum kisi dukaan ke Manager ya Staff nahi ho, isliye data nahi dikhega. Owner se baat karo, wo dobara jod dega toh sab wapas dikhne lagega.'
+              : 'Pehle apni dukaan banao, uske baad billing, udhaar aur stock sab shuru ho jayega. Ek minute lagega.'}
+          </p>
+          <p style={{ fontSize: 13, opacity: 0.7, margin: '0 0 18px' }}>{noShop.email}</p>
+          {!isManager && (
+            <a href="/shop-setup" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '14px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8, fontSize: 15 }}>🏪 + Meri Dukaan Banao →</a>
+          )}
+          <button onClick={() => window.location.reload()} style={{ background: '#fff', color: '#0f172a', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginBottom: 8 }}>🔄 Dobara Check Karo</button>
+          <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%' }}>🚪 Logout</button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="page-wrap">
       <style>{`
@@ -223,7 +260,6 @@ export default function Home() {
             <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', padding: '8px 14px', borderRadius: 20, fontWeight: 'bold', border: 'none', fontSize: 13, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
         </div>
-        {/* ⭐ FIX 1+2 - Super Admin ka rang aur naam */}
         <div style={{ background: myRole === 'super_admin' ? '#0f172a' : myRole === 'owner' ? '#f59e0b' : '#0284c7', padding: '8px 12px', borderRadius: 10, fontSize: 13, fontWeight: 'bold', marginBottom: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4, border: myRole === 'super_admin' ? '1px solid rgba(255,255,255,0.35)' : 'none' }}>
           <span>{myRole === 'super_admin' ? '👑 SUPER ADMIN' : myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span>🏪 {shopName}</span>
@@ -233,7 +269,6 @@ export default function Home() {
             🔔 {pendingApprovals} Approval Pending hai - Tap karke Approve karo →
           </a>
         )}
-        {/* ⭐ FIX 3 - Ye box Super Admin ko mat dikhao */}
         {myRole !== 'owner' && myRole !== 'super_admin' && (
           <div style={{ background: 'rgba(255,255,255,0.15)', padding: '8px 12px', borderRadius: 10, fontSize: 12, marginBottom: 8 }}>
             ℹ️ Tum {shopName} ke {myRole} ho - Delete / Bada kaam Owner Approval ke baad hoga
