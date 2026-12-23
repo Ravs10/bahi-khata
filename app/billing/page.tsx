@@ -24,13 +24,11 @@ export default function huBilling() {
   const [impOwner, setImpOwner] = useState('')
   const [effOwnerId, setEffOwnerId] = useState('')
   const [cashPaid, setCashPaid] = useState('')
-  // ⭐ NAYA - Band Screen ke liye
+  const [waPhone, setWaPhone] = useState('')   // ⭐ Walk-in customer ka WhatsApp number
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
 
   async function load() {
-    // ⭐ LEVEL 3 - Maintenance + Billing Feature Check - URL se ghusne pe bhi band
-    // ⭐ Band hai toh sirf Band wali screen, page nahi dikhega
     const chk: any = await checkFeature('billing')
     if (!chk.allowed) {
       if (chk.reason === 'maintenance') { setBlocked({ title: '🛠️ Maintenance Mode', msg: chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }); setChecking(false); return }
@@ -150,29 +148,56 @@ export default function huBilling() {
     }
     await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : creditPart > 0 && cashPart > 0 ? `Partial - Cash ₹${cashPart} + Credit ₹${creditPart}` : 'Credit'} Bill - ₹${total} - ${selectedCustomer?.name || 'Walk-in'} - ${itemsText.slice(0, 100)}`)
     const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: selectedCustomer?.name || 'Walk-in Customer', phone: selectedCustomer?.phone || '', items: [...cart], total, subtotal, discount: disc, mode: payMode, cashPart, creditPart, oldBaki: bal.baki, newBaki, shopName, shopPhone, shopAddress }
-    setLastBill(bill); setCart([]); setDiscount(''); setCashPaid(''); setTab('cart'); load()
+    setLastBill(bill); setCart([]); setDiscount(''); setCashPaid(''); setWaPhone(''); setTab('cart'); load()
     alert(payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Bill Saved - Total ₹${total} (Cash ₹${cashPart} + Udhaar ₹${creditPart})` : `✅ Bill Saved - ₹${total}`)
   }
+
+  // ⭐ WhatsApp Bill - Walk-in ko bhi jayega, purana baki bhi jayega
   function sendWhatsApp() {
     if (!lastBill) return
-    if (!lastBill.phone) return alert('Customer phone not found.')
-    const itemsLine = lastBill.items.map((x: any) => `• ${x.name} x${x.qty} = ₹${Number(x.price) * Number(x.qty)}`).join('\n')
+    const rawPhone = lastBill.phone || waPhone
+    const phone = String(rawPhone || '').replace(/\D/g, '').slice(-10)
+    if (phone.length !== 10) return alert('📱 Customer ka 10 ank ka WhatsApp number daalo, phir bhejo')
+
+    const itemsLine = lastBill.items
+      .map((x: any) => `• ${x.name} x${x.qty} @ ₹${x.price} = ₹${Number(x.price) * Number(x.qty)}`)
+      .join('\n')
     const sName = lastBill.shopName || shopName
     const sPhone = lastBill.shopPhone || shopPhone
     const sAddr = lastBill.shopAddress || shopAddress
+
     const payLine = lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0
-      ? `Payment: Partial\n💵 Cash Diya: ₹${lastBill.cashPart}\n🔴 Udhaar Baki: ₹${lastBill.creditPart}`
-      : `Payment: ${lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}`
-    const msg = `🧾 *${sName.toUpperCase()}*\n${sAddr ? `${sAddr}\n` : ''}${sPhone ? `📞 ${sPhone}\n` : ''}Bill No: ${lastBill.id}\nCustomer: ${lastBill.customer}\n----------------------\n${itemsLine}\n----------------------\n*Total: ₹${lastBill.total}*\n${payLine}\n\nThank You! 🙏`
-    const phone = lastBill.phone.replace(/\D/g, '')
-    window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(msg)}`, '_blank')
+      ? `💵 Cash Diya: ₹${lastBill.cashPart}\n🔴 Is Bill ka Udhaar: ₹${lastBill.creditPart}`
+      : lastBill.mode === 'cash' || lastBill.creditPart === 0
+        ? 'Payment: Cash ✅'
+        : `Payment: Udhaar 🔴 ₹${lastBill.total}`
+
+    const bakiLine = lastBill.customer !== 'Walk-in Customer'
+      ? `\n----------------------\nPurana Baki: ₹${lastBill.oldBaki || 0}\n*Kul Dena Hai: ₹${lastBill.newBaki || 0}*`
+      : ''
+
+    const msg =
+`🧾 *${sName.toUpperCase()}*
+${sAddr ? `${sAddr}\n` : ''}${sPhone ? `📞 ${sPhone}\n` : ''}Bill No: ${lastBill.id}
+Date: ${new Date(lastBill.date).toLocaleString('en-IN')}
+Customer: ${lastBill.customer}
+
+${itemsLine}
+
+Subtotal: ₹${lastBill.subtotal}${lastBill.discount > 0 ? `\nDiscount: -₹${lastBill.discount}` : ''}
+*Total: ₹${lastBill.total}*
+${payLine}${bakiLine}
+
+Thank You! 🙏
+${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
+
+    window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`, '_blank')
   }
   function printBill() { window.print() }
   function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30) }
   const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
   const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
 
-  // ⭐ Check pura hone tak page mat dikhao
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
@@ -181,7 +206,6 @@ export default function huBilling() {
     )
   }
 
-  // ⭐ Band hai toh sirf ye screen, page bilkul nahi
   if (blocked) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -208,8 +232,27 @@ export default function huBilling() {
         .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
         .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; } .small-btn:active { transform: scale(0.92); }
         .prod-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+
+        /* ⭐ HOVER + ANIMATION */
+        @keyframes popIn { 0% { opacity: 0; transform: scale(0.92) translateY(10px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes waPulse { 0%, 100% { box-shadow: 0 6px 18px rgba(37,211,102,0.4); } 50% { box-shadow: 0 10px 30px rgba(37,211,102,0.75); } }
+        @keyframes floatBar { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+        .bill-pop { animation: popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+        .slide-up { animation: slideUp 0.35s ease both; }
+        .floating-bar { animation: floatBar 0.4s ease both; }
+        .btn-hover { transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease; cursor: pointer; }
+        .btn-hover:hover { transform: translateY(-3px); filter: brightness(1.08); box-shadow: 0 12px 26px rgba(0,0,0,0.22); }
+        .btn-hover:active { transform: scale(0.96); }
+        .wa-btn { animation: waPulse 2s ease-in-out infinite; }
+        .tab-btn { transition: all 0.25s ease; }
+        .tab-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.14); }
+        .input { transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+        .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
+        .prod { animation: fadeUp 0.35s ease both; }
+
         @media (min-width: 768px) { .page-wrap { padding: 24px; padding-bottom:90px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
-        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .floating-bar { display:none !important; } }
+        @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .floating-bar { display:none !important; } .prod-grid { grid-template-columns: repeat(4,1fr); } }
         @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
       `}</style>
 
@@ -262,7 +305,7 @@ export default function huBilling() {
               const isLow = Number(p.stock) > 0 && Number(p.stock) <= 5
               const inCart = cart.find((x: any) => x.id === p.id)?.qty || 0
               return (
-                <div key={p.id} onClick={() => addToCart(p)} className="prod anim" style={{ background: isOut ? '#fef2f2' : isLow ? '#fffbeb' : '#fff', padding: 12, borderRadius: 12, border: `2px solid ${isOut || isLow ? '#dc2626' : '#e2e8f0'}`, borderLeft: `5px solid ${isOut ? '#dc2626' : isLow ? '#f59e0b' : '#16a34a'}`, opacity: isOut ? 0.6 : 1, position: 'relative' }}>
+                <div key={p.id} onClick={() => addToCart(p)} className="prod" style={{ background: isOut ? '#fef2f2' : isLow ? '#fffbeb' : '#fff', padding: 12, borderRadius: 12, border: `2px solid ${isOut || isLow ? '#dc2626' : '#e2e8f0'}`, borderLeft: `5px solid ${isOut ? '#dc2626' : isLow ? '#f59e0b' : '#16a34a'}`, opacity: isOut ? 0.6 : 1, position: 'relative' }}>
                   {inCart > 0 && <span style={{ position: 'absolute', top: -6, right: -6, background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 'bold', padding: '3px 8px', borderRadius: 20 }}>✓ In Cart: {inCart}</span>}
                   <b style={{ fontSize: 14, display: 'block' }}>{p.name}</b>
                   <span style={{ color: '#dc2626', fontWeight: 'bold' }}>₹{p.price}</span>
@@ -273,8 +316,8 @@ export default function huBilling() {
             })}
           </div>
           {filteredProducts.length === 0 && <p style={{ textAlign: 'center', color: '#94a3b8', marginTop: 20 }}>No item found.</p>}
-          {!search && allFiltered.length > visibleCount && <button onClick={() => setVisibleCount(visibleCount + 30)} style={{ width: '100%', marginTop: 12, background: '#fff', border: '1px solid #ddd', padding: 13, borderRadius: 10, fontWeight: 'bold', cursor: 'pointer' }}>↓ Load More - {allFiltered.length - visibleCount} Remaining</button>}
-          {cart.length > 0 && <button onClick={() => setTab('cart')} style={{ width: '100%', marginTop: 12, background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Next → Go to Cart & Bill ({cart.length} Items - ₹{total})</button>}
+          {!search && allFiltered.length > visibleCount && <button onClick={() => setVisibleCount(visibleCount + 30)} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#fff', border: '1px solid #ddd', padding: 13, borderRadius: 10, fontWeight: 'bold' }}>↓ Load More - {allFiltered.length - visibleCount} Remaining</button>}
+          {cart.length > 0 && <button onClick={() => setTab('cart')} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>Next → Go to Cart & Bill ({cart.length} Items - ₹{total})</button>}
         </div>
       )}
 
@@ -282,11 +325,11 @@ export default function huBilling() {
         <div className="no-print anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || 'Walk-in Customer'}</h3>
           <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai.</p>
-          {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>← Go to Add Products</button></div>}
+          {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>← Go to Add Products</button></div>}
           {cart.map((x: any) => (
             <div key={x.id} style={{ padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}><b>📦 {x.name}</b><b>₹{Number(x.price) * Number(x.qty)}</b></div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                 <button onClick={() => changeQty(x.id, -1)} className="small-btn" style={{ width: 36, height: 36, background: '#fee2e2', color: '#dc2626', fontSize: 18 }}>−</button>
                 <input type="number" value={x.qty} onChange={e => setQtyDirect(x.id, e.target.value)} style={{ width: 60, textAlign: 'center', fontWeight: 'bold', padding: '8px 4px', borderRadius: 8, border: '1px solid #ddd', fontSize: 16 }} />
                 <button onClick={() => changeQty(x.id, 1)} className="small-btn" style={{ width: 36, height: 36, background: '#dcfce7', color: '#16a34a', fontSize: 18 }}>+</button>
@@ -303,11 +346,11 @@ export default function huBilling() {
               {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode === 'udhaar' ? `→ New Balance ₹${newBaki}` : '(Cash - Balance will NOT change)'}</p>}
               {!selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>🚶 Walk-in Customer - Cash Bill, History me Walk-in me dikhega</p>}
               <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={() => { setPayMode('cash'); setCashPaid('') }} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>💵 Cash</button>
-                <button onClick={() => setPayMode('udhaar')} style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>🔴 Credit</button>
+                <button onClick={() => { setPayMode('cash'); setCashPaid('') }} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold' }}>💵 Cash</button>
+                <button onClick={() => setPayMode('udhaar')} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold' }}>🔴 Credit</button>
               </div>
               {payMode === 'udhaar' && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 12, marginTop: 10 }}>
+                <div className="slide-up" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 12, marginTop: 10 }}>
                   <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>💵 Abhi Kitna Cash De Raha Hai? (Kuch Nahi Diya toh Khaali Chhodo)</label>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <span style={{ fontSize: 14, fontWeight: 'bold' }}>Cash ₹</span>
@@ -324,7 +367,7 @@ export default function huBilling() {
               {imp ? (
                 <div style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 10, marginTop: 10, textAlign: 'center', fontWeight: 'bold', color: '#dc2626' }}>👁️ Impersonate me Bill nahi kaat sakte - Sirf Dekh sakte ho!</div>
               ) : (
-                <button onClick={checkout} style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
+                <button onClick={checkout} className="btn-hover" style={{ width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
               )}
             </>
           )}
@@ -349,9 +392,9 @@ export default function huBilling() {
             const cash = isCashBill(h)
             const cred = isCreditBill(h)
             return (
-              <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f1f5f9', background: cash ? '#f0fdf4' : cred ? '#fef2f2' : 'transparent', borderRadius: 8, paddingLeft: 8, paddingRight: 8 }}>
-                <div><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
-                <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>₹{h.amount}</b>
+              <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 8px', borderBottom: '1px solid #f1f5f9', background: cash ? '#f0fdf4' : cred ? '#fef2f2' : 'transparent', borderRadius: 8 }}>
+                <div style={{ minWidth: 0 }}><b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>{cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : h.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b><br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small><br /><small>{h.note || ''}</small></div>
+                <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a', flexShrink: 0 }}>₹{h.amount}</b>
               </div>
             )
           })}
@@ -359,8 +402,8 @@ export default function huBilling() {
       )}
 
       {lastBill && (
-        <div className="anim" style={{ marginTop: 14, display: 'grid', gap: 12 }}>
-          <div className="print-bill" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%' }}>
+        <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+          <div className="print-bill bill-pop" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%' }}>
             <div style={{ textAlign: 'center' }}>
               <h2 style={{ margin: 0 }}>{(lastBill.shopName || shopName).toUpperCase()}</h2>
               <p style={{ margin: '2px 0', fontSize: 12, color: '#64748b' }}>{lastBill.shopAddress || shopAddress}{((lastBill.shopAddress || shopAddress) && (lastBill.shopPhone || shopPhone)) ? ' | ' : ''}{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
@@ -369,25 +412,54 @@ export default function huBilling() {
               <hr />
             </div>
             {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
-            <hr /><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18 }}><b>Total</b><b>₹{lastBill.total}</b></div>
+            <hr />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Subtotal</span><span>₹{lastBill.subtotal}</span></div>
             {lastBill.discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Discount</span><span>-₹{lastBill.discount}</span></div>}
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18, marginTop: 4 }}><b>Total</b><b>₹{lastBill.total}</b></div>
             {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 && (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#16a34a', marginTop: 6 }}><span>💵 Cash Diya</span><b>₹{lastBill.cashPart}</b></div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#dc2626' }}><span>🔴 Udhaar Baki</span><b>₹{lastBill.creditPart}</b></div>
               </>
             )}
+            {lastBill.customer !== 'Walk-in Customer' && (
+              <>
+                <hr />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Purana Baki</span><span>₹{lastBill.oldBaki || 0}</span></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: (lastBill.newBaki || 0) > 0 ? '#dc2626' : '#16a34a' }}><b>Kul Dena Hai</b><b>₹{lastBill.newBaki || 0}</b></div>
+              </>
+            )}
             <p style={{ textAlign: 'center', fontSize: 12 }}>Payment: {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 ? 'Partial - Cash + Credit' : lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
           </div>
-          <div className="no-print" style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-            <button onClick={printBill} style={{ background: '#0f172a', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print Bill</button>
-            <button onClick={sendWhatsApp} style={{ background: '#25D366', color: '#fff', padding: '12px 20px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 WhatsApp</button>
+
+          {/* ⭐ WhatsApp Bill - Walk-in ke liye number wala dabba */}
+          <div className="no-print slide-up" style={{ maxWidth: 400, margin: '0 auto', width: '100%', display: 'grid', gap: 10 }}>
+            {!lastBill.phone && (
+              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
+                <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>📱 Customer ka WhatsApp Number Daalo</label>
+                <input
+                  className="input"
+                  type="tel"
+                  maxLength={10}
+                  placeholder="Ex: 9876543210"
+                  value={waPhone}
+                  onChange={e => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                />
+                <small style={{ color: '#64748b', fontSize: 12 }}>Walk-in customer hai, isliye number haath se dalna padega</small>
+              </div>
+            )}
+            <button onClick={sendWhatsApp} className="btn-hover wa-btn" style={{ background: '#25D366', color: '#fff', padding: 16, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 16 }}>
+              💬 WhatsApp par Bill Bhejo
+            </button>
+            <button onClick={printBill} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>
+              🖨️ Print Bill
+            </button>
           </div>
         </div>
       )}
 
       <div className="no-print floating-bar" style={{ position: 'fixed', bottom: 12, left: 12, right: 12, zIndex: 99, background: cart.length === 0 ? '#fef3c7' : '#0f172a', color: cart.length === 0 ? '#92400e' : '#fff', padding: '12px 14px', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.4)' }}>
-        {cart.length === 0 ? <><b style={{ fontSize: 13 }}>👆 Add Products Tab se Item dabao</b><span>🛒</span></> : <><div><b>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')}</div></div><button onClick={() => setTab('cart')} style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', marginLeft: 8 }}>Go to Cart →</button></>}
+        {cart.length === 0 ? <><b style={{ fontSize: 13 }}>👆 Add Products Tab se Item dabao</b><span>🛒</span></> : <><div style={{ minWidth: 0 }}><b>🛒 {cart.length} Items - ₹{total}</b><div style={{ fontSize: 11, opacity: 0.8 }}>{cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')}</div></div><button onClick={() => setTab('cart')} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold', marginLeft: 8, flexShrink: 0 }}>Go to Cart →</button></>}
       </div>
     </div>
   )
