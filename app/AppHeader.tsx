@@ -58,6 +58,13 @@ export default function AppHeader() {
   async function logout() {
     if (!confirm('Logout karna hai?')) return
     await supabase.auth.signOut()
+    // ⭐ Purani dukaan aur Impersonate ka nishaan saaf karo
+    // Warna dusra aadmi login kare toh pehle wale ki dukaan dikhegi
+    localStorage.removeItem('current_shop_id')
+    localStorage.removeItem('current_shop_name')
+    localStorage.removeItem('impersonate_shop_id')
+    localStorage.removeItem('impersonate_shop_name')
+    localStorage.removeItem('impersonate_owner')
     window.location.href = '/login'
   }
 
@@ -101,6 +108,17 @@ export default function AppHeader() {
         .dev-btn { transition: transform 0.2s ease, box-shadow 0.2s ease; }
         .dev-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,0.18); }
         .dev-btn:active { transform: scale(0.97); }
+        /* ⭐ NAYA - Logout aur Ghanti */
+        .head-logout { transition: all 0.2s ease; font-family: inherit; }
+        .head-logout:hover { transform: translateY(-2px) scale(1.05); background: #ef4444 !important; box-shadow: 0 8px 18px rgba(220,38,38,0.45); }
+        .head-logout:active { transform: scale(0.93); }
+        .head-bell { transition: transform 0.2s ease; display: inline-block; }
+        .head-bell:hover { transform: scale(1.18) rotate(12deg); }
+        .head-bell:active { transform: scale(0.9); }
+        @media (max-width: 380px) {
+          .head-role { display: none !important; }
+          .head-logout { padding: 7px 9px !important; font-size: 12px !important; }
+        }
       `}</style>
 
       {/* ⭐ HEADER */}
@@ -110,13 +128,17 @@ export default function AppHeader() {
           <div style={{ fontSize: 11, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hasShop ? email : 'Pehle apni dukaan banao →'}</div>
         </a>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-          {roleLabel && <span style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
+          {roleLabel && <span className="head-role" style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
           {(role === 'owner' || role === 'super_admin') && (
-            <a href={bellLink} style={{ position: 'relative', fontSize: 22, textDecoration: 'none', lineHeight: 1 }}>
+            <a href={bellLink} className="head-bell" style={{ position: 'relative', fontSize: 22, textDecoration: 'none', lineHeight: 1 }}>
               🔔
               {pending > 0 && <span style={{ position: 'absolute', top: -7, right: -9, background: '#dc2626', color: '#fff', fontSize: 10, fontWeight: 'bold', minWidth: 18, height: 18, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{pending}</span>}
             </a>
           )}
+          {/* ⭐ NAYA - Logout ghanti ke baad, har page par */}
+          <button onClick={logout} className="head-logout" style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '8px 13px', borderRadius: 20, fontWeight: 'bold', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: 1 }}>
+            🚪 Logout
+          </button>
         </div>
       </div>
 
