@@ -11,7 +11,8 @@ export default function huBilling() {
   const [cart, setCart] = useState<any[]>([])
   const [selectedCustomer, setSelectedCustomer] = useState<any>(null)
   const [search, setSearch] = useState('')
-  const [payMode, setPayMode] = useState<'cash' | 'upi' | 'udhaar'>('cash')
+  // ⭐ Cash, UPI, Credit aur Cash+UPI
+  const [payMode, setPayMode] = useState<'cash' | 'upi' | 'udhaar' | 'cashupi'>('cash')
   const [lastBill, setLastBill] = useState<any>(null)
   const [discount, setDiscount] = useState('')
   const [tab, setTab] = useState<'add' | 'cart' | 'history'>('add')
@@ -23,7 +24,6 @@ export default function huBilling() {
   const [shopUpi, setShopUpi] = useState('')
   const [sharing, setSharing] = useState(false)
   const [upiPaid, setUpiPaid] = useState(false)
-  // ⭐ QR kitne ka bane: sirf is bill ka, kul baki ka, ya marzi ki rakam ka
   const [qrMode, setQrMode] = useState<'bill' | 'total' | 'custom'>('bill')
   const [customAmt, setCustomAmt] = useState('')
   const [paidAmt, setPaidAmt] = useState(0)
@@ -34,7 +34,6 @@ export default function huBilling() {
   const [retMode, setRetMode] = useState<'cash' | 'udhaar' | 'exchange'>('udhaar')
   const [retSahi, setRetSahi] = useState(true)
   const [retSearch, setRetSearch] = useState('')
-  // ⭐ NAYA - Bill cancel
   const [cancelled, setCancelled] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const billRef = useRef<HTMLDivElement>(null)
@@ -99,10 +98,13 @@ export default function huBilling() {
     return ledger.filter((x: any) => x.customer_id === cid && isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   }
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
+  // ⭐ Daam badla hai toh kul kitni chhoot hui
+  const daamChhoot = cart.reduce((a: number, b: any) => a + (Number(b.origPrice ?? b.price) - Number(b.price)) * Number(b.qty), 0)
   const disc = Number(discount) || 0
   const total = Math.max(0, subtotal - disc)
   const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, cashSales: 0, baki: 0 }
-  const cashPart = payMode === 'cash' ? total : payMode === 'udhaar' ? Math.min(total, Math.max(0, Number(cashPaid) || 0)) : 0
+  // ⭐ Cash+UPI me cash wala hissa haath me, baaki QR se
+  const cashPart = payMode === 'cash' ? total : (payMode === 'udhaar' || payMode === 'cashupi') ? Math.min(total, Math.max(0, Number(cashPaid) || 0)) : 0
   const creditPart = payMode === 'cash' ? 0 : total - cashPart
   const newBaki = payMode === 'cash' ? bal.baki : bal.baki + creditPart
   const history = selectedCustomer
@@ -117,12 +119,13 @@ export default function huBilling() {
     ? customers.find((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10) === waPhone)
     : null
 
-  // ⭐ QR ki rakam, chune hue hisaab se
   function qrAmount(bill: any) {
     if (!bill) return 0
     const kulBaki = Number(bill.newBaki || 0)
     if (qrMode === 'custom') return Math.min(Math.max(0, Number(customAmt) || 0), kulBaki)
-    return qrMode === 'bill' ? Math.min(Number(bill.total || 0), kulBaki) : kulBaki
+    // ⭐ Aadha cash diya hai toh QR sirf baaki wale hisse ka
+    const aajKa = Number(bill.cashPart) > 0 && Number(bill.creditPart) > 0 ? Number(bill.creditPart) : Number(bill.total || 0)
+    return qrMode === 'bill' ? Math.min(aajKa, kulBaki) : kulBaki
   }
 
   function addToCart(p: any) {
@@ -132,7 +135,7 @@ export default function huBilling() {
     if (found) {
       if (found.qty >= Number(p.stock)) return alert(`Only ${p.stock} left!`)
       setCart(cart.map((x: any) => x.id === p.id ? { ...x, qty: x.qty + 1 } : x))
-    } else setCart([...cart, { ...p, qty: 1 }])
+    } else setCart([...cart, { ...p, qty: 1, origPrice: Number(p.price) }])
   }
   function changeQty(id: string, delta: number) {
     const item = cart.find((x: any) => x.id === id)
@@ -148,16 +151,26 @@ export default function huBilling() {
     if (v === 0) setCart(cart.filter((x: any) => x.id !== id))
     else setCart(cart.map((x: any) => x.id === id ? { ...x, qty: v } : x))
   }
+  // ⭐ NAYA - Cart me daam badlo, sirf is bill ke liye
+  function setPriceDirect(id: string, val: string) {
+    if (val === '') { setCart(cart.map((x: any) => x.id === id ? { ...x, price: '' } : x)); return }
+    const v = Number(val)
+    if (isNaN(v) || v < 0) return
+    setCart(cart.map((x: any) => x.id === id ? { ...x, price: v } : x))
+  }
 
   async function checkout() {
     if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
+    if (cart.some((x: any) => x.price === '' || x.price === null)) return alert('Kisi saaman ka daam khaali hai. Daam likho ya asli daam wapas karo.')
     if (waPhone && waPhone.length !== 10) return alert('📱 Number 10 ank ka daalo, ya khaali chhod do')
-    if ((payMode === 'udhaar' || payMode === 'upi') && !selectedCustomer && !hasWalkInInfo) return alert('Udhaar / UPI ke liye Customer chuno, ya upar Naam-Number bhar do')
-    if (payMode === 'udhaar' && (Number(cashPaid) || 0) > total) return alert(`Cash ₹${cashPaid} Bill ₹${total} se zyada hai! Cash kam daalo ya Cash Mode chuno.`)
-    if (payMode === 'upi' && !shopUpi) return alert('📷 Dukaan ki UPI ID abhi daali nahi hai. Shop Setup me jaake UPI ID daal do, phir QR banega.')
+    if ((payMode === 'udhaar' || payMode === 'upi' || payMode === 'cashupi') && !selectedCustomer && !hasWalkInInfo) return alert('Udhaar / UPI ke liye Customer chuno, ya upar Naam-Number bhar do')
+    if ((payMode === 'udhaar' || payMode === 'cashupi') && (Number(cashPaid) || 0) > total) return alert(`Cash ₹${cashPaid} Bill ₹${total} se zyada hai! Cash kam daalo ya Cash Mode chuno.`)
+    if (payMode === 'cashupi' && cashPart <= 0) return alert('Cash kitna diya wo likho. Cash nahi diya toh sirf UPI wala button chuno.')
+    if (payMode === 'cashupi' && creditPart <= 0) return alert('Poora cash de diya hai. Sirf Cash wala button chuno.')
+    if ((payMode === 'upi' || payMode === 'cashupi') && !shopUpi) return alert('📷 Dukaan ki UPI ID abhi daali nahi hai. Shop Setup me jaake UPI ID daal do, phir QR banega.')
 
-    const itemsText = cart.map((x: any) => `${x.name} x${x.qty}`).join(', ')
+    const itemsText = cart.map((x: any) => `${x.name} x${x.qty}${Number(x.price) !== Number(x.origPrice ?? x.price) ? ` @₹${x.price} (asli ₹${x.origPrice})` : ''}`).join(', ')
     const shopId = getCurrentShopId()
     const ownerId = effOwnerId || (await getEffectiveOwnerId())
 
@@ -187,9 +200,12 @@ export default function huBilling() {
     }
     const finalNewBaki = payMode === 'cash' ? oldBaki : oldBaki + creditPart
 
-    if (payMode === 'udhaar' && cashPart > 0 && creditPart > 0) {
-      const cashNote = `Cash Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-      const creditNote = `Credit Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+    if ((payMode === 'udhaar' || payMode === 'cashupi') && cashPart > 0 && creditPart > 0) {
+      const dusra = payMode === 'cashupi' ? 'UPI' : 'Udhaar'
+      const cashNote = `Cash Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, ${dusra} ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const creditNote = payMode === 'cashupi'
+        ? `Credit Bill (Cash+UPI Pending) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, UPI ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+        : `Credit Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const { error: e1 } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: cashPart, note: cashNote }])
       if (e1) return alert(e1.message)
       const { error: e2 } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'udhaar', amount: creditPart, note: creditNote }])
@@ -211,12 +227,12 @@ export default function huBilling() {
       const prod = products.find((p: any) => p.id === item.id)
       if (prod) await supabase.from('products').update({ stock: Math.max(0, Number(prod.stock) - Number(item.qty)) }).eq('id', item.id).eq('shop_id', shopId)
     }
-    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : payMode === 'upi' ? 'UPI Pending' : creditPart > 0 && cashPart > 0 ? `Partial - Cash ₹${cashPart} + Credit ₹${creditPart}` : 'Credit'} Bill - ₹${total} - ${custName} - ${itemsText.slice(0, 100)}`)
+    await logActivity('Bill Banaya', `${payMode === 'cash' ? 'Cash' : payMode === 'upi' ? 'UPI Pending' : payMode === 'cashupi' ? `Cash ₹${cashPart} + UPI Pending ₹${creditPart}` : creditPart > 0 && cashPart > 0 ? `Partial - Cash ₹${cashPart} + Credit ₹${creditPart}` : 'Credit'} Bill - ₹${total} - ${custName} - ${itemsText.slice(0, 100)}`)
     const bill = { id: 'B' + Date.now().toString().slice(-6), date: new Date(), customer: custName, phone: custPhone, custId, items: [...cart], total, subtotal, discount: disc, mode: payMode, cashPart, creditPart, oldBaki, newBaki: finalNewBaki, shopName, shopPhone, shopAddress, shopUpi }
     setLastBill(bill); setUpiPaid(false); setPaidAmt(0); setCancelled(false); setCustomAmt('')
-    setQrMode(payMode === 'upi' ? 'bill' : 'total')
+    setQrMode(payMode === 'upi' || payMode === 'cashupi' ? 'bill' : 'total')
     setCart([]); setDiscount(''); setCashPaid(''); setTab('cart'); load()
-    alert(payMode === 'upi' ? `📷 Bill Ban Gaya - ₹${total} - Ab QR scan karwao` : payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Bill Saved - Total ₹${total} (Cash ₹${cashPart} + Udhaar ₹${creditPart})` : `✅ Bill Saved - ₹${total}`)
+    alert(payMode === 'upi' ? `📷 Bill Ban Gaya - ₹${total} - Ab QR scan karwao` : payMode === 'cashupi' ? `📷 Bill Ban Gaya - Cash ₹${cashPart} mil gaya, ab ₹${creditPart} ka QR scan karwao` : payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Bill Saved - Total ₹${total} (Cash ₹${cashPart} + Udhaar ₹${creditPart})` : `✅ Bill Saved - ₹${total}`)
   }
 
   function sendWhatsApp() {
@@ -225,7 +241,7 @@ export default function huBilling() {
     const phone = String(rawPhone || '').replace(/\D/g, '').slice(-10)
     if (phone.length !== 10) return alert('📱 Customer ka 10 ank ka WhatsApp number daalo, phir bhejo')
     const itemsLine = lastBill.items
-      .map((x: any) => `• ${x.name} x${x.qty} @ ₹${x.price} = ₹${Number(x.price) * Number(x.qty)}`)
+      .map((x: any) => `• ${x.name} x${x.qty} @ ₹${x.price}${Number(x.price) !== Number(x.origPrice ?? x.price) ? ` (asli ₹${x.origPrice})` : ''} = ₹${Number(x.price) * Number(x.qty)}`)
       .join('\n')
     const sName = lastBill.shopName || shopName
     const sPhone = lastBill.shopPhone || shopPhone
@@ -234,20 +250,24 @@ export default function huBilling() {
     const payLine = cancelled
       ? 'Payment: ❌ BILL CANCEL HO GAYA'
       : upiPaid
-        ? `Payment: UPI ✅ PAID ₹${paidAmt || lastBill.total}`
-        : lastBill.mode === 'upi'
-          ? `Payment: UPI 📷 Paise Baki ₹${lastBill.total}`
-          : lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0
-            ? `💵 Cash Diya: ₹${lastBill.cashPart}\n🔴 Is Bill ka Udhaar: ₹${lastBill.creditPart}`
-            : lastBill.mode === 'cash' || lastBill.creditPart === 0
-              ? 'Payment: Cash ✅'
-              : `Payment: Udhaar 🔴 ₹${lastBill.total}`
+        ? lastBill.mode === 'cashupi'
+          ? `💵 Cash Diya: ₹${lastBill.cashPart}\n📷 UPI Diya: ₹${paidAmt} ✅ PAID`
+          : `Payment: UPI ✅ PAID ₹${paidAmt || lastBill.total}`
+        : lastBill.mode === 'cashupi'
+          ? `💵 Cash Diya: ₹${lastBill.cashPart}\n📷 UPI Baki: ₹${lastBill.creditPart}`
+          : lastBill.mode === 'upi'
+            ? `Payment: UPI 📷 Paise Baki ₹${lastBill.total}`
+            : lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0
+              ? `💵 Cash Diya: ₹${lastBill.cashPart}\n🔴 Is Bill ka Udhaar: ₹${lastBill.creditPart}`
+              : lastBill.mode === 'cash' || lastBill.creditPart === 0
+                ? 'Payment: Cash ✅'
+                : `Payment: Udhaar 🔴 ₹${lastBill.total}`
     const bakiLine = lastBill.customer !== 'Walk-in Customer' && !cancelled
       ? `\n----------------------\nPurana Baki: ₹${lastBill.oldBaki || 0}\n*Kul Dena Hai: ₹${lastBill.newBaki || 0}*`
       : ''
     const qrAmt = qrAmount(lastBill)
     const upiLine = sUpi && qrAmt > 0 && !upiPaid && !cancelled
-      ? `\n📷 UPI par ₹${qrAmt} bhej do${qrMode === 'bill' && qrAmt < Number(lastBill.newBaki || 0) ? ' (sirf is bill ka)' : qrMode === 'custom' ? ' (itna abhi de do, baaki baad me)' : ''}: ${sUpi}\n`
+      ? `\n📷 UPI par ₹${qrAmt} bhej do${qrMode === 'bill' && qrAmt < Number(lastBill.newBaki || 0) ? ' (sirf is bill ka baaki hissa)' : qrMode === 'custom' ? ' (itna abhi de do, baaki baad me)' : ''}: ${sUpi}\n`
       : ''
     const msg =
 `🧾 *${sName.toUpperCase()}*
@@ -297,12 +317,12 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
     const kulBaki = Number(lastBill.newBaki || 0)
     const amt = qrAmount(lastBill)
     if (amt <= 0) return alert(qrMode === 'custom' ? 'Pehle rakam likho, kitne ka QR banaya tha' : 'Dena kuch bacha hi nahi hai')
-    if (!confirm(`₹${amt} UPI se aa gaye? Pakka?\n\n${qrMode === 'bill' ? 'Sirf is bill ka' : qrMode === 'custom' ? `Marzi ki rakam, baaki ₹${kulBaki - amt} bacha rahega` : 'Purana baki milake kul'}`)) return
+    if (!confirm(`₹${amt} UPI se aa gaye? Pakka?\n\n${qrMode === 'bill' ? 'Sirf is bill ka baaki hissa' : qrMode === 'custom' ? `Marzi ki rakam, baaki ₹${kulBaki - amt} bacha rahega` : 'Purana baki milake kul'}`)) return
     const shopId = getCurrentShopId()
     const ownerId = effOwnerId || (await getEffectiveOwnerId())
     const { error } = await supabase.from('ledger').insert([{
       customer_id: lastBill.custId || null, shop_id: shopId, owner_id: ownerId,
-      type: 'jama', amount: amt, note: `UPI Jama - ${lastBill.id}${qrMode === 'total' ? ' (Kul Baki)' : qrMode === 'custom' ? ' (Marzi Ki Rakam)' : ''}`
+      type: 'jama', amount: amt, note: `UPI Jama - ${lastBill.id}${qrMode === 'total' ? ' (Kul Baki)' : qrMode === 'custom' ? ' (Marzi Ki Rakam)' : lastBill.mode === 'cashupi' ? ' (Cash+UPI)' : ''}`
     }])
     if (error) return alert(error.message)
     await logActivity('UPI Paise Aaye', `₹${amt} - ${lastBill.customer} - ${lastBill.id}`)
@@ -313,7 +333,6 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
     alert(`✅ ₹${amt} Jama Ho Gaye - Ab bill WhatsApp par bhej do`)
   }
 
-  // ⭐ NAYA - Galat bill cancel karo, sab ulta ho jayega
   async function cancelBill() {
     if (!lastBill || cancelled || cancelling) return
     if (imp) return alert('👁️ Impersonate me Bill cancel nahi kar sakte')
@@ -423,6 +442,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         @keyframes returnSlide { from { opacity:0; transform: translateY(-14px) scale(0.98); } to { opacity:1; transform: translateY(0) scale(1); } }
         @keyframes cancelStamp { 0% { opacity:0; transform: scale(2.4) rotate(-18deg); } 60% { opacity:1; transform: scale(0.92) rotate(-12deg); } 100% { opacity:1; transform: scale(1) rotate(-12deg); } }
         @keyframes shakeX { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+        @keyframes pricePop { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
         .anim { animation: fadeUp 0.4s ease both; }
         .anim-1 { animation-delay: 0.05s; } .anim-2 { animation-delay: 0.12s; } .anim-3 { animation-delay: 0.19s; }
         .bill-pop { animation: popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
@@ -470,8 +490,12 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .cancel-btn:hover { background: #dc2626 !important; color: #fff !important; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(220,38,38,0.35); animation: shakeX 0.3s ease; }
         .cancel-btn:active { transform: scale(0.96); }
         .cancel-stamp { animation: cancelStamp 0.45s cubic-bezier(0.34,1.56,0.64,1) both; }
+        .price-input { transition: all 0.2s ease; }
+        .price-input:hover { border-color: #f59e0b !important; }
+        .price-input:focus { outline: none; border-color: #f59e0b !important; box-shadow: 0 0 0 3px rgba(245,158,11,0.25); animation: pricePop 0.3s ease; }
         .prod-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
         .walkin-2 { display:grid; grid-template-columns:1fr; gap:8px; }
+        .pay-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
         .guide-step { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px dashed #e2e8f0; transition: background 0.2s ease, padding-left 0.2s ease; border-radius: 8px; }
         .guide-step:hover { background: #f8fafc; padding-left: 8px; }
         .guide-num { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 14px; transition: transform 0.2s ease, background 0.2s ease; }
@@ -482,8 +506,10 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .guide-step:hover .guide-num.ret-num { background: #c2410c; }
         .guide-num.cancel-num { background: #dc2626; }
         .guide-step:hover .guide-num.cancel-num { background: #991b1b; }
+        .guide-num.price-num { background: #f59e0b; }
+        .guide-step:hover .guide-num.price-num { background: #d97706; }
         .guide-head { font-size: 15px; font-weight: bold; margin: 18px 0 2px; color: #0f172a; }
-        @media (min-width: 600px) { .walkin-2 { grid-template-columns: 1fr 1fr; } }
+        @media (min-width: 600px) { .walkin-2 { grid-template-columns: 1fr 1fr; } .pay-grid { grid-template-columns: repeat(4, 1fr); } }
         @media (min-width: 768px) { .page-wrap { padding: 24px; padding-bottom:90px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; padding-bottom:32px; } .prod-grid { grid-template-columns: repeat(4,1fr); } }
         @media print { body * { visibility: hidden; } .print-bill, .print-bill * { visibility: visible; } .print-bill { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
@@ -648,33 +674,67 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       {tab === 'cart' && (
         <div className="no-print anim card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || waName.trim() || 'Walk-in Customer'}</h3>
-          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai.</p>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai. Daam badalna hai toh peele khane me naya daam likh do, sirf is bill ke liye hoga.</p>
           {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>← Go to Add Products</button></div>}
-          {cart.map((x: any) => (
-            <div key={x.id} className="slide-up" style={{ padding: '12px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}><b>📦 {x.name}</b><b>₹{Number(x.price) * Number(x.qty)}</b></div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                <button onClick={() => changeQty(x.id, -1)} className="small-btn" style={{ width: 36, height: 36, background: '#fee2e2', color: '#dc2626', fontSize: 18 }}>−</button>
-                <input type="number" value={x.qty} onChange={e => setQtyDirect(x.id, e.target.value)} style={{ width: 60, textAlign: 'center', fontWeight: 'bold', padding: '8px 4px', borderRadius: 8, border: '1px solid #ddd', fontSize: 16 }} />
-                <button onClick={() => changeQty(x.id, 1)} className="small-btn" style={{ width: 36, height: 36, background: '#dcfce7', color: '#16a34a', fontSize: 18 }}>+</button>
-                <span style={{ fontSize: 12, color: '#64748b' }}>₹{x.price} each • Stock: {products.find((p: any) => p.id === x.id)?.stock}</span>
-                <button onClick={() => setCart(cart.filter((y: any) => y.id !== x.id))} className="small-btn" style={{ marginLeft: 'auto', background: '#fee2e2', color: '#dc2626', padding: '8px 12px' }}>✕ Remove</button>
+          {cart.map((x: any) => {
+            const daamBadla = Number(x.price) !== Number(x.origPrice ?? x.price)
+            return (
+              <div key={x.id} className="slide-up" style={{ padding: '12px 0', borderBottom: '1px solid #f1f5f9', background: daamBadla ? '#fffbeb' : 'transparent', borderRadius: 10, paddingLeft: daamBadla ? 8 : 0, paddingRight: daamBadla ? 8 : 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <b>📦 {x.name}</b>
+                  <b style={{ color: daamBadla ? '#d97706' : '#0f172a' }}>₹{Number(x.price || 0) * Number(x.qty)}</b>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                  <button onClick={() => changeQty(x.id, -1)} className="small-btn" style={{ width: 36, height: 36, background: '#fee2e2', color: '#dc2626', fontSize: 18 }}>−</button>
+                  <input type="number" value={x.qty} onChange={e => setQtyDirect(x.id, e.target.value)} style={{ width: 56, textAlign: 'center', fontWeight: 'bold', padding: '8px 4px', borderRadius: 8, border: '1px solid #ddd', fontSize: 16 }} />
+                  <button onClick={() => changeQty(x.id, 1)} className="small-btn" style={{ width: 36, height: 36, background: '#dcfce7', color: '#16a34a', fontSize: 18 }}>+</button>
+                  <span style={{ fontSize: 13, fontWeight: 'bold' }}>× ₹</span>
+                  <input
+                    type="number"
+                    value={x.price}
+                    onChange={e => setPriceDirect(x.id, e.target.value)}
+                    className="price-input"
+                    style={{ width: 78, textAlign: 'center', fontWeight: 'bold', padding: '8px 4px', borderRadius: 8, border: `2px solid ${daamBadla ? '#f59e0b' : '#fde68a'}`, background: '#fffbeb', fontSize: 16, color: daamBadla ? '#d97706' : '#0f172a' }}
+                  />
+                  {daamBadla && (
+                    <button onClick={() => setPriceDirect(x.id, String(x.origPrice))} className="small-btn slide-up" style={{ background: '#fef3c7', color: '#92400e', padding: '8px 10px', fontSize: 12 }}>
+                      ↩️ Asli ₹{x.origPrice}
+                    </button>
+                  )}
+                  <span style={{ fontSize: 12, color: '#64748b' }}>Stock: {products.find((p: any) => p.id === x.id)?.stock}</span>
+                  <button onClick={() => setCart(cart.filter((y: any) => y.id !== x.id))} className="small-btn" style={{ marginLeft: 'auto', background: '#fee2e2', color: '#dc2626', padding: '8px 12px' }}>✕ Remove</button>
+                </div>
+                {daamBadla && (
+                  <p className="slide-up" style={{ margin: '6px 0 0', fontSize: 12, color: '#92400e' }}>
+                    🏷️ Daam badla hai: <s>₹{x.origPrice}</s> → <b>₹{x.price}</b> {Number(x.price) < Number(x.origPrice) ? `(₹${(Number(x.origPrice) - Number(x.price)) * Number(x.qty)} chhoot)` : `(₹${(Number(x.price) - Number(x.origPrice)) * Number(x.qty)} zyada)`} • Stock wala daam nahi badlega
+                  </p>
+                )}
               </div>
-            </div>
-          ))}
+            )
+          })}
           {cart.length > 0 && (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 12 }}><span>Subtotal</span><b>₹{subtotal}</b></div>
+              {daamChhoot !== 0 && (
+                <div className="slide-up" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: daamChhoot > 0 ? '#d97706' : '#64748b' }}>
+                  <span>🏷️ Daam badalne se {daamChhoot > 0 ? 'chhoot' : 'zyada'}</span>
+                  <b>{daamChhoot > 0 ? `-₹${daamChhoot}` : `+₹${Math.abs(daamChhoot)}`}</b>
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 13 }}>Discount ₹</span><input type="number" placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} className="input" style={{ flex: 1, padding: '8px 10px' }} /></div>
               <h2 style={{ margin: '12px 0' }}>Total: ₹{total}</h2>
               {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode !== 'cash' ? `→ New Balance ₹${newBaki}` : '(Cash - Balance will NOT change)'}</p>}
               {!selectedCustomer && hasWalkInInfo && <p style={{ fontSize: 12, color: '#166534' }}>✅ {existingByPhone ? `${existingByPhone.name} ke naam par bill katega, purana baki ₹${custBalance(existingByPhone.id).baki}` : 'Naya Customer ban jayega aur bill usi ke naam par katega'}</p>}
               {!selectedCustomer && !hasWalkInInfo && <p style={{ fontSize: 12, color: '#64748b' }}>🚶 Walk-in Customer - Cash Bill, History me Walk-in me dikhega</p>}
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={() => { setPayMode('cash'); setCashPaid('') }} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold' }}>💵 Cash</button>
-                <button onClick={() => { setPayMode('upi'); setCashPaid('') }} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'upi' ? '#7c3aed' : '#fff', color: payMode === 'upi' ? '#fff' : '#000', fontWeight: 'bold' }}>📷 UPI</button>
-                <button onClick={() => setPayMode('udhaar')} className="btn-hover" style={{ flex: 1, padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold' }}>🔴 Credit</button>
+
+              {/* ⭐ Cash, UPI, Cash+UPI, Credit - chaaro */}
+              <div className="pay-grid">
+                <button onClick={() => { setPayMode('cash'); setCashPaid('') }} className="btn-hover" style={{ padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cash' ? '#16a34a' : '#fff', color: payMode === 'cash' ? '#fff' : '#000', fontWeight: 'bold', fontSize: 13.5 }}>💵 Cash</button>
+                <button onClick={() => { setPayMode('upi'); setCashPaid('') }} className="btn-hover" style={{ padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'upi' ? '#7c3aed' : '#fff', color: payMode === 'upi' ? '#fff' : '#000', fontWeight: 'bold', fontSize: 13.5 }}>📷 UPI</button>
+                <button onClick={() => setPayMode('cashupi')} className="btn-hover" style={{ padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'cashupi' ? 'linear-gradient(135deg,#16a34a,#7c3aed)' : '#fff', color: payMode === 'cashupi' ? '#fff' : '#000', fontWeight: 'bold', fontSize: 13.5 }}>💵+📷 Cash+UPI</button>
+                <button onClick={() => setPayMode('udhaar')} className="btn-hover" style={{ padding: 12, borderRadius: 10, border: '1px solid #ddd', background: payMode === 'udhaar' ? '#dc2626' : '#fff', color: payMode === 'udhaar' ? '#fff' : '#000', fontWeight: 'bold', fontSize: 13.5 }}>🔴 Credit</button>
               </div>
+
               {payMode === 'upi' && (
                 <div className="slide-up" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', borderRadius: 12, padding: 12, marginTop: 10, fontSize: 13, lineHeight: 1.6 }}>
                   📷 Bill katte hi <b>₹{total} ka QR</b> dikhega. Graahak scan karke paise de, phir <b>✅ Paise Aa Gaye</b> dabana. Paise na aaye toh bill udhaar me hi rahega, hisaab bigdega nahi.
@@ -684,6 +744,28 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                     : <div style={{ color: '#dc2626', fontWeight: 'bold', marginTop: 6 }}>⚠️ Dukaan ki UPI ID abhi daali nahi hai, QR nahi banega. Shop Setup me jaake daal do.</div>}
                 </div>
               )}
+
+              {/* ⭐ NAYA - Aadha cash aadha UPI */}
+              {payMode === 'cashupi' && (
+                <div className="slide-up" style={{ background: 'linear-gradient(135deg,#f0fdf4,#f5f3ff)', border: '1px solid #ddd6fe', borderRadius: 12, padding: 12, marginTop: 10 }}>
+                  <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>💵 Cash Kitna De Raha Hai? Baaki Ka QR Banega</label>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ fontSize: 14, fontWeight: 'bold' }}>Cash ₹</span>
+                    <input type="number" placeholder="Ex: 200" value={cashPaid} onChange={e => setCashPaid(e.target.value)} className="input" style={{ flex: 1, padding: '10px 12px', fontSize: 16, fontWeight: 'bold' }} />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10, fontSize: 13 }}>
+                    <span style={{ background: '#dcfce7', color: '#166534', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>💵 Cash: ₹{cashPart}</span>
+                    <span style={{ background: '#ede9fe', color: '#5b21b6', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold' }}>📷 QR Se: ₹{creditPart}</span>
+                    <span style={{ background: '#f1f5f9', padding: '6px 12px', borderRadius: 20 }}>Total: ₹{total}</span>
+                  </div>
+                  <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#64748b', lineHeight: 1.6 }}>
+                    Bill katte hi <b>₹{creditPart} ka QR</b> dikhega. Paise aa jaye toh <b>✅ Paise Aa Gaye</b> dabana. Na aaye toh ₹{creditPart} udhaar me rahega, cash wala hissa hisaab me chadh chuka hoga.
+                  </p>
+                  {(Number(cashPaid) || 0) > total && <p style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Cash Bill se zyada hai! Cash ₹{total} se kam daalo.</p>}
+                  {!shopUpi && <p style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Dukaan ki UPI ID abhi daali nahi hai, QR nahi banega. Shop Setup me jaake daal do.</p>}
+                </div>
+              )}
+
               {payMode === 'udhaar' && (
                 <div className="slide-up" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 12, marginTop: 10 }}>
                   <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>💵 Abhi Kitna Cash De Raha Hai? (Kuch Nahi Diya toh Khaali Chhodo)</label>
@@ -702,7 +784,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               {imp ? (
                 <div style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 10, marginTop: 10, textAlign: 'center', fontWeight: 'bold', color: '#dc2626' }}>👁️ Impersonate me Bill nahi kaat sakte - Sirf Dekh sakte ho!</div>
               ) : (
-                <button onClick={checkout} className="btn-hover" style={{ width: '100%', marginTop: 10, background: payMode === 'upi' ? '#7c3aed' : '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{payMode === 'upi' ? `📷 Bill Banao aur QR Dikhao - ₹${total}` : payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
+                <button onClick={checkout} className="btn-hover" style={{ width: '100%', marginTop: 10, background: payMode === 'upi' ? '#7c3aed' : payMode === 'cashupi' ? 'linear-gradient(135deg,#16a34a,#7c3aed)' : '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{payMode === 'upi' ? `📷 Bill Banao aur QR Dikhao - ₹${total}` : payMode === 'cashupi' ? `💵+📷 Bill Banao - Cash ₹${cashPart} + QR ₹${creditPart}` : payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
               )}
             </>
           )}
@@ -751,15 +833,26 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               <p style={{ margin: '4px 0', fontSize: 13 }}><b>Customer:</b> {lastBill.customer}</p>
               <hr />
             </div>
-            {lastBill.items.map((x: any) => (<div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}><span>{x.name} x {x.qty} @ ₹{x.price}</span><b>₹{Number(x.price) * Number(x.qty)}</b></div>))}
+            {lastBill.items.map((x: any) => {
+              const daamBadla = Number(x.price) !== Number(x.origPrice ?? x.price)
+              return (
+                <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0' }}>
+                  <span>{x.name} x {x.qty} @ {daamBadla && <s style={{ color: '#94a3b8' }}>₹{x.origPrice}</s>} ₹{x.price}</span>
+                  <b>₹{Number(x.price) * Number(x.qty)}</b>
+                </div>
+              )
+            })}
             <hr />
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Subtotal</span><span>₹{lastBill.subtotal}</span></div>
             {lastBill.discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b' }}><span>Discount</span><span>-₹{lastBill.discount}</span></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18, marginTop: 4 }}><b>Total</b><b>₹{lastBill.total}</b></div>
-            {lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 && (
+            {lastBill.cashPart > 0 && lastBill.creditPart > 0 && (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#16a34a', marginTop: 6 }}><span>💵 Cash Diya</span><b>₹{lastBill.cashPart}</b></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#dc2626' }}><span>🔴 Udhaar Baki</span><b>₹{lastBill.creditPart}</b></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: lastBill.mode === 'cashupi' ? '#7c3aed' : '#dc2626' }}>
+                  <span>{lastBill.mode === 'cashupi' ? (upiPaid ? '📷 UPI Diya' : '📷 UPI Baki') : '🔴 Udhaar Baki'}</span>
+                  <b>₹{lastBill.mode === 'cashupi' && upiPaid ? paidAmt : lastBill.creditPart}</b>
+                </div>
               </>
             )}
             {lastBill.customer !== 'Walk-in Customer' && !cancelled && (
@@ -779,7 +872,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                   {due > 0 ? (
                     <>
                       <div style={{ fontSize: 14, fontWeight: 'bold' }}>📷 Scan karke ₹{due} do</div>
-                      <div style={{ fontSize: 12, color: '#64748b' }}>{qrMode === 'custom' ? `Marzi ki rakam, baaki ₹${Number(lastBill.newBaki || 0) - due} baad me` : qrMode === 'bill' && due < Number(lastBill.newBaki || 0) ? 'Sirf is bill ka' : 'Purana baki milake kul'}</div>
+                      <div style={{ fontSize: 12, color: '#64748b' }}>{qrMode === 'custom' ? `Marzi ki rakam, baaki ₹${Number(lastBill.newBaki || 0) - due} baad me` : qrMode === 'bill' && due < Number(lastBill.newBaki || 0) ? (lastBill.mode === 'cashupi' ? 'Cash ke baad baaki hissa' : 'Sirf is bill ka') : 'Purana baki milake kul'}</div>
                       <img
                         className="qr-box"
                         src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=8&data=${encodeURIComponent(upiLink)}`}
@@ -797,18 +890,17 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               )
             })()}
 
-            <p style={{ textAlign: 'center', fontSize: 12, marginTop: 12 }}>Payment: {cancelled ? '❌ BILL CANCEL HO GAYA' : upiPaid ? `UPI ✅ PAID ₹${paidAmt || lastBill.total}` : lastBill.mode === 'upi' ? 'UPI 📷 Paise Baki' : lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 ? 'Partial - Cash + Credit' : lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
+            <p style={{ textAlign: 'center', fontSize: 12, marginTop: 12 }}>Payment: {cancelled ? '❌ BILL CANCEL HO GAYA' : upiPaid ? (lastBill.mode === 'cashupi' ? `Cash ₹${lastBill.cashPart} + UPI ₹${paidAmt} ✅ PAID` : `UPI ✅ PAID ₹${paidAmt || lastBill.total}`) : lastBill.mode === 'cashupi' ? `Cash ₹${lastBill.cashPart} ✅ + UPI ₹${lastBill.creditPart} 📷 Baki` : lastBill.mode === 'upi' ? 'UPI 📷 Paise Baki' : lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 ? 'Partial - Cash + Credit' : lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
           </div>
 
           <div className="no-print slide-up" style={{ maxWidth: 400, margin: '0 auto', width: '100%', display: 'grid', gap: 10 }}>
 
-            {/* ⭐ QR kitne ka bane: aaj ka, kul baki, ya marzi ki rakam */}
             {!upiPaid && !cancelled && (lastBill.shopUpi || shopUpi) && Number(lastBill.newBaki || 0) > 0 && (
               <div className="slide-up" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 'bold', marginBottom: 8 }}>📷 QR kitne ka banau?</div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                   <button onClick={() => setQrMode('bill')} className="qr-choice" style={{ padding: '12px 4px', borderRadius: 10, border: '1px solid #ddd', fontWeight: 'bold', fontSize: 12.5, background: qrMode === 'bill' ? '#7c3aed' : '#fff', color: qrMode === 'bill' ? '#fff' : '#0f172a' }}>
-                    Sirf Aaj Ka<br />₹{Math.min(Number(lastBill.total || 0), Number(lastBill.newBaki || 0))}
+                    {lastBill.mode === 'cashupi' ? 'Baaki Hissa' : 'Sirf Aaj Ka'}<br />₹{Math.min(Number(lastBill.cashPart) > 0 && Number(lastBill.creditPart) > 0 ? Number(lastBill.creditPart) : Number(lastBill.total || 0), Number(lastBill.newBaki || 0))}
                   </button>
                   <button onClick={() => setQrMode('total')} className="qr-choice" style={{ padding: '12px 4px', borderRadius: 10, border: '1px solid #ddd', fontWeight: 'bold', fontSize: 12.5, background: qrMode === 'total' ? '#7c3aed' : '#fff', color: qrMode === 'total' ? '#fff' : '#0f172a' }}>
                     Kul Baki<br />₹{lastBill.newBaki}
@@ -842,8 +934,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 )}
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 8, lineHeight: 1.6 }}>
                   {qrMode === 'bill'
-                    ? Number(lastBill.newBaki) > Number(lastBill.total)
-                      ? `Purana baki ₹${Number(lastBill.newBaki) - Number(lastBill.total)} waise hi rahega`
+                    ? Number(lastBill.newBaki) > qrAmount(lastBill)
+                      ? `Baaki ₹${Number(lastBill.newBaki) - qrAmount(lastBill)} waise hi rahega`
                       : 'Poora bill kat jayega'
                     : qrMode === 'total'
                       ? 'Purana baki bhi kat jayega, hisaab saaf ho jayega'
@@ -859,7 +951,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 <button onClick={confirmUpiPaid} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: 15, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 14, opacity: qrAmount(lastBill) > 0 ? 1 : 0.55 }}>
                   ✅ Paise Aa Gaye<br /><small>{qrAmount(lastBill) > 0 ? `₹${qrAmount(lastBill)}` : 'Rakam likho'}</small>
                 </button>
-                <button onClick={() => alert('🔴 Theek hai, bill udhaar me hi rahega. QR wala bill WhatsApp par bhej do, graahak ghar se de dega.')} className="btn-hover" style={{ background: '#fff', color: '#dc2626', padding: 15, borderRadius: 12, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14 }}>
+                <button onClick={() => alert(lastBill.mode === 'cashupi' ? `🔴 Theek hai, cash ₹${lastBill.cashPart} hisaab me chadh gaya hai aur ₹${lastBill.creditPart} udhaar me rahega. QR wala bill WhatsApp par bhej do.` : '🔴 Theek hai, bill udhaar me hi rahega. QR wala bill WhatsApp par bhej do, graahak ghar se de dega.')} className="btn-hover" style={{ background: '#fff', color: '#dc2626', padding: 15, borderRadius: 12, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14 }}>
                   ❌ Nahi Aaye, Udhaar
                 </button>
               </div>
@@ -867,6 +959,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             {upiPaid && !cancelled && (
               <div className="slide-up" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: 12, borderRadius: 12, textAlign: 'center', fontWeight: 'bold', fontSize: 14, lineHeight: 1.6 }}>
                 ✅ UPI se ₹{paidAmt || lastBill.total} mil gaye, hisaab me jama ho gaya
+                {lastBill.mode === 'cashupi' && <><br /><small>💵 Cash ₹{lastBill.cashPart} + 📷 UPI ₹{paidAmt} = ₹{Number(lastBill.cashPart) + Number(paidAmt)}</small></>}
                 {Number(lastBill.newBaki || 0) > 0 && <><br /><small style={{ color: '#dc2626' }}>Ab bhi baki hai ₹{lastBill.newBaki}</small></>}
               </div>
             )}
@@ -942,52 +1035,57 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
             <div className="guide-head">🛒 Step 3 - Cart Aur Bill</div>
             <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🛒 2. Cart & Bill</b> me sirf wahi saaman dikhega jo tumne add kiya hai. <b>−</b> aur <b>+</b> se ginti ghatao badhao, ya beech wale khane me seedha number likh do. Galat saaman aa gaya toh <b>✕ Remove</b> dabao. Stock se zyada ginti nahi jayegi, app rok dega.</div></div>
-            <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Discount</b> dena hai toh rakam likh do, total apne aap ghat jayega. Bill par discount alag se dikhega, graahak ko lagega chhoot mili.</div></div>
-            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab teen button hai, graahak kaise de raha hai wo chuno. <b>💵 Cash</b> matlab paise haath me mil gaye. <b>📷 UPI</b> matlab QR scan karke dega. <b>🔴 Credit</b> matlab udhaar jayega.</div></div>
+            <div className="guide-step"><div className="guide-num price-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏷️ Daam badalna hai?</b> Ginti ke baad <b>× ₹</b> wala peela khana hai, usme naya daam likh do. Jaise purana graahak hai, ₹50 ki jagah ₹45. Ye daam <b>sirf is bill ke liye</b> hoga, Stock wala asli daam waise hi rahega, agle graahak ko ₹50 hi lagega. Daam badalte hi wo hissa peela ho jayega aur neeche likha aayega kitni chhoot hui. Galti se badal diya toh <b>↩️ Asli ₹50</b> dabao, purana daam wapas aa jayega. Bill par bhi asli daam kata hua dikhega, graahak ko lagega chhoot mili.</div></div>
+            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Discount</b> dena hai toh rakam likh do, total apne aap ghat jayega. Bill par discount alag se dikhega, graahak ko lagega chhoot mili. Daam badalna aur discount dono ek saath bhi chal sakte hai.</div></div>
+            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab <b>chaar</b> button hai, graahak kaise de raha hai wo chuno. <b>💵 Cash</b> matlab paise haath me mil gaye. <b>📷 UPI</b> matlab poora QR se dega. <b>💵+📷 Cash+UPI</b> matlab aadha cash aadha QR se. <b>🔴 Credit</b> matlab udhaar jayega.</div></div>
 
             <div className="guide-head">💵 Cash Wala Bill</div>
-            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cash chuno aur <b>✅ Complete Bill</b> dabao. Stock ghat jayega aur bill ban jayega. Graahak ka purana baki <b>waise hi rahega</b>, cash bill se baki nahi ghat-ta. Ye jaan bujh ke hai, warna purana udhaar apne aap saaf ho jata.</div></div>
+            <div className="guide-step"><div className="guide-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cash chuno aur <b>✅ Complete Bill</b> dabao. Stock ghat jayega aur bill ban jayega. Graahak ka purana baki <b>waise hi rahega</b>, cash bill se baki nahi ghat-ta. Ye jaan bujh ke hai, warna purana udhaar apne aap saaf ho jata.</div></div>
 
             <div className="guide-head">🔴 Credit (Udhaar) Wala Bill</div>
-            <div className="guide-step"><div className="guide-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Credit chuno toh laal dabba khulega: <b>Abhi kitna cash de raha hai?</b> Kuch nahi diya toh khaali chhod do, poora udhaar chadh jayega. Aadha diya toh utna likh do, jaise bill ₹500 ka hai aur ₹200 diye, toh ₹200 cash aur ₹300 udhaar likha jayega. Neeche dono rakam alag alag dikhegi.</div></div>
-            <div className="guide-step"><div className="guide-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Udhaar ke liye graahak ka naam hona zaroori hai. Walk-in par bina naam number ke udhaar nahi katega, app rok dega. Kyunki bina naam ke udhaar diya toh vasool kisse karoge.</div></div>
+            <div className="guide-step"><div className="guide-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Credit chuno toh laal dabba khulega: <b>Abhi kitna cash de raha hai?</b> Kuch nahi diya toh khaali chhod do, poora udhaar chadh jayega. Aadha diya toh utna likh do, jaise bill ₹500 ka hai aur ₹200 diye, toh ₹200 cash aur ₹300 udhaar likha jayega. Neeche dono rakam alag alag dikhegi.</div></div>
+            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Udhaar ke liye graahak ka naam hona zaroori hai. Walk-in par bina naam number ke udhaar nahi katega, app rok dega. Kyunki bina naam ke udhaar diya toh vasool kisse karoge.</div></div>
 
             <div className="guide-head">📷 UPI Aur QR Wala Bill</div>
-            <div className="guide-step"><div className="guide-num upi-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📷 UPI</b> chuno aur <b>Bill Banao aur QR Dikhao</b> dabao. Bill ban jayega aur us par bada sa <b>QR</b> dikhega. Graahak apne phone ke camera ya GPay, PhonePe se scan karega, rakam aur naam pehle se bhara milega, use sirf PIN daalna hai.</div></div>
-            <div className="guide-step"><div className="guide-num upi-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Scan karne par graahak ko <b>tumhara asli naam</b> dikhega, dukaan ka naam nahi. Naam bank se aata hai, QR se nahi. Graahak ko pehle bata diya karo ki mera naam aayega, warna wo ruk jayega ki galat jagah ja raha hai.</div></div>
-            <div className="guide-step"><div className="guide-num upi-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>QR kitne ka banau?</b> Bill ke neeche ab <b>teen</b> button aayenge: <b>Sirf Aaj Ka</b>, <b>Kul Baki</b> aur <b>✏️ Marzi Ki Rakam</b>. Graahak bole aaj ka hi dunga, purana baad me, toh <b>Sirf Aaj Ka</b> dabao. Poora dena chahe toh <b>Kul Baki</b> dabao, hisaab saaf ho jayega. UPI bill par pehle <b>Sirf Aaj Ka</b> chuna rehta hai, Credit bill par pehle <b>Kul Baki</b>.</div></div>
-            <div className="guide-step"><div className="guide-num upi-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Marzi Ki Rakam</b> graahak bole "₹900 me se abhi ₹500 de deta hu, baaki kal" toh ye dabao aur khane me <b>500</b> likh do. QR ₹500 ka ban jayega, bill par bhi likha aayega ki baaki ₹400 baad me. Neeche ₹100, ₹200, ₹500, ₹1000 ke button bhi hai, tap karte hi rakam bhar jayegi. Kul dene se zyada likh diya toh QR kul baki ka hi banega, app bata bhi dega.</div></div>
-            <div className="guide-step"><div className="guide-num upi-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise aa jaye toh tumhare phone par bank ka message aayega. Tab <b>✅ Paise Aa Gaye</b> dabao. Utna hi hisaab me jama hoga jitna QR ka tha, bill par <b>PAID</b> likh jayega aur QR gayab ho jayega. Marzi ki rakam di hai toh baaki bacha hua neeche laal me dikhega. <b>Message dekhe bina ye button mat dabana.</b></div></div>
-            <div className="guide-step"><div className="guide-num upi-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise na aaye, graahak bole baad me dunga, toh <b>❌ Nahi Aaye, Udhaar</b> dabao. Bill udhaar me hi rahega, hisaab bigdega nahi. QR wala bill WhatsApp par bhej do, ghar se de dega. Yehi is system ki sabse badi baat hai: <b>jab tak tum khud na dabao, app paise mile hue nahi manega.</b></div></div>
-            <div className="guide-step"><div className="guide-num upi-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>₹2,000 se zyada</b> ka QR hai toh graahak ko <b>camera se</b> scan karwao. Bill ki tasveer gallery se utha ke scan karne par ₹2,000 se zyada nahi jata, app "invalid" bol deta hai. Bill par ye baat likhi bhi aayegi.</div></div>
-            <div className="guide-step"><div className="guide-num upi-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI ID daali hi nahi hai toh QR nahi banega aur app bata dega. <b>Shop Setup</b> me jaake dukaan Edit karo aur baingani dabbe me apni UPI ID daal do, jaise <b>run4ravish@hdfcbank</b>. Ek baar daal di toh har bill par apne aap aayegi.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📷 UPI</b> chuno aur <b>Bill Banao aur QR Dikhao</b> dabao. Bill ban jayega aur us par bada sa <b>QR</b> dikhega. Graahak apne phone ke camera ya GPay, PhonePe se scan karega, rakam aur naam pehle se bhara milega, use sirf PIN daalna hai.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Scan karne par graahak ko <b>tumhara asli naam</b> dikhega, dukaan ka naam nahi. Naam bank se aata hai, QR se nahi. Graahak ko pehle bata diya karo ki mera naam aayega, warna wo ruk jayega ki galat jagah ja raha hai.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>QR kitne ka banau?</b> Bill ke neeche <b>teen</b> button aayenge: <b>Sirf Aaj Ka</b>, <b>Kul Baki</b> aur <b>✏️ Marzi Ki Rakam</b>. Graahak bole aaj ka hi dunga, purana baad me, toh <b>Sirf Aaj Ka</b> dabao. Poora dena chahe toh <b>Kul Baki</b> dabao, hisaab saaf ho jayega. UPI aur Cash+UPI bill par pehle <b>Sirf Aaj Ka</b> chuna rehta hai, Credit bill par pehle <b>Kul Baki</b>.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Marzi Ki Rakam</b> graahak bole "₹900 me se abhi ₹500 de deta hu, baaki kal" toh ye dabao aur khane me <b>500</b> likh do. QR ₹500 ka ban jayega, bill par bhi likha aayega ki baaki ₹400 baad me. Neeche ₹100, ₹200, ₹500, ₹1000 ke button bhi hai, tap karte hi rakam bhar jayegi. Kul dene se zyada likh diya toh QR kul baki ka hi banega, app bata bhi dega.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise aa jaye toh tumhare phone par bank ka message aayega. Tab <b>✅ Paise Aa Gaye</b> dabao. Utna hi hisaab me jama hoga jitna QR ka tha, bill par <b>PAID</b> likh jayega aur QR gayab ho jayega. Marzi ki rakam di hai toh baaki bacha hua neeche laal me dikhega. <b>Message dekhe bina ye button mat dabana.</b></div></div>
+            <div className="guide-step"><div className="guide-num upi-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise na aaye, graahak bole baad me dunga, toh <b>❌ Nahi Aaye, Udhaar</b> dabao. Bill udhaar me hi rahega, hisaab bigdega nahi. QR wala bill WhatsApp par bhej do, ghar se de dega. Yehi is system ki sabse badi baat hai: <b>jab tak tum khud na dabao, app paise mile hue nahi manega.</b></div></div>
+            <div className="guide-step"><div className="guide-num upi-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>₹2,000 se zyada</b> ka QR hai toh graahak ko <b>camera se</b> scan karwao. Bill ki tasveer gallery se utha ke scan karne par ₹2,000 se zyada nahi jata, app "invalid" bol deta hai. Bill par ye baat likhi bhi aayegi.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI ID daali hi nahi hai toh QR nahi banega aur app bata dega. <b>Shop Setup</b> me jaake dukaan Edit karo aur baingani dabbe me apni UPI ID daal do, jaise <b>run4ravish@hdfcbank</b>. Ek baar daal di toh har bill par apne aap aayegi.</div></div>
+
+            <div className="guide-head">💵+📷 Aadha Cash Aadha UPI</div>
+            <div className="guide-step"><div className="guide-num upi-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak bole "₹200 cash hai, baaki QR se de deta hu" toh <b>💵+📷 Cash+UPI</b> wala button dabao. Neeche dabba khulega, <b>cash kitna diya</b> wo likh do. Baaki rakam apne aap nikal aayegi, jaise bill ₹500 ka hai toh cash ₹200 aur QR ₹300.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">25</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bill Banao</b> dabate hi cash wala hissa hisaab me chadh jayega aur <b>baaki hisse ka QR</b> bill par dikhega. Graahak scan karke de, phir <b>✅ Paise Aa Gaye</b> dabao. Bill par dono line alag dikhegi: cash kitna, UPI kitna. Paise na aaye toh QR wala hissa udhaar me rahega, cash wala hisaab bigdega nahi. Cash bilkul nahi diya toh sirf <b>📷 UPI</b> chuno, poora cash diya toh sirf <b>💵 Cash</b> chuno, app rok dega.</div></div>
 
             <div className="guide-head">↩️ Maal Wapas Aaye Toh</div>
-            <div className="guide-step"><div className="guide-num ret-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Teen tab ke neeche <b>↩️ Maal Wapas Aaya / Badalna Hai</b> wala narangi button hai. Dabane se narangi dabba khulega. Pehle upar <b>graahak chun lena</b> agar udhaar ghatana hai, warna app rok dega.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman dhoondh ke us par <b>tap</b> karo, wo narangi ho jayega aur ✅ lag jayega. Phir <b>−</b> aur <b>+</b> se batao kitna wapas aaya. Saamne kul rakam dikh jayegi.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">25</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab teen me se ek chuno. <b>💵 Cash Wapas</b> matlab graahak ko paise wapas diye, aaj ki cash bikri ghat jayegi taaki raat ko Cash Milan me galla mil jaye. <b>🔴 Udhaar Ghatao</b> matlab maal udhaar liya tha, ab uska baki ghat jayega. <b>🔄 Badal Do</b> matlab maal badal ke dusra diya, paise ka hisaab nahi badlega.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">26</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Maal sahi hai</b> wala nishan laga rehne do toh <b>stock badh jayega</b>. Maal kharab hai, phata hai ya khula hai toh nishan hata do, stock nahi badhega, sirf hisaab katega. Kharab maal stock me chadha diya toh baad me bikega nahi aur stock galat dikhega.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">27</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak ka baki return se kam hai toh app pehle <b>chetavni</b> dega ki baki ulta ho jayega, matlab tumhe use paise dene hai. Soch ke haan karna.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">28</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Badal ke dusra saaman diya hai toh us dusre saaman ka <b>bill alag se kaatna</b> padega, warna uska stock nahi ghatega. Return sirf wapas aaya maal sambhalta hai.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>History me return <b>narangi rang</b> me <b>↩️ Maal Wapas</b> likha dikhega, taaki pata chale ye bikri nahi thi, maal wapas aaya tha.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">26</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Teen tab ke neeche <b>↩️ Maal Wapas Aaya / Badalna Hai</b> wala narangi button hai. Dabane se narangi dabba khulega. Pehle upar <b>graahak chun lena</b> agar udhaar ghatana hai, warna app rok dega.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">27</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman dhoondh ke us par <b>tap</b> karo, wo narangi ho jayega aur ✅ lag jayega. Phir <b>−</b> aur <b>+</b> se batao kitna wapas aaya. Saamne kul rakam dikh jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">28</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab teen me se ek chuno. <b>💵 Cash Wapas</b> matlab graahak ko paise wapas diye, aaj ki cash bikri ghat jayegi taaki raat ko Cash Milan me galla mil jaye. <b>🔴 Udhaar Ghatao</b> matlab maal udhaar liya tha, ab uska baki ghat jayega. <b>🔄 Badal Do</b> matlab maal badal ke dusra diya, paise ka hisaab nahi badlega.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Maal sahi hai</b> wala nishan laga rehne do toh <b>stock badh jayega</b>. Maal kharab hai, phata hai ya khula hai toh nishan hata do, stock nahi badhega, sirf hisaab katega. Kharab maal stock me chadha diya toh baad me bikega nahi aur stock galat dikhega.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak ka baki return se kam hai toh app pehle <b>chetavni</b> dega ki baki ulta ho jayega, matlab tumhe use paise dene hai. Soch ke haan karna.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Badal ke dusra saaman diya hai toh us dusre saaman ka <b>bill alag se kaatna</b> padega, warna uska stock nahi ghatega. Return sirf wapas aaya maal sambhalta hai.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">32</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>History me return <b>narangi rang</b> me <b>↩️ Maal Wapas</b> likha dikhega, taaki pata chale ye bikri nahi thi, maal wapas aaya tha.</div></div>
 
             <div className="guide-head">❌ Galat Bill Kat Gaya Toh</div>
-            <div className="guide-step"><div className="guide-num cancel-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat graahak chun liya, galat saaman chala gaya, ya graahak ne mana kar diya, toh bill ke neeche <b>❌ Galat Bill Kat Gaya? Cancel Karo</b> wala button dabao. App pehle poora bill dikha ke poochhega, pakka hai ya nahi.</div></div>
-            <div className="guide-step"><div className="guide-num cancel-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haan karte hi <b>saara stock wapas badh jayega</b> aur hisaab ulta ho jayega. Udhaar chadha tha toh ghat jayega, cash bill tha toh aaj ki bikri ghat jayegi taaki raat ko galla mil jaye. Bill par badi si laal <b>CANCEL</b> ki mohar lag jayegi.</div></div>
-            <div className="guide-step"><div className="guide-num cancel-num">32</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI ke paise aa chuke hai aur phir cancel kiya, toh wo bhi ulte ho jayenge. Matlab graahak ko paise <b>wapas karne padenge</b>, app pehle bata dega. Cash liya tha toh wo bhi wapas karna hai, app sirf hisaab theek karega, paise tumhe dene hai.</div></div>
-            <div className="guide-step"><div className="guide-num cancel-num">33</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cancel sirf <b>abhi kate hue bill</b> ka hota hai, jo saamne dikh raha hai. Naya bill bana liya ya page band kar diya toh purana bill cancel nahi hoga. Tab <b>↩️ Return</b> se maal wapas karke hisaab theek karna padega. History me cancel <b>saleti rang</b> me kata hua dikhega, taaki baad me pata chale bill kata tha aur cancel hua tha.</div></div>
+            <div className="guide-step"><div className="guide-num cancel-num">33</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat graahak chun liya, galat saaman chala gaya, ya graahak ne mana kar diya, toh bill ke neeche <b>❌ Galat Bill Kat Gaya? Cancel Karo</b> wala button dabao. App pehle poora bill dikha ke poochhega, pakka hai ya nahi.</div></div>
+            <div className="guide-step"><div className="guide-num cancel-num">34</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haan karte hi <b>saara stock wapas badh jayega</b> aur hisaab ulta ho jayega. Udhaar chadha tha toh ghat jayega, cash bill tha toh aaj ki bikri ghat jayegi taaki raat ko galla mil jaye. Bill par badi si laal <b>CANCEL</b> ki mohar lag jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num cancel-num">35</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI ke paise aa chuke hai aur phir cancel kiya, toh wo bhi ulte ho jayenge. Matlab graahak ko paise <b>wapas karne padenge</b>, app pehle bata dega. Cash liya tha toh wo bhi wapas karna hai, app sirf hisaab theek karega, paise tumhe dene hai.</div></div>
+            <div className="guide-step"><div className="guide-num cancel-num">36</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cancel sirf <b>abhi kate hue bill</b> ka hota hai, jo saamne dikh raha hai. Naya bill bana liya ya page band kar diya toh purana bill cancel nahi hoga. Tab <b>↩️ Return</b> se maal wapas karke hisaab theek karna padega. History me cancel <b>saleti rang</b> me kata hua dikhega, taaki baad me pata chale bill kata tha aur cancel hua tha.</div></div>
 
             <div className="guide-head">📤 Bill Bhejna</div>
-            <div className="guide-step"><div className="guide-num">34</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📤 Bill Share Karo (Photo)</b> dabane se bill ki tasveer banegi aur phone ka share wala dabba khulega. WhatsApp chuno, graahak chuno, bhej do. QR bhi usi tasveer me hoga. Laptop par tasveer download ho jayegi.</div></div>
-            <div className="guide-step"><div className="guide-num">35</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 WhatsApp par Bill Bhejo (Likha Hua)</b> se hisaab likha hua jayega, saaman, total, purana baki, kul dena hai, aur UPI ID bhi. Marzi ki rakam chuni hai toh wahi rakam jayegi. Number nahi hai toh neeche khana aa jayega, waha daal ke bhej do.</div></div>
-            <div className="guide-step"><div className="guide-num">36</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Paise milne ke baad</b> bill bhejna sahi hai, us par PAID likha jayega. Pehle bhej diya toh graahak ke paas baki wala bill jayega aur wo sochega paise dene hai, jabki de chuka hai. Udhaar wale me ulta hai, waha baki wala bill hi bhejna hai taaki use yaad rahe.</div></div>
-            <div className="guide-step"><div className="guide-num">37</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🖨️ Print Bill</b> se sirf bill chhapega, poora page nahi. <b>➕ Naya Bill Banao</b> dabane se sab saaf hoke pehle hisse par aa jaoge.</div></div>
+            <div className="guide-step"><div className="guide-num">37</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📤 Bill Share Karo (Photo)</b> dabane se bill ki tasveer banegi aur phone ka share wala dabba khulega. WhatsApp chuno, graahak chuno, bhej do. QR bhi usi tasveer me hoga. Laptop par tasveer download ho jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num">38</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 WhatsApp par Bill Bhejo (Likha Hua)</b> se hisaab likha hua jayega, saaman, total, purana baki, kul dena hai, aur UPI ID bhi. Daam badla tha toh asli daam bhi likha jayega. Marzi ki rakam chuni hai toh wahi rakam jayegi. Number nahi hai toh neeche khana aa jayega, waha daal ke bhej do.</div></div>
+            <div className="guide-step"><div className="guide-num">39</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Paise milne ke baad</b> bill bhejna sahi hai, us par PAID likha jayega. Pehle bhej diya toh graahak ke paas baki wala bill jayega aur wo sochega paise dene hai, jabki de chuka hai. Udhaar wale me ulta hai, waha baki wala bill hi bhejna hai taaki use yaad rahe.</div></div>
+            <div className="guide-step"><div className="guide-num">40</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🖨️ Print Bill</b> se sirf bill chhapega, poora page nahi. <b>➕ Naya Bill Banao</b> dabane se sab saaf hoke pehle hisse par aa jaoge.</div></div>
 
             <div className="guide-head">📜 History</div>
-            <div className="guide-step"><div className="guide-num">38</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📜 3. Purchase History</b> me chune hue graahak ka poora hisaab dikhega, tareekh aur time ke saath. <b>Hara</b> matlab cash sale, <b>laal</b> matlab udhaar, <b>baingani</b> matlab UPI se jama hua, <b>narangi</b> matlab maal wapas aaya, <b>saleti kata hua</b> matlab bill cancel hua. Walk-in chuna hai toh bina naam walon ke bill dikhenge.</div></div>
+            <div className="guide-step"><div className="guide-num">41</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📜 3. Purchase History</b> me chune hue graahak ka poora hisaab dikhega, tareekh aur time ke saath. <b>Hara</b> matlab cash sale, <b>laal</b> matlab udhaar, <b>baingani</b> matlab UPI se jama hua, <b>narangi</b> matlab maal wapas aaya, <b>saleti kata hua</b> matlab bill cancel hua. Walk-in chuna hai toh bina naam walon ke bill dikhenge.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Aath baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Dus baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Bill kaatne se pehle <b>graahak ka naam</b> dekh lo. Galat naam par kat gaya toh Cancel se theek ho jayega, lekin naya bill banane se pehle karna.<br />
                 2. <b>✅ Paise Aa Gaye</b> tabhi dabao jab bank ka message aa jaye. Graahak ke kehne par mat dabana.<br />
@@ -996,7 +1094,9 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 5. Apne hi phone se apni hi UPI par paise nahi jate, app rok deta hai. Test dusre ke phone se karo.<br />
                 6. Maal wapas aaye toh <b>↩️ Return</b> se karo, jugaad se hisaab mat bigaado. Kharab maal ka stock mat badhao.<br />
                 7. <b>✏️ Marzi Ki Rakam</b> me utna hi likho jitna graahak abhi de raha hai. Paise aane par utna hi jama hoga, baaki bacha rahega.<br />
-                8. <b>❌ Cancel</b> sirf abhi kate bill ka hota hai. Paise le liye hai toh cancel ke baad wapas bhi karne hai.
+                8. <b>❌ Cancel</b> sirf abhi kate bill ka hota hai. Paise le liye hai toh cancel ke baad wapas bhi karne hai.<br />
+                9. <b>🏷️ Daam badalna</b> sirf is bill ke liye hai. Sabke liye daam badalna hai toh Stock page se badlo.<br />
+                10. <b>💵+📷 Cash+UPI</b> me cash wala hissa turant hisaab me chadh jata hai. QR ke paise na aaye toh wo hissa udhaar me rahega.
               </div>
             </div>
           </div>
