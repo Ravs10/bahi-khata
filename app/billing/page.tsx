@@ -1093,7 +1093,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               </div>
             )}
 
-            {lastBill.mode !== 'cash' && !upiPaid && !cancelled && !lastBill.purana && Number(lastBill.newBaki || 0) > 0 && (
+            {!upiPaid && !cancelled && !lastBill.purana && Number(lastBill.newBaki || 0) > 0 && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <button onClick={confirmUpiPaid} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: 15, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 14, opacity: qrAmount(lastBill) > 0 ? 1 : 0.55 }}>
                   ✅ Paise Aa Gaye<br /><small>{qrAmount(lastBill) > 0 ? `₹${qrAmount(lastBill)}` : 'Rakam likho'}</small>
