@@ -10,6 +10,8 @@ export default function ShopSetup() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [owner, setOwner] = useState('')
+  // ⭐ NAYA - Dukaan ki UPI ID, bill par QR isi se banega
+  const [upi, setUpi] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<any>(null)
   const [members, setMembers] = useState<any>({})
@@ -21,9 +23,9 @@ export default function ShopSetup() {
   const [staffRequests, setStaffRequests] = useState<any[]>([])
   const [approvals, setApprovals] = useState<any[]>([])
   const [myEmail, setMyEmail] = useState('')
-  // ⭐ NAYA - User Guide khula hai ya band
+  // ⭐ User Guide khula hai ya band
   const [showGuide, setShowGuide] = useState(false)
-  // ⭐ NAYA - Har dukaan ke Owner, Manager, Staff ke email
+  // ⭐ Har dukaan ke Owner, Manager, Staff ke email
   const [people, setPeople] = useState<any>({})
 
   async function load() {
@@ -41,7 +43,7 @@ export default function ShopSetup() {
         for (const s of data) {
           const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
           setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
-          // ⭐ NAYA - Owner samet sabke email
+          // ⭐ Owner samet sabke email
           const { data: ppl } = await supabase.rpc('get_shop_people', { p_shop: s.id })
           setPeople((prev: any) => ({ ...prev, [s.id]: ppl || [] }))
         }
@@ -59,7 +61,7 @@ export default function ShopSetup() {
       for (const s of data) {
         const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
         setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
-        // ⭐ NAYA - Owner samet sabke email
+        // ⭐ Owner samet sabke email
         const { data: ppl } = await supabase.rpc('get_shop_people', { p_shop: s.id })
         setPeople((prev: any) => ({ ...prev, [s.id]: ppl || [] }))
       }
@@ -78,22 +80,32 @@ export default function ShopSetup() {
   useEffect(() => { load() }, [])
 
   function resetForm() {
-    setName(''); setType('Kirana'); setPhone(''); setAddress(''); setOwner(''); setEditingId(null)
+    setName(''); setType('Kirana'); setPhone(''); setAddress(''); setOwner(''); setUpi(''); setEditingId(null)
+  }
+
+  // ⭐ NAYA - UPI sahi likhi hai ya nahi
+  function upiSahiHai(v: string) {
+    return /^[a-z0-9._-]{2,}@[a-z]{2,}$/i.test(v.trim())
   }
 
   async function createShop() {
     if (!isOwner) return alert('❌ Sirf Owner nayi Dukaan bana sakta hai - Tum Manager ho')
     if (!name.trim()) return alert('Dukaan ka Naam daalo')
+    // ⭐ NAYA - UPI daali hai toh pehle jaanch lo
+    const cleanUpi = upi.trim().toLowerCase()
+    if (cleanUpi && !upiSahiHai(cleanUpi)) {
+      return alert('📷 UPI ID sahi nahi lag rahi.\n\nAisi honi chahiye:\nrun4ravish@hdfcbank\n9876543210@paytm\nnaam@okhdfcbank\n\n⚠️ Galat UPI daal di toh graahak ke paise kisi aur ko chale jayenge!')
+    }
     const { data: { user } } = await supabase.auth.getUser()
     if (editingId) {
-      const { error } = await supabase.from('shops').update({ shop_name: name, shop_type: type, phone, address, owner_name: owner }).eq('id', editingId).eq('owner_id', user?.id)
+      const { error } = await supabase.from('shops').update({ shop_name: name, shop_type: type, phone, address, owner_name: owner, upi_id: cleanUpi || null }).eq('id', editingId).eq('owner_id', user?.id)
       if (error) return alert(error.message)
-      alert(`✅ ${name} Update ho gayi!`)
+      alert(`✅ ${name} Update ho gayi!${cleanUpi ? `\n📷 UPI: ${cleanUpi}\n\nAb Billing page par bill kaat ke apne phone se QR scan karke naam zaroor dekh lena.` : ''}`)
       resetForm(); load(); return
     }
-    const { error } = await supabase.from('shops').insert([{ shop_name: name, shop_type: type, phone, address, owner_name: owner, owner_id: user?.id }])
+    const { error } = await supabase.from('shops').insert([{ shop_name: name, shop_type: type, phone, address, owner_name: owner, upi_id: cleanUpi || null, owner_id: user?.id }])
     if (error) return alert(error.message)
-    alert(`✅ ${name} ban gayi!`)
+    alert(`✅ ${name} ban gayi!${cleanUpi ? `\n📷 UPI: ${cleanUpi}` : ''}`)
     resetForm(); load()
   }
 
@@ -105,6 +117,7 @@ export default function ShopSetup() {
     setPhone(s.phone || '')
     setAddress(s.address || '')
     setOwner(s.owner_name || '')
+    setUpi(s.upi_id || '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -130,7 +143,7 @@ export default function ShopSetup() {
     load()
   }
 
-  // ⭐ THEEK KIYA - RLS ke baad profiles seedha nahi padh sakte
+  // ⭐ RLS ke baad profiles seedha nahi padh sakte
   // Isliye email se aadmi dhoondhne ke liye function use karo
   async function findUser(mail: string) {
     const { data, error } = await supabase.rpc('find_user_by_email', { mail: mail.trim().toLowerCase() })
@@ -218,6 +231,7 @@ export default function ShopSetup() {
 
   const currentId = typeof window !== 'undefined' ? getCurrentShopId() : ''
   const pendingTotal = approvals.length + staffRequests.length
+  const upiDaaliHai = shops.filter((s: any) => s.upi_id).length
 
   return (
     <div className="shop-page">
@@ -225,32 +239,55 @@ export default function ShopSetup() {
         * { box-sizing: border-box; }
         body { margin: 0; background: #eef2f7; overflow-x: hidden; }
         .shop-page { width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px; font-family: system-ui; }
-        .shop-input { width: 100%; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid #ddd; margin-bottom: 8px; background: #fff; font-family: inherit; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
-        .shop-input:focus { outline: none; border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
+        .shop-input { width: 100%; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid #ddd; margin-bottom: 8px; background: #fff; font-family: inherit; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
+        .shop-input:hover { border-color: #94a3b8; }
+        .shop-input:focus { outline: none; border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); transform: translateY(-1px); }
+        .upi-input:focus { border-color: #7c3aed !important; box-shadow: 0 0 0 3px rgba(124,58,237,0.2) !important; }
         .shop-layout { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
         .shop-left, .shop-right { min-width: 0; }
         .shop-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
         .form-2 { display: grid; grid-template-columns: 1fr; gap: 0; }
         .staff-row { display: flex; gap: 8px; flex-wrap: wrap; }
         .staff-row > * { flex: 1 1 100%; min-width: 0; }
-        .shop-card { transition: all 0.25s ease; }
-        .shop-card:hover { transform: translateY(-3px); box-shadow: 0 12px 26px rgba(0,0,0,0.13); }
-        .shop-btn { transition: all 0.18s ease; font-family: inherit; }
-        .shop-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 8px 18px rgba(0,0,0,0.16); }
+        .shop-card { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+        .shop-card:hover { transform: translateY(-4px); box-shadow: 0 16px 32px rgba(15,23,42,0.14); }
+        .shop-btn { transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease; font-family: inherit; }
+        .shop-btn:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 10px 22px rgba(15,23,42,0.18); }
         .shop-btn:active { transform: scale(0.95); }
         .shop-actions { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
         .shop-actions > * { flex: 1 1 auto; text-align: center; white-space: nowrap; }
-        .member-row { transition: all 0.2s ease; }
-        .member-row:hover { filter: brightness(0.97); transform: translateX(2px); }
+        .member-row { transition: filter 0.2s ease, transform 0.2s ease; }
+        .member-row:hover { filter: brightness(0.97); transform: translateX(3px); }
         .break-text { word-break: break-word; overflow-wrap: anywhere; }
-        @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes popIn { 0% { opacity: 0; transform: scale(0.92); } 100% { opacity: 1; transform: scale(1); } }
-        .anim { animation: fadeUp 0.35s ease; }
-        .slide-up { animation: slideUp 0.35s ease both; }
-        .pop-in { animation: popIn 0.25s ease; }
-        .guide-step { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px dashed #e2e8f0; }
-        .guide-num { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 14px; }
+        .back-link { transition: all 0.2s ease; display: inline-block; }
+        .back-link:hover { transform: translateX(-3px); color: #16a34a !important; }
+
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes popIn { 0% { opacity: 0; transform: scale(0.9) translateY(12px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+        @keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+        @keyframes upiGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(124,58,237,0.28); } 50% { box-shadow: 0 0 0 7px rgba(124,58,237,0); } }
+        @keyframes blinkDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+        @keyframes shineMove { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+
+        .anim { animation: fadeUp 0.4s ease both; }
+        .anim-1 { animation-delay: 0.05s; } .anim-2 { animation-delay: 0.12s; }
+        .anim-3 { animation-delay: 0.19s; } .anim-4 { animation-delay: 0.26s; }
+        .slide-up { animation: slideUp 0.4s ease both; }
+        .pop-in { animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+        .floaty { display: inline-block; animation: floaty 3s ease-in-out infinite; }
+        .upi-box { animation: upiGlow 2.6s ease-in-out infinite; transition: transform 0.25s ease; }
+        .upi-box:hover { transform: translateY(-2px); }
+        .active-dot { animation: blinkDot 1.6s ease-in-out infinite; }
+        .hero-bar { background-size: 200% 200%; animation: shineMove 6s linear infinite; }
+
+        .guide-step { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px dashed #e2e8f0; transition: background 0.2s ease, padding-left 0.2s ease; border-radius: 8px; }
+        .guide-step:hover { background: #f8fafc; padding-left: 8px; }
+        .guide-num { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 14px; transition: transform 0.2s ease, background 0.2s ease; }
+        .guide-step:hover .guide-num { transform: scale(1.15) rotate(-6deg); background: #16a34a; }
+        .guide-num.upi-num { background: #7c3aed; }
+        .guide-step:hover .guide-num.upi-num { background: #5b21b6; }
+        .guide-head { font-size: 15px; font-weight: bold; margin: 18px 0 2px; color: #0f172a; }
 
         @media (max-width: 480px) {
           .shop-page { padding: 12px; }
@@ -277,25 +314,25 @@ export default function ShopSetup() {
         }
       `}</style>
 
-      <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 className="shop-title" style={{ fontSize: 26, margin: '8px 0 4px' }}>🏪 My Shops - Multi Shop</h1>
-      <p style={{ color: '#64748b', fontSize: 13, margin: 0 }}>Jitni Dukaan hai, sab yaha se chalao. Ek click me Switch karo.</p>
+      <a href="/" className="back-link" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
+      <h1 className="shop-title anim" style={{ fontSize: 26, margin: '8px 0 4px' }}><span className="floaty">🏪</span> My Shops - Multi Shop</h1>
+      <p className="anim anim-1" style={{ color: '#64748b', fontSize: 13, margin: 0 }}>Jitni Dukaan hai, sab yaha se chalao. Ek click me Switch karo. UPI daal do toh bill par QR apne aap banega.</p>
 
-      <div className="anim" style={{ background: isOwner ? '#f59e0b' : '#0284c7', color: '#fff', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', fontSize: 13, marginTop: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+      <div className="anim anim-1 hero-bar" style={{ backgroundImage: isOwner ? 'linear-gradient(90deg,#f59e0b,#f97316,#f59e0b)' : 'linear-gradient(90deg,#0284c7,#2563eb,#0284c7)', color: '#fff', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', fontSize: 13, marginTop: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
         <span className="break-text">{isOwner ? '👑 OWNER' : '👔 MANAGER'} - {myEmail}</span>
-        <span>{shops.length} Dukaan</span>
+        <span>{shops.length} Dukaan • 📷 {upiDaaliHai} me UPI</span>
       </div>
 
       {isOwner && (
-        <a href="/approvals" className="shop-btn" style={{ display: 'block', background: pendingTotal > 0 ? '#dc2626' : '#16a34a', color: '#fff', padding: 14, borderRadius: 12, fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', marginTop: 10, fontSize: 15 }}>
+        <a href="/approvals" className="shop-btn anim anim-2" style={{ display: 'block', background: pendingTotal > 0 ? '#dc2626' : '#16a34a', color: '#fff', padding: 14, borderRadius: 12, fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', marginTop: 10, fontSize: 15 }}>
           ✅ Approval {pendingTotal > 0 ? `- ${pendingTotal} Request Pending Hai, Tap Karke Dekho →` : '- Koi Request Pending nahi hai →'}
         </a>
       )}
-      {!isOwner && <p style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / Delete ke liye Owner Approval chahiye.</p>}
+      {!isOwner && <p className="anim anim-2" style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / UPI / Delete ke liye Owner Approval chahiye.</p>}
 
       {shops.length === 0 && isOwner && (
-        <div className="anim" style={{ background: '#f0fdf4', padding: 20, borderRadius: 14, marginTop: 12, border: '1px solid #bbf7d0', textAlign: 'center' }}>
-          <div style={{ fontSize: 40 }}>🏪</div>
+        <div className="anim shop-card" style={{ background: '#f0fdf4', padding: 20, borderRadius: 14, marginTop: 12, border: '1px solid #bbf7d0', textAlign: 'center' }}>
+          <div className="floaty" style={{ fontSize: 40 }}>🏪</div>
           <h3 style={{ margin: '10px 0 6px' }}>Welcome! Apni Pehli Dukaan Banao</h3>
           <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Abhi tumhari koi Dukaan nahi hai. Neeche se Apni Pehli Dukaan banao - Sirf tumhari dikhegi.</p>
         </div>
@@ -305,7 +342,7 @@ export default function ShopSetup() {
 
         <div className="shop-left">
           {isOwner && (
-            <div className="anim shop-card" style={{ background: '#fff', padding: 16, borderRadius: 14, border: editingId ? '2px solid #0f172a' : '1px solid #e2e8f0' }}>
+            <div className="anim anim-2 shop-card" style={{ background: '#fff', padding: 16, borderRadius: 14, border: editingId ? '2px solid #0f172a' : '1px solid #e2e8f0' }}>
               <h3 style={{ margin: '0 0 12px' }}>{editingId ? '✏️ Dukaan Edit Karo' : '➕ Nayi Dukaan Add Karo'}</h3>
               <input className="shop-input" placeholder="Dukaan ka Naam" value={name} onChange={e => setName(e.target.value)} />
               <div className="form-2">
@@ -318,6 +355,30 @@ export default function ShopSetup() {
                 <input className="shop-input" placeholder="Phone" value={phone} onChange={e => setPhone(e.target.value)} />
                 <input className="shop-input" placeholder="Address" value={address} onChange={e => setAddress(e.target.value)} />
               </div>
+
+              {/* ⭐ NAYA - UPI ID, bill par QR isi se banega */}
+              <div className="upi-box" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12, marginBottom: 10 }}>
+                <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 4 }}>📷 UPI ID (Bill par QR banega)</label>
+                <p style={{ margin: '0 0 8px', fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>
+                  Apni UPI ID daal do, jaise <b>run4ravish@hdfcbank</b> ya <b>9876543210@paytm</b>. Bill par QR apne aap banega aur graahak scan karke paise de dega. Nahi daalna hai toh khaali chhod do, Cash aur Credit waise hi chalega.
+                </p>
+                <input
+                  className="shop-input upi-input"
+                  style={{ marginBottom: 0, fontWeight: 'bold' }}
+                  placeholder="Ex: run4ravish@hdfcbank"
+                  value={upi}
+                  onChange={e => setUpi(e.target.value.replace(/\s/g, ''))}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                />
+                {upi && !upiSahiHai(upi) && (
+                  <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ UPI ID aisi honi chahiye: kuch@kuch, jaise run4ravish@hdfcbank</p>
+                )}
+                {upi && upiSahiHai(upi) && (
+                  <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#166534', fontWeight: 'bold', lineHeight: 1.6 }}>✅ UPI sahi lag rahi hai. Save karne ke baad Billing page par ek bill kaat ke apne phone se QR scan karke naam zaroor dekh lena.</p>
+                )}
+              </div>
+
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button onClick={createShop} className="shop-btn" style={{ flex: 1, minWidth: 140, background: editingId ? '#0f172a' : '#16a34a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{editingId ? '✅ Save Changes' : '✅ Dukaan Banao'}</button>
                 {editingId && <button onClick={resetForm} className="shop-btn" style={{ background: '#e2e8f0', padding: '14px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>❌ Cancel</button>}
@@ -325,7 +386,7 @@ export default function ShopSetup() {
             </div>
           )}
 
-          <div className="anim shop-card" style={{ background: '#fef3c7', padding: 16, borderRadius: 14, marginTop: 12, border: '1px solid #f59e0b' }}>
+          <div className="anim anim-3 shop-card" style={{ background: '#fef3c7', padding: 16, borderRadius: 14, marginTop: 12, border: '1px solid #f59e0b' }}>
             <h3 style={{ margin: '0 0 4px' }}>{isOwner ? '👔 Staff / Manager Add Karo' : '👔 Staff Recruit Karo - Owner Approval ke liye'}</h3>
             <p style={{ margin: '0 0 12px', fontSize: 12, color: '#92400e' }}>{isOwner ? 'Step 1: Staff ko bolo - Signup kare • Step 2: Email daal ke Dukaan chuno • Step 3: Add dabao' : 'Tum Staff ka Email daalo - Request Owner ke paas jayegi - Owner Approve karega tabhi Staff banega'}</p>
             <select className="shop-input" value={staffShop} onChange={e => setStaffShop(e.target.value)}>
@@ -346,7 +407,7 @@ export default function ShopSetup() {
 
         <div className="shop-right">
           {staffRequests.length > 0 && (
-            <div className="anim" style={{ background: '#fffbeb', padding: 14, borderRadius: 12, border: '1px solid #f59e0b' }}>
+            <div className="anim shop-card" style={{ background: '#fffbeb', padding: 14, borderRadius: 12, border: '1px solid #f59e0b' }}>
               <h3 style={{ margin: '0 0 8px' }}>🔔 Staff Request - Approval Pending ({staffRequests.length})</h3>
               {staffRequests.map((r: any) => (
                 <div key={r.id} className="member-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6, flexWrap: 'wrap' }}>
@@ -358,10 +419,10 @@ export default function ShopSetup() {
           )}
 
           {isOwner && approvals.length > 0 && (
-            <div className="anim" style={{ background: '#fef2f2', padding: 14, borderRadius: 12, marginTop: 12, border: '1px solid #fecaca' }}>
+            <div className="anim shop-card" style={{ background: '#fef2f2', padding: 14, borderRadius: 12, marginTop: 12, border: '1px solid #fecaca' }}>
               <h3 style={{ margin: '0 0 8px' }}>⚠️ Manager ke Kaam - Approval Chahiye ({approvals.length})</h3>
               {approvals.map((a: any) => (
-                <div key={a.id} style={{ background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6 }}>
+                <div key={a.id} className="member-row" style={{ background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 160 }}><b>{a.action_type === 'delete_shop' ? '🗑️ Dukaan Delete' : a.action_type === 'remove_staff' ? '👔 Staff Hatao' : a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || ''} - {shops.find((s: any) => s.id === a.shop_id)?.shop_name || ''}</span>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button onClick={() => approveAction(a)} className="shop-btn" style={{ background: '#16a34a', color: '#fff', padding: '6px 10px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Approve</button><button onClick={() => rejectAction(a.id)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>❌ Reject</button></div>
@@ -374,16 +435,20 @@ export default function ShopSetup() {
             </div>
           )}
 
-          <h3 style={{ margin: '16px 0 10px' }}>{isOwner ? `Meri Dukaane (${shops.length})` : `Meri Dukaan (${shops.length}) - Sirf Yehi Dikhegi`}</h3>
+          <h3 className="anim anim-3" style={{ margin: '16px 0 10px' }}>{isOwner ? `Meri Dukaane (${shops.length})` : `Meri Dukaan (${shops.length}) - Sirf Yehi Dikhegi`}</h3>
 
           <div className="shop-grid">
-            {shops.map((s: any) => (
-              <div key={s.id} className="anim shop-card" style={{ background: currentId === s.id ? '#f0fdf4' : '#fff', border: currentId === s.id ? '2px solid #16a34a' : '1px solid #e2e8f0', padding: 14, borderRadius: 12, minWidth: 0 }}>
+            {shops.map((s: any, idx: number) => (
+              <div key={s.id} className="anim shop-card" style={{ animationDelay: `${Math.min(idx, 6) * 0.07}s`, background: currentId === s.id ? '#f0fdf4' : '#fff', border: currentId === s.id ? '2px solid #16a34a' : '1px solid #e2e8f0', padding: 14, borderRadius: 12, minWidth: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                  <div className="break-text" style={{ flex: 1, minWidth: 0 }}>
-                    <b>🏪 {s.shop_name}</b> {currentId === s.id && <span style={{ background: '#16a34a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20, whiteSpace: 'nowrap' }}>● ACTIVE</span>}
+                  <div className="break-text" style={{ flex: 1, minWidth: 0, lineHeight: 1.6 }}>
+                    <b>🏪 {s.shop_name}</b> {currentId === s.id && <span style={{ background: '#16a34a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20, whiteSpace: 'nowrap' }}><span className="active-dot">●</span> ACTIVE</span>}
                     <br /><small style={{ color: '#64748b' }}>{s.shop_type} • {s.phone || 'No Phone'} • {s.address || ''}</small>
                     {s.owner_name && <><br /><small style={{ color: '#64748b' }}>👤 {s.owner_name}</small></>}
+                    <br />
+                    {s.upi_id
+                      ? <small className="break-text" style={{ color: '#7c3aed', fontWeight: 'bold' }}>📷 UPI: {s.upi_id}</small>
+                      : <small style={{ color: '#dc2626', fontWeight: 'bold' }}>📷 UPI nahi daali{isOwner ? ' - Edit karke daal do, bill par QR banega' : ' - Owner se bolo UPI daal de'}</small>}
                   </div>
                   <div className="shop-actions">
                     {currentId !== s.id ? (
@@ -399,7 +464,7 @@ export default function ShopSetup() {
                   </div>
                 </div>
 
-                {/* ⭐ NAYA - Pehle Owner, phir Manager, phir Staff, sab email ke saath */}
+                {/* ⭐ Pehle Owner, phir Manager, phir Staff, sab email ke saath */}
                 <div style={{ marginTop: 10, borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
                   <small style={{ fontWeight: 'bold', color: '#64748b' }}>👥 Is Dukaan Ke Log:</small>
                   {(() => {
@@ -434,8 +499,8 @@ export default function ShopSetup() {
         </div>
       </div>
 
-      {/* ⭐ NAYA - User Guide */}
-      <div className="anim" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 18 }}>
+      {/* ⭐ User Guide - Poora Detail Me */}
+      <div className="anim anim-4 shop-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 18 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Is Page Ka User Guide - Sab Option Samjho</b>
           <button onClick={() => setShowGuide(!showGuide)} className="shop-btn" style={{ padding: '8px 14px', borderRadius: 20, background: '#0f172a', color: '#fff', border: 'none', fontWeight: 'bold', fontSize: 12, cursor: 'pointer' }}>
@@ -443,24 +508,41 @@ export default function ShopSetup() {
           </button>
         </div>
         {showGuide && (
-          <div className="slide-up" style={{ marginTop: 8 }}>
-            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Upar wala rang wala dabba</b> batata hai tum kaun ho. <b>Peela hai toh tum Owner ho</b>, <b>neela hai toh Manager ho</b>. Saath me tumhara email aur kul kitni dukaan hai, ye bhi likha hai.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Nayi Dukaan Add Karo</b> (sirf Owner ko dikhega). Dukaan ka naam zaroor daalo, baaki sab baad me bhi bhar sakte ho. Dukaan ka type chuno, jaise Kirana ya Medical. Phir <b>✅ Dukaan Banao</b> dabao. Nayi dukaan neeche list me aa jayegi.</div></div>
-            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Switch →</b> ka matlab hai ab is dukaan me kaam karna hai. Dabate hi Dashboard khul jayega aur saara hisaab usi dukaan ka dikhega. Jis dukaan par <b>● ACTIVE</b> aur <b>✅ Yehi Active Hai</b> likha hai, tum abhi usi me ho. Bill kaatne se pehle ye zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Edit</b> (sirf Owner). Dabate hi dukaan ki jaankari upar wale dabbe me bhar jayegi aur page upar chala jayega. Naam, phone, address badal ke <b>✅ Save Changes</b> dabao. Mann badal jaye toh <b>❌ Cancel</b> dabao, kuch nahi badlega.</div></div>
+          <div className="slide-up" style={{ marginTop: 4 }}>
+
+            <div className="guide-head">🏪 Dukaan Wala Hissa</div>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala rang wala dabba batata hai tum kaun ho. <b>Peela hai toh tum Owner ho</b>, <b>neela hai toh Manager ho</b>. Saath me tumhara email, kul kitni dukaan hai aur kitni dukaan me UPI daali hai, ye bhi likha hai.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Nayi Dukaan Add Karo</b> (sirf Owner ko dikhega). Dukaan ka naam zaroor daalo, baaki sab baad me bhi bhar sakte ho. Dukaan ka type chuno, jaise Kirana ya Medical. Owner ka naam, phone aur address bhar do, ye teeno bill par chhapte hai. Phir <b>✅ Dukaan Banao</b> dabao. Nayi dukaan neeche list me aa jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Switch →</b> ka matlab hai ab is dukaan me kaam karna hai. Dabate hi Dashboard khul jayega aur saara hisaab usi dukaan ka dikhega, stock bhi, customer bhi, bill bhi. Jis dukaan par <b>● ACTIVE</b> aur <b>✅ Yehi Active Hai</b> likha hai, tum abhi usi me ho. Bill kaatne se pehle ye zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Edit</b> (sirf Owner). Dabate hi dukaan ki saari jaankari upar wale dabbe me bhar jayegi aur page apne aap upar chala jayega. Naam, phone, address, UPI, jo badalna hai badal ke <b>✅ Save Changes</b> dabao. Mann badal jaye toh <b>❌ Cancel</b> dabao, kuch nahi badlega.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🗑️ Delete</b> (Owner) ya <b>🗑️ Request</b> (Manager). Dhyaan do, dukaan delete hone par uska <b>saara data jayega</b>, stock, customer, bill, udhaar, sab. Wapas nahi aayega. Isliye pehle ek dabba khulega jo puchega pakka delete karna hai ya nahi. Manager delete nahi kar sakta, uski request Owner ke paas jayegi aur use <b>reason likhna padega</b>.</div></div>
-            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👔 Staff / Manager Add Karo.</b> Pehle us aadmi ko bolo app me <b>Signup</b> kare, bina account ke add nahi hoga. Phir yaha dukaan chuno, uska wahi email daalo jisse usne signup kiya tha, aur chuno ki wo <b>Manager</b> hoga ya <b>Staff</b>. Manager dukaan sambhal sakta hai, Staff sirf bill aur roz ka kaam karega. Phir <b>✅ Add Staff</b> dabao.</div></div>
-            <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar tum khud <b>Manager</b> ho aur naya Staff lana hai, toh button par <b>📩 Request Bhejo</b> likha aayega. Request Owner ke paas jayegi. Owner approve karega tabhi wo Staff banega.</div></div>
-            <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔔 Staff Request</b> wala peela dabba tab dikhta hai jab koi request pending ho. Owner ko <b>✅ Approve</b> aur <b>❌ Reject</b> ke button dikhenge. Manager ko sirf ye dikhega ki Owner ke jawab ka intezaar karo.</div></div>
-            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan delete karne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo.</div></div>
-            <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Kisi ko hatana ho toh uski line par <b>Remove ❌</b> dabao. Hatate hi wo us dukaan ka data nahi dekh payega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
-            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
+
+            <div className="guide-head">📷 UPI Aur QR Wala Hissa</div>
+            <div className="guide-step"><div className="guide-num upi-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>UPI ID kaha daalni hai?</b> Dukaan banate ya Edit karte time, Phone-Address ke neeche <b>baingani rang ke dabbe</b> me. Apni UPI ID likho, jaise <b>run4ravish@hdfcbank</b> ya <b>9876543210@paytm</b>. UPI ID wahi hai jo GPay, PhonePe ya Paytm me tumhare naam ke neeche likhi hoti hai. Beech me khaali jagah mat chhodo, app khud hata dega.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI likhte hi neeche bata dega ki sahi hai ya nahi. <b>Laal likha aaye</b> toh UPI galat hai, <b>hara likha aaye</b> toh sahi lag rahi hai. Galat UPI par Save dabaaoge toh app rok dega aur samjhayega. Ye isliye hai kyunki galat UPI daal di toh graahak ke paise kisi aur ke khaate me chale jayenge.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>UPI daalne ke baad kya hoga?</b> Billing page par bill kaatte time teen button aayenge: <b>💵 Cash</b>, <b>📷 UPI</b>, <b>🔴 Credit</b>. UPI chuno aur bill banao, bill par bada sa <b>QR</b> ban jayega. Graahak apne phone se scan karega toh rakam aur dukaan ka naam pehle se bhara milega, use sirf PIN daalna hai.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Paise aaye toh?</b> Tumhare phone par bank ka message aayega. Phir bill ke neeche <b>✅ Paise Aa Gaye</b> dabao, hisaab me jama ho jayega aur bill par <b>PAID</b> likh jayega. Paise na aaye toh <b>❌ Nahi Aaye, Udhaar</b> dabao, bill udhaar me hi rahega aur QR wala bill WhatsApp par bhej do, graahak ghar se de dega. Hisaab kabhi galat nahi hoga kyunki jab tak tum khud na dabao, app paise mile hue nahi manega.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Udhaar wale bill par bhi QR aata hai</b> aur usme rakam <b>kul baki</b> ki hoti hai, sirf aaj ke bill ki nahi. Purana baki ₹500 tha aur aaj ₹200 ka udhaar hua, toh QR ₹700 ka banega. Graahak ek baar me saara de dega.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke card par baingani rang me <b>📷 UPI</b> likhi dikhegi. Jis dukaan me nahi daali, waha laal rang me likha aayega ki UPI nahi daali. Do dukaan hai toh dono ki alag alag UPI daal sakte ho, bill jis dukaan ka katega QR usi ka banega.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Manager aur Staff UPI nahi badal sakte.</b> Form sirf Owner ko dikhta hai. Ye jaan bujh ke aisa hai, warna koi Staff apni UPI daal ke graahak ke paise apne khaate me le sakta hai.</div></div>
+            <div className="guide-step"><div className="guide-num upi-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI nahi daalni hai toh khaali chhod do. <b>Cash aur Credit pehle jaise hi chalega</b>, kuch nahi rukega. Baad me mann kare toh Edit karke daal dena.</div></div>
+
+            <div className="guide-head">👔 Staff Aur Manager Wala Hissa</div>
+            <div className="guide-step"><div className="guide-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👔 Staff / Manager Add Karo.</b> Pehle us aadmi ko bolo app me <b>Signup</b> kare, bina account ke add nahi hoga. Phir yaha dukaan chuno, uska wahi email daalo jisse usne signup kiya tha, aur chuno ki wo <b>Manager</b> hoga ya <b>Staff</b>. Manager dukaan sambhal sakta hai, Staff sirf bill aur roz ka kaam karega. Phir <b>✅ Add Staff</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar tum khud <b>Manager</b> ho aur naya Staff lana hai, toh button par <b>📩 Request Bhejo</b> likha aayega. Request Owner ke paas jayegi. Owner approve karega tabhi wo Staff banega.</div></div>
+            <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔔 Staff Request</b> wala peela dabba tab dikhta hai jab koi request pending ho. Owner ko <b>✅ Approve</b> aur <b>❌ Reject</b> ke button dikhenge. Manager ko sirf ye dikhega ki Owner ke jawab ka intezaar karo.</div></div>
+            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan delete karne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo.</div></div>
+            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Kisi ko hatana ho toh uski line par <b>Remove ❌</b> dabao. Hatate hi wo us dukaan ka data nahi dekh payega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
+            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
+
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
-              <div style={{ fontSize: 13.5, lineHeight: 1.75, marginTop: 6 }}>
+              <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
+              <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Manager ko sirf <b>ek dukaan</b> dikhegi, chahe Owner ki kitni bhi ho. Wo dukaan badal bhi nahi sakta.<br />
                 2. Staff add karne se pehle uska <b>Signup</b> hona zaroori hai, aur email bilkul wahi hona chahiye.<br />
-                3. Dukaan delete karna sabse khatarnak kaam hai. Galti se ho gaya toh data wapas nahi aayega.
+                3. Dukaan delete karna sabse khatarnak kaam hai. Galti se ho gaya toh data wapas nahi aayega.<br />
+                4. UPI ID daalne ke baad <b>apne phone se QR scan karke naam zaroor dekh lo</b>. Galat UPI matlab paise kisi aur ke khaate me.<br />
+                5. Bill kaatne se pehle dekh lo <b>ACTIVE dukaan</b> kaunsi hai, warna bill galat dukaan me chala jayega.
               </div>
             </div>
           </div>
@@ -470,7 +552,7 @@ export default function ShopSetup() {
       {deleteTarget && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 16 }}>
           <div className="pop-in" style={{ background: '#fff', padding: 22, borderRadius: 16, maxWidth: 380, width: '100%', textAlign: 'center' }}>
-            <div style={{ fontSize: 40 }}>⚠️</div>
+            <div className="floaty" style={{ fontSize: 40 }}>⚠️</div>
             <h3 style={{ margin: '10px 0 6px' }}>{isOwner ? 'Are you sure to delete?' : 'Owner ko Request bheju?'}</h3>
             <p className="break-text" style={{ margin: '0 0 4px', fontSize: 14 }}>🏪 <b>{deleteTarget.shop_name}</b> ko {isOwner ? 'delete kar de?' : 'delete karne ke liye Owner ko Request bheju?'}</p>
             <p style={{ margin: '0 0 16px', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Iska saara Data - Stock, Customer, Bill, Pending - Sab Delete ho jayega! Ye wapas nahi aayega!</p>
