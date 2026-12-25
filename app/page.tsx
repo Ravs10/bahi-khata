@@ -23,6 +23,8 @@ export default function Home() {
   const [noShop, setNoShop] = useState<any>(null)
   // ⭐ Plan wala dabba aakhri 30 din me, 7 din me ek baar yaad dilayega
   const [showPlanReminder, setShowPlanReminder] = useState(false)
+  // ⭐ NAYA - Kis expiry par dabba band kiya tha, expiry badli toh dabba phir dikhega
+  const [closedExpiry, setClosedExpiry] = useState('')
   // ⭐ NAYA - User Guide khula hai ya band
   const [showGuide, setShowGuide] = useState(false)
 
@@ -48,10 +50,14 @@ export default function Home() {
     const lastClosed = Number(localStorage.getItem('plan_reminder_closed_at') || 0)
     const sevenDays = 7 * 24 * 60 * 60 * 1000
     if (!lastClosed || Date.now() - lastClosed >= sevenDays) setShowPlanReminder(true)
+    setClosedExpiry(localStorage.getItem('plan_reminder_closed_expiry') || '')
   }, [])
 
   function closePlanReminder() {
     localStorage.setItem('plan_reminder_closed_at', String(Date.now()))
+    // ⭐ NAYA - Ye expiry yaad rakho, expiry badli toh dabba phir aayega
+    localStorage.setItem('plan_reminder_closed_expiry', String(planInfo?.plan_expiry || ''))
+    setClosedExpiry(String(planInfo?.plan_expiry || ''))
     setShowPlanReminder(false)
   }
 
@@ -189,6 +195,23 @@ export default function Home() {
     stopImpersonate()
   }
 
+  // ⭐ NAYA - Plan ke bache din, ek hi jagah hisaab
+  const planDiff = planInfo?.plan_expiry ? new Date(planInfo.plan_expiry).getTime() - now : 0
+  const planDaysLeft = planInfo?.plan_expiry ? Math.ceil(planDiff / (1000 * 60 * 60 * 24)) : 0
+  const planExpiryText = planInfo?.plan_expiry ? new Date(planInfo.plan_expiry).toLocaleString('en-IN') : ''
+  // ⭐ NAYA - Grace wala shabd dukaan wale ko nahi dikhega
+  const dikhneWalaPlan = planInfo?.plan === 'grace' ? 'trial' : planInfo?.plan
+  // ⭐ NAYA - Expiry badal gayi toh band kiya hua dabba phir dikhega
+  const expiryBadalGayi = !!planInfo?.plan_expiry && !!closedExpiry && closedExpiry !== String(planInfo.plan_expiry)
+  const haraDabbaDikhe = !!planInfo && planInfo.role !== 'super_admin' && (
+    planInfo.status === 'blocked' ||
+    !planInfo.plan_expiry ||
+    (planDiff > 3 * 24 * 60 * 60 * 1000 &&
+      planDiff <= 30 * 24 * 60 * 60 * 1000 &&
+      (showPlanReminder || expiryBadalGayi))
+  )
+  const laalDabbaDikhe = !!planInfo && planInfo.role !== 'super_admin' && !!planInfo.plan_expiry && planDiff > 0 && planDaysLeft <= 3
+
   if (maintenance) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -244,11 +267,14 @@ export default function Home() {
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
         @keyframes planSlide { from {opacity:0; transform: translateY(-14px) scale(0.98)} to {opacity:1; transform: translateY(0) scale(1)} }
         @keyframes planGlow { 0%,100%{box-shadow: 0 0 0 0 rgba(22,163,74,0.35)} 50%{box-shadow: 0 0 0 7px rgba(22,163,74,0)} }
+        @keyframes laalGlow { 0%,100%{box-shadow: 0 0 0 0 rgba(220,38,38,0.45)} 50%{box-shadow: 0 0 0 9px rgba(220,38,38,0)} }
         @keyframes headerGlow { 0%,100%{background-position: 0% 50%} 50%{background-position: 100% 50%} }
         @keyframes wiggle { 0%,100%{transform: rotate(0deg)} 25%{transform: rotate(-6deg)} 75%{transform: rotate(6deg)} }
         @keyframes slideUp { from {opacity:0; transform: translateY(24px)} to {opacity:1; transform: translateY(0)} }
         .plan-reminder { animation: planSlide 0.45s ease, planGlow 2.2s ease-in-out infinite; transition: all 0.25s ease; }
         .plan-reminder:hover { transform: translateY(-3px) scale(1.01); box-shadow: 0 12px 28px rgba(0,0,0,0.16); }
+        .plan-laal { animation: planSlide 0.45s ease, laalGlow 1.8s ease-in-out infinite; transition: all 0.25s ease; }
+        .plan-laal:hover { transform: translateY(-3px) scale(1.01); box-shadow: 0 12px 28px rgba(220,38,38,0.35); }
         .plan-close { transition: all 0.2s ease; }
         .plan-close:hover { transform: scale(1.25) rotate(90deg); color: #dc2626 !important; }
         .header { animation: slideDown 0.6s ease; background-size: 180% 180% !important; animation: slideDown 0.6s ease, headerGlow 9s ease infinite; }
@@ -351,24 +377,15 @@ export default function Home() {
         </a>
       )}
 
-      {/* ⭐ Hara dabba: sirf aakhri 30 din me, 7 din me ek baar */}
-      {planInfo && planInfo.role !== 'super_admin' && (
-        planInfo.status === 'blocked' ||
-        !planInfo.plan_expiry ||
-        (new Date(planInfo.plan_expiry).getTime() - now) <= 3 * 24 * 60 * 60 * 1000 ||
-        (
-          showPlanReminder &&
-          (new Date(planInfo.plan_expiry).getTime() - now) <= 30 * 24 * 60 * 60 * 1000
-        )
-      ) && (
+      {/* ⭐ Hara dabba: sirf aakhri 30 din me, 7 din me ek baar, aakhri 3 din laal dabba lega */}
+      {haraDabbaDikhe && (
         <div className="plan-reminder" style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
-          {planInfo.status !== 'blocked' && planInfo.plan_expiry &&
-            (new Date(planInfo.plan_expiry).getTime() - now) > 3 * 24 * 60 * 60 * 1000 && (
+          {planInfo.status !== 'blocked' && planInfo.plan_expiry && (
             <div style={{ textAlign: 'right', marginBottom: 2 }}>
               <button onClick={closePlanReminder} className="plan-close" style={{ background: 'transparent', border: 'none', fontSize: 16, cursor: 'pointer', color: '#64748b', padding: '2px 6px', lineHeight: 1 }}>✕</button>
             </div>
           )}
-          {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, Math.ceil((new Date(planInfo.plan_expiry).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))} Din Bache Hai - Expiry: ${planInfo.plan_expiry}` : planInfo.status === 'active' ? `✅ PAID PLAN - ${planInfo.plan} - Expiry: ${planInfo.plan_expiry}` : `🚫 BLOCKED - Admin se Contact karo`}
+          {planInfo.status === 'trial' ? `🎉 FREE TRIAL - ${Math.max(0, planDaysLeft)} Din Bache Hai - Expiry: ${planExpiryText}` : planInfo.status === 'active' ? `✅ PAID PLAN - ${dikhneWalaPlan} - ${Math.max(0, planDaysLeft)} Din Bache Hai - Expiry: ${planExpiryText}` : `🚫 BLOCKED - Admin se Contact karo`}
           {planInfo.status !== 'blocked' && (
             <a href="/pay" className="shop-btn" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>
               💰 Plan Renew / Pay Karo →
@@ -380,21 +397,16 @@ export default function Home() {
         </div>
       )}
 
-      {planInfo && planInfo.role !== 'super_admin' && planInfo.plan_expiry && (() => {
-        const diff = new Date(planInfo.plan_expiry).getTime() - now
-        const daysLeft = Math.ceil(diff / (1000 * 60 * 60 * 24))
-        if (diff <= 0) return null
-        if (daysLeft > 3) return null
-        return (
-          <div className="menu-card" style={{ background: '#dc2626', color: '#fff', padding: '14px', borderRadius: 12, marginTop: 12, textAlign: 'center' }}>
-            <div style={{ fontWeight: 'bold', fontSize: 15 }}>⚠️ PLAN KHATAM HONE WALA HAI!</div>
-            <div style={{ fontSize: 13, marginTop: 4 }}>Tera Plan {daysLeft} Din me Khatam ho jayega - {new Date(planInfo.plan_expiry).toLocaleString('en-IN')}</div>
-            <div className="blink" style={{ fontSize: 14, fontWeight: 'bold', marginTop: 6 }}>{timeLeft(planInfo.plan_expiry)}</div>
-            <a href="/pay" className="shop-btn" style={{ display: 'block', background: '#fff', color: '#dc2626', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>💰 Abhi Renew Karo - Plan Chuno →</a>
-            <div style={{ fontSize: 11, marginTop: 6, opacity: 0.9 }}>Renew nahi kiya toh App band ho jayegi!</div>
-          </div>
-        )
-      })()}
+      {/* ⭐ Laal dabba: aakhri 3 din lagataar, band nahi hoga */}
+      {laalDabbaDikhe && (
+        <div className="plan-laal" style={{ background: '#dc2626', color: '#fff', padding: '14px', borderRadius: 12, marginTop: 12, textAlign: 'center' }}>
+          <div style={{ fontWeight: 'bold', fontSize: 15 }}>⚠️ PLAN KHATAM HONE WALA HAI!</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>Tera Plan {planDaysLeft} Din me Khatam ho jayega - {planExpiryText}</div>
+          <div className="blink" style={{ fontSize: 14, fontWeight: 'bold', marginTop: 6 }}>{timeLeft(planInfo.plan_expiry)}</div>
+          <a href="/pay" className="shop-btn" style={{ display: 'block', background: '#fff', color: '#dc2626', padding: '12px', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', marginTop: 10, fontSize: 14 }}>💰 Abhi Renew Karo - Plan Chuno →</a>
+          <div style={{ fontSize: 11, marginTop: 6, opacity: 0.9 }}>Renew nahi kiya toh App band ho jayegi!</div>
+        </div>
+      )}
 
       {notices.map((n: any) => (
         <div key={n.id} className="menu-card" style={{ background: '#dc2626', color: '#fff', padding: '12px', borderRadius: 10, marginTop: 12, textAlign: 'center' }}>
@@ -500,8 +512,8 @@ export default function Home() {
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar <b>🔔 Approval Pending</b> wala safed dabba dikhe, matlab Manager ne kuch karne ki request bheji hai, jaise Staff jodna ya hatana. Tap karke haan ya na karo. Bina tumhare haan ke wo kaam nahi hoga.</div></div>
 
             <div className="guide-head">💰 Plan Wale Dabbe</div>
-            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Hara ya peela dabba plan ka hai. <b>🎉 FREE TRIAL</b> me kitne din bache hai wo likha aayega, <b>✅ PAID PLAN</b> me plan ka naam aur khatam hone ki tareekh. Ye dabba aakhri 30 din me hi dikhta hai, aur band kar do toh 7 din baad phir yaad dilayega.</div></div>
-            <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>⚠️ PLAN KHATAM HONE WALA HAI</b> aaye toh samjho 3 din se kam bache hai. Ghadi chalti hui dikhegi ki kitna time bacha hai. Ye dabba band nahi hota. <b>💰 Abhi Renew Karo</b> dabaa ke plan le lo, warna app band ho jayegi aur data nahi dikhega.</div></div>
+            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Hara ya peela dabba plan ka hai. <b>🎉 FREE TRIAL</b> me kitne din bache hai wo likha aayega, <b>✅ PAID PLAN</b> me kitne din bache hai aur khatam hone ki tareekh. Ye dabba <b>aakhri 30 din</b> me hi dikhta hai. Upar kone me <b>✕</b> dabaa ke band kar do toh <b>7 din baad</b> phir yaad dilayega. Usse pehle nahi aayega, taaki pareshan na ho.</div></div>
+            <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>⚠️ PLAN KHATAM HONE WALA HAI</b> aaye toh samjho <b>3 din ya kam</b> bache hai. Ghadi chalti hui dikhegi ki kitna time bacha hai. Ye dabba <b>band nahi hota</b>, teeno din lagataar dikhega. <b>💰 Abhi Renew Karo</b> dabaa ke plan le lo, warna app band ho jayegi aur data nahi dikhega.</div></div>
             <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>📢</b> wala notice hai jo admin ne bheja hai, koi offer ya khabar. Usme bhi time chalta dikhega ki kab tak hai.</div></div>
 
             <div className="guide-head">📊 Beech Wale Number Ke Dabbe</div>
