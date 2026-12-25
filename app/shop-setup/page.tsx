@@ -62,7 +62,7 @@ export default function ShopSetup() {
         for (const s of data) {
           const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
           setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
-          // ⭐ Owner samet sabke email
+          // ⭐ Owner samet sabke email, number aur address
           const { data: ppl } = await supabase.rpc('get_shop_people', { p_shop: s.id })
           setPeople((prev: any) => ({ ...prev, [s.id]: ppl || [] }))
         }
@@ -81,7 +81,7 @@ export default function ShopSetup() {
       for (const s of data) {
         const { data: m } = await supabase.from('shop_members').select('*, profiles: user_id (email, full_name)').eq('shop_id', s.id)
         setMembers((prev: any) => ({ ...prev, [s.id]: m || [] }))
-        // ⭐ Owner samet sabke email
+        // ⭐ Owner samet sabke email, number aur address
         const { data: ppl } = await supabase.rpc('get_shop_people', { p_shop: s.id })
         setPeople((prev: any) => ({ ...prev, [s.id]: ppl || [] }))
       }
@@ -120,6 +120,11 @@ export default function ShopSetup() {
   function phoneSahiHai(v: string) {
     const ank = v.replace(/[^0-9]/g, '')
     return ank.length >= 10 && ank.length <= 12
+  }
+
+  // ⭐ NAYA - Aadmi ka poora address ek line me
+  function pooraAddress(p: any) {
+    return [p.address, p.city, p.state, p.pincode].filter(Boolean).join(', ')
   }
 
   async function createShop() {
@@ -343,8 +348,7 @@ export default function ShopSetup() {
   // ⭐ NAYA - Bell ke number me transfer ki request bhi ginegi
   const pendingTotal = approvals.length + staffRequests.length + transferRequests.length
   const upiDaaliHai = shops.filter((s: any) => s.upi_id).length
-
-  return (
+    return (
     <div className="shop-page">
       <style>{`
         * { box-sizing: border-box; }
@@ -620,7 +624,7 @@ export default function ShopSetup() {
                   </div>
                 </div>
 
-                {/* ⭐ Pehle Owner, phir Manager, phir Staff, sab email ke saath */}
+                {/* ⭐ Pehle Owner, phir Manager, phir Staff, naam, number, email aur address ke saath */}
                 <div style={{ marginTop: 10, borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
                   <small style={{ fontWeight: 'bold', color: '#64748b' }}>👥 Is Dukaan Ke Log:</small>
                   {(() => {
@@ -632,12 +636,36 @@ export default function ShopSetup() {
                       <div key={(p.member_id || p.user_id || i) + p.role} className="member-row" style={{
                         background: p.role === 'owner' ? '#fffbeb' : p.role === 'manager' ? '#eff6ff' : '#f8fafc',
                         border: '1px solid ' + (p.role === 'owner' ? '#fde68a' : p.role === 'manager' ? '#bfdbfe' : '#e2e8f0'),
-                        padding: '7px 10px', borderRadius: 8, marginTop: 5
+                        padding: '9px 10px', borderRadius: 8, marginTop: 5
                       }}>
                         <div className="break-text" style={{ fontSize: 13, lineHeight: 1.55 }}>
                           <b>{p.role === 'owner' ? '👑 Owner:' : p.role === 'manager' ? '👔 Manager:' : '👷 Staff:'}</b>{' '}
-                          {p.full_name ? <>{p.full_name} <small style={{ color: '#64748b' }}>({p.email || 'Email nahi mila'})</small></> : (p.email || 'Email nahi mila')}
+                          {p.full_name || 'Naam nahi bhara'}
+                          {p.email && p.email === myEmail && <span style={{ background: '#16a34a', color: '#fff', fontSize: 10.5, fontWeight: 'bold', padding: '2px 7px', borderRadius: 20, marginLeft: 6, whiteSpace: 'nowrap' }}>Ye Tum Ho</span>}
                         </div>
+
+                        {/* ⭐ NAYA - Number, email aur address. Owner ko sabka, baaki ko sirf apna */}
+                        {(p.phone || p.email || pooraAddress(p)) ? (
+                          <div className="break-text" style={{ fontSize: 12.5, color: '#334155', lineHeight: 1.75, marginTop: 4 }}>
+                            {p.phone
+                              ? <div>📱 <b>{p.phone}</b></div>
+                              : <div style={{ color: '#dc2626', fontWeight: 'bold' }}>📱 Number nahi bhara ⚠️</div>}
+                            {p.email && <div>📧 {p.email}</div>}
+                            {pooraAddress(p)
+                              ? <div>🏠 {pooraAddress(p)}</div>
+                              : <div style={{ color: '#94a3b8' }}>🏠 Address nahi bhara</div>}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>🔒 Number aur address sirf Owner ko dikhta hai</div>
+                        )}
+
+                        {p.phone && p.email !== myEmail && (
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7 }}>
+                            <a href={`tel:${p.phone}`} className="shop-btn" style={{ background: '#0284c7', color: '#fff', padding: '6px 10px', borderRadius: 6, textDecoration: 'none', fontSize: 12, fontWeight: 'bold', whiteSpace: 'nowrap' }}>📞 Call Karo</a>
+                            <a href={`https://wa.me/91${p.phone}`} target="_blank" rel="noreferrer" className="shop-btn" style={{ background: '#25D366', color: '#fff', padding: '6px 10px', borderRadius: 6, textDecoration: 'none', fontSize: 12, fontWeight: 'bold', whiteSpace: 'nowrap' }}>💬 WhatsApp</a>
+                          </div>
+                        )}
+
                         {p.role !== 'owner' && p.member_id && (
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7 }}>
                             {isOwner && <button onClick={() => transferMember(p, s)} className="shop-btn" style={{ background: '#7c3aed', color: '#fff', padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 'bold', whiteSpace: 'nowrap' }}>🔄 Dusri Dukaan Bhejo</button>}
@@ -657,8 +685,7 @@ export default function ShopSetup() {
           </div>
         </div>
       </div>
-
-      {/* ⭐ User Guide - Poora Detail Me */}
+            {/* ⭐ User Guide - Poora Detail Me */}
       <div className="anim anim-4 shop-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 18 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Is Page Ka User Guide - Sab Option Samjho</b>
@@ -692,27 +719,28 @@ export default function ShopSetup() {
             <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar tum khud <b>Manager</b> ho aur naya Staff lana hai, toh button par <b>📩 Request Bhejo</b> likha aayega. Request Owner ke paas jayegi. Owner approve karega tabhi wo Staff banega.</div></div>
             <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔔 Staff Request</b> wala peela dabba tab dikhta hai jab koi request pending ho. Owner ko <b>✅ Approve</b> aur <b>❌ Reject</b> ke button dikhenge. Manager ko sirf ye dikhega ki Owner ke jawab ka intezaar karo.</div></div>
             <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan delete karne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo.</div></div>
-            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi.</div></div>
-            <div className="guide-step"><div className="guide-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
+            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Apne naam ke saamne hara <b>Ye Tum Ho</b> likha aayega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📱 Number, 📧 email aur 🏠 address.</b> Har aadmi ke naam ke neeche uska number, email aur poora address dikhega, sheher, rajya aur PIN code ke saath. <b>Owner ko apne saare Manager aur Staff ka dikhega.</b> Manager aur Staff ko sirf apna dikhega, dusre ke neeche likha aayega ki number aur address sirf Owner ko dikhta hai. Number ke neeche <b>📞 Call Karo</b> aur <b>💬 WhatsApp</b> ke button bhi hai, ek tap me baat ho jayegi. Kisi ka number khaali hai toh laal me likha aayega, use bolo <b>👤 My Profile</b> me jaake bhar de.</div></div>
+            <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
 
             <div className="guide-head">👑 Kaun Kis Dukaan Ka Hoga - Pakke Niyam</div>
-            <div className="guide-step"><div className="guide-num ppl-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Owner kisi ke neeche nahi hota.</b> Koi Owner, Manager ya Staff kisi Owner ko apni dukaan ka Manager ya Staff nahi bana sakta. Email daalte hi app rok dega aur likha aayega ki ye khud kis dukaan ka Owner hai. Ek Owner ki kai dukaan ho sakti hai, wo alag baat hai.</div></div>
-            <div className="guide-step"><div className="guide-num ppl-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek aadmi sirf ek dukaan ka Manager ya Staff hoga.</b> Wo pehle se kisi dukaan me hai toh dusri dukaan me nahi judega, chahe wahi Owner ki dukaan ho ya kisi aur ki. App bata dega ki wo kis dukaan ka hai. Ye rok database me lagi hai, galti se bhi nahi judega.</div></div>
-            <div className="guide-step"><div className="guide-num ppl-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔄 Dusri Dukaan Bhejo</b> (sirf Owner). Apne Manager ya Staff ko apni dusri dukaan me bhejna ho toh ye dabao. Pehle dukaan chuno, phir chuno waha wo Manager rahega ya Staff. Wo pehli dukaan se <b>hat jayega</b> aur sirf dusri dukaan ka rahega. Dono dukaan me ek saath nahi rahega.</div></div>
-            <div className="guide-step"><div className="guide-num ppl-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👔➡️👷 Staff Banao</b> aur <b>👷➡️👔 Manager Banao</b> (sirf Owner). Ek tap me role badal jayega, dukaan wahi rahegi. Manager khud apna ya kisi aur ka role nahi badal sakta.</div></div>
-            <div className="guide-step"><div className="guide-num ppl-num">25</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Remove ❌</b> dabane se aadmi dukaan se hat jayega aur us dukaan ka data nahi dekh payega. Uska purana kaam, jaise kaate hue bill aur bheji hui request, record me uske email ke saath rahega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
-            <div className="guide-step"><div className="guide-num ppl-num">26</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jo aadmi kisi dukaan ka Manager ya Staff hai, wo khud <b>dukaan bana ke Owner nahi ban sakta</b>. Use pehle waha se hatna padega. Aur kisi dukaan ka <b>Owner badla nahi ja sakta</b>, dukaan kisi aur ke naam nahi hogi.</div></div>
-            <div className="guide-step"><div className="guide-num ppl-num">27</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager Staff recruit kar sakta hai, par <b>Owner ke approval ke baad</b> hi wo Staff banega. Request bhejte time bhi check ho jata hai, isliye agar aadmi pehle se kahi hai toh request jayegi hi nahi aur wajah likhi aa jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Owner kisi ke neeche nahi hota.</b> Koi Owner, Manager ya Staff kisi Owner ko apni dukaan ka Manager ya Staff nahi bana sakta. Email daalte hi app rok dega aur likha aayega ki ye khud kis dukaan ka Owner hai. Ek Owner ki kai dukaan ho sakti hai, wo alag baat hai.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek aadmi sirf ek dukaan ka Manager ya Staff hoga.</b> Wo pehle se kisi dukaan me hai toh dusri dukaan me nahi judega, chahe wahi Owner ki dukaan ho ya kisi aur ki. App bata dega ki wo kis dukaan ka hai. Ye rok database me lagi hai, galti se bhi nahi judega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔄 Dusri Dukaan Bhejo</b> (sirf Owner). Apne Manager ya Staff ko apni dusri dukaan me bhejna ho toh ye dabao. Pehle dukaan chuno, phir chuno waha wo Manager rahega ya Staff. Wo pehli dukaan se <b>hat jayega</b> aur sirf dusri dukaan ka rahega. Dono dukaan me ek saath nahi rahega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">25</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👔➡️👷 Staff Banao</b> aur <b>👷➡️👔 Manager Banao</b> (sirf Owner). Ek tap me role badal jayega, dukaan wahi rahegi. Manager khud apna ya kisi aur ka role nahi badal sakta.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">26</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Remove ❌</b> dabane se aadmi dukaan se hat jayega aur us dukaan ka data nahi dekh payega. Uska purana kaam, jaise kaate hue bill aur bheji hui request, record me uske email ke saath rahega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">27</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jo aadmi kisi dukaan ka Manager ya Staff hai, wo khud <b>dukaan bana ke Owner nahi ban sakta</b>. Use pehle waha se hatna padega. Aur kisi dukaan ka <b>Owner badla nahi ja sakta</b>, dukaan kisi aur ke naam nahi hogi.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">28</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager Staff recruit kar sakta hai, par <b>Owner ke approval ke baad</b> hi wo Staff banega. Request bhejte time bhi check ho jata hai, isliye agar aadmi pehle se kahi hai toh request jayegi hi nahi aur wajah likhi aa jayegi.</div></div>
 
             <div className="guide-head">🚚 Stock Transfer Wala Hissa</div>
-            <div className="guide-step"><div className="guide-num tr-num">28</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager ne ek dukaan se dusri dukaan maal bhejne ki request bheji ho toh yaha upar <b>🔔 🚚 Stock Transfer Request</b> wala dabba aa jayega. Usme likha hoga maal <b>kaha se kaha</b> jayega, <b>kisne bheja</b>, kab bheja, aur kaun kaun sa saaman kitna manga hai.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan delete ki ho, ya maal bhejne ki.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Approve yaha se nahi hoga</b>, baingani button <b>🚚 Stock Page Par Approve Karo</b> dabao, Stock page khul jayega. Waha har saaman ki quantity dekh sakte ho. Stock kam ho gaya hai toh quantity <b>ghata ke</b> approve kar sakte ho, kisi saaman me <b>0</b> likh diya toh wo nahi jayega.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jab tak Owner approve nahi karega, <b>maal nahi hilega</b>. Dono dukaan ka stock waisa ka waisa rahega. Manager ko bhi yahi dabba dikhega, usme likha hoga ki Owner ke approve ka intezaar hai.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">32</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager ne ek dukaan se dusri dukaan maal bhejne ki request bheji ho toh yaha upar <b>🔔 🚚 Stock Transfer Request</b> wala dabba aa jayega. Usme likha hoga maal <b>kaha se kaha</b> jayega, <b>kisne bheja</b>, kab bheja, aur kaun kaun sa saaman kitna manga hai.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan delete ki ho, ya maal bhejne ki.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Approve yaha se nahi hoga</b>, baingani button <b>🚚 Stock Page Par Approve Karo</b> dabao, Stock page khul jayega. Waha har saaman ki quantity dekh sakte ho. Stock kam ho gaya hai toh quantity <b>ghata ke</b> approve kar sakte ho, kisi saaman me <b>0</b> likh diya toh wo nahi jayega.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">32</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jab tak Owner approve nahi karega, <b>maal nahi hilega</b>. Dono dukaan ka stock waisa ka waisa rahega. Manager ko bhi yahi dabba dikhega, usme likha hoga ki Owner ke approve ka intezaar hai.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">33</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Nau baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Dus baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Manager ko sirf <b>ek dukaan</b> dikhegi, chahe Owner ki kitni bhi ho. Wo dukaan badal bhi nahi sakta.<br />
                 2. Staff add karne se pehle uska <b>Signup</b> hona zaroori hai, aur email bilkul wahi hona chahiye.<br />
@@ -722,7 +750,8 @@ export default function ShopSetup() {
                 6. <b>🔔 bell</b> par number dikhe toh use chhodo mat, koi request atki hai aur Manager intezaar kar raha hai.<br />
                 7. <b>Owner kisi ke neeche nahi hota</b> aur ek aadmi sirf ek dukaan ka hota hai. Dusri dukaan bhejna hai toh Add mat karo, <b>🔄 Transfer</b> dabao.<br />
                 8. <b>Ek Owner ki ek naam ki ek hi dukaan</b> hogi. Naam takraye toh aage 2 ya Branch laga do. Double click se bhi duplicate nahi banegi.<br />
-                9. <b>Ek number sirf ek aadmi ka</b> hoga aur poora 10 ank ka hoga. Owner apna wahi number apni saari dukaanon par de sakta hai.
+                9. <b>Ek number sirf ek aadmi ka</b> hoga aur poora 10 ank ka hoga. Owner apna wahi number apni saari dukaanon par de sakta hai.<br />
+                10. Staff ka <b>number, email aur address</b> sirf Owner ko dikhega. Kisi ka khaali hai toh use bolo <b>👤 My Profile</b> me bhar de.
               </div>
             </div>
           </div>
