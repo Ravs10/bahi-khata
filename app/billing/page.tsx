@@ -35,7 +35,6 @@ export default function huBilling() {
   const [retSearch, setRetSearch] = useState('')
   const [cancelled, setCancelled] = useState(false)
   const [cancelling, setCancelling] = useState(false)
-  // ⭐ NAYA - Ruke hue bill (Hold)
   const [heldBills, setHeldBills] = useState<any[]>([])
   const billRef = useRef<HTMLDivElement>(null)
   const [imp, setImp] = useState(false)
@@ -46,6 +45,16 @@ export default function huBilling() {
   const [waName, setWaName] = useState('')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
+  // ⭐ NAYA - Barcode Scan
+  const [scanning, setScanning] = useState(false)
+  const [scanMsg, setScanMsg] = useState('')
+  const [lastScanned, setLastScanned] = useState('')
+  const scanVideoRef = useRef<any>(null)
+  const scanStreamRef = useRef<any>(null)
+  const scanRafRef = useRef<any>(null)
+  const lastCodeRef = useRef<{ code: string; time: number }>({ code: '', time: 0 })
+  const cartRef = useRef<any[]>([])
+  useEffect(() => { cartRef.current = cart }, [cart])
 
   async function load() {
     const chk: any = await checkFeature('billing')
@@ -62,7 +71,6 @@ export default function huBilling() {
     if (typeof window !== 'undefined') {
       setImp(isImpersonating())
       setImpOwner(localStorage.getItem('impersonate_owner') || '')
-      // ⭐ Ruke hue bill wapas lao
       try {
         const saved = localStorage.getItem(`held_bills_${shopId}`)
         if (saved) setHeldBills(JSON.parse(saved))
@@ -140,6 +148,77 @@ export default function huBilling() {
       setCart(cart.map((x: any) => x.id === p.id ? { ...x, qty: x.qty + 1 } : x))
     } else setCart([...cart, { ...p, qty: 1, origPrice: Number(p.price) }])
   }
+
+  // ⭐ NAYA - Barcode se cart me jodo
+  function addByBarcode(code: string) {
+    const p = products.find((x: any) => String(x.barcode || '').trim() === code)
+    if (!p) {
+      if (navigator.vibrate) navigator.vibrate([80, 60, 80])
+      setScanMsg(`⚠️ Ye barcode kisi saaman me save nahi hai: ${code}\nStock page me jaake is saaman me barcode bharo`)
+      return
+    }
+    if (imp) { setScanMsg('👁️ Impersonate me bill nahi kaat sakte'); return }
+    if (Number(p.stock) <= 0) { setScanMsg(`❌ ${p.name} Out of Stock hai`); return }
+    const inCart = cartRef.current.find((x: any) => x.id === p.id)
+    if (inCart && inCart.qty >= Number(p.stock)) { setScanMsg(`⚠️ ${p.name} sirf ${p.stock} bacha hai`); return }
+    const newCart = inCart
+      ? cartRef.current.map((x: any) => x.id === p.id ? { ...x, qty: x.qty + 1 } : x)
+      : [...cartRef.current, { ...p, qty: 1, origPrice: Number(p.price) }]
+    cartRef.current = newCart
+    setCart(newCart)
+    if (navigator.vibrate) navigator.vibrate(120)
+    const qty = newCart.find((x: any) => x.id === p.id)?.qty || 1
+    setLastScanned(`✅ ${p.name} - ₹${p.price} x ${qty}`)
+    setScanMsg('Agla saaman scan karo, ya ✅ Ho Gaya dabao')
+  }
+
+  function stopScan() {
+    if (scanRafRef.current) cancelAnimationFrame(scanRafRef.current)
+    if (scanStreamRef.current) scanStreamRef.current.getTracks().forEach((t: any) => t.stop())
+    scanStreamRef.current = null
+    setScanning(false)
+  }
+
+  async function startScan() {
+    setLastScanned('')
+    setScanMsg('Camera khul raha hai...')
+    setScanning(true)
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      scanStreamRef.current = stream
+      setTimeout(async () => {
+        if (!scanVideoRef.current) return
+        scanVideoRef.current.srcObject = stream
+        await scanVideoRef.current.play().catch(() => {})
+        const BD = (window as any).BarcodeDetector
+        if (!BD) { setScanMsg('Is browser me scan nahi chalega. Search me barcode number likh do.'); return }
+        const detector = new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'] })
+        setScanMsg('Barcode ko camera ke saamne rakho...')
+        const tick = async () => {
+          if (!scanStreamRef.current || !scanVideoRef.current) return
+          try {
+            const codes = await detector.detect(scanVideoRef.current)
+            if (codes && codes.length > 0) {
+              const code = String(codes[0].rawValue || '').trim()
+              const now = Date.now()
+              if (code && !(lastCodeRef.current.code === code && now - lastCodeRef.current.time < 1800)) {
+                lastCodeRef.current = { code, time: now }
+                addByBarcode(code)
+              }
+            }
+          } catch (e) {}
+          scanRafRef.current = requestAnimationFrame(tick)
+        }
+        tick()
+      }, 300)
+    } catch (e: any) {
+      setScanning(false)
+      alert('Camera nahi khula. Browser me camera ki permission do, phir dobara try karo.')
+    }
+  }
+
+  useEffect(() => { return () => stopScan() }, [])
+
   function changeQty(id: string, delta: number) {
     const item = cart.find((x: any) => x.id === id)
     const prod = products.find((p: any) => p.id === id)
@@ -161,7 +240,6 @@ export default function huBilling() {
     setCart(cart.map((x: any) => x.id === id ? { ...x, price: v } : x))
   }
 
-  // ⭐ NAYA - Bill roko (Hold)
   function saveHeld(list: any[]) {
     setHeldBills(list)
     try { localStorage.setItem(`held_bills_${getCurrentShopId()}`, JSON.stringify(list)) } catch (e) { }
@@ -205,11 +283,9 @@ export default function huBilling() {
     saveHeld(heldBills.filter((x: any) => x.id !== h.id))
   }
 
-  // ⭐ NAYA - Purana bill History se dobara banao
   function openOldBill(h: any) {
     const note = String(h.note || '')
     if (note.startsWith('Cancel') || note.startsWith('Return')) return alert('Ye bill nahi hai, ye cancel / return ki line hai. Bill wali line par tap karo.')
-    // Note me se saaman nikalo: "Cash Bill - Aata x2, Chini x1 @₹45 (asli ₹50) (Total ₹...)"
     let itemsText = note
     const dash = note.indexOf(' - ')
     if (dash >= 0) itemsText = note.slice(dash + 3)
@@ -257,8 +333,7 @@ export default function huBilling() {
     setTab('cart')
     setTimeout(() => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) }, 150)
   }
-
-  async function checkout() {
+    async function checkout() {
     if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (cart.some((x: any) => x.price === '' || x.price === null)) return alert('Kisi saaman ka daam khaali hai. Daam likho ya asli daam wapas karo.')
@@ -502,7 +577,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
   function printBill() { window.print() }
   function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30); if (c) { setWaName(''); setWaPhone('') } }
-  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()))
+  // ⭐ BADLA - Search me barcode bhi chalega
+  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()))
   const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
 
   if (checking) {
@@ -526,8 +602,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       </div>
     )
   }
-
-  return (
+    return (
     <div className="page-wrap">
       <style>{`
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
@@ -545,6 +620,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         @keyframes shakeX { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
         @keyframes pricePop { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
         @keyframes holdPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(245,158,11,0.4); } 50% { box-shadow: 0 0 0 8px rgba(245,158,11,0); } }
+        @keyframes scanLine { 0%{top:8%} 50%{top:88%} 100%{top:8%} }
         .anim { animation: fadeUp 0.4s ease both; }
         .anim-1 { animation-delay: 0.05s; } .anim-2 { animation-delay: 0.12s; } .anim-3 { animation-delay: 0.19s; }
         .bill-pop { animation: popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
@@ -598,6 +674,9 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .price-input:focus { outline: none; border-color: #f59e0b !important; box-shadow: 0 0 0 3px rgba(245,158,11,0.25); animation: pricePop 0.3s ease; }
         .hold-card { animation: slideUp 0.35s ease both, holdPulse 2.4s ease-in-out infinite; transition: all 0.2s ease; }
         .hold-card:hover { transform: translateY(-2px); }
+        .scan-frame { position:relative; overflow:hidden; border-radius:14px; background:#000; }
+        .scan-line { position:absolute; left:6%; right:6%; height:3px; background:#22c55e; box-shadow:0 0 12px #22c55e; animation:scanLine 1.6s ease-in-out infinite; }
+        .scan-btn { animation: qrGlow 2.4s ease-in-out infinite; }
         .prod-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
         .walkin-2 { display:grid; grid-template-columns:1fr; gap:8px; }
         .pay-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
@@ -615,6 +694,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .guide-step:hover .guide-num.price-num { background: #d97706; }
         .guide-num.hold-num { background: #0ea5e9; }
         .guide-step:hover .guide-num.hold-num { background: #0284c7; }
+        .guide-num.scan-num { background: #16a34a; }
+        .guide-step:hover .guide-num.scan-num { background: #15803d; }
         .guide-head { font-size: 15px; font-weight: bold; margin: 18px 0 2px; color: #0f172a; }
         @media (min-width: 600px) { .walkin-2 { grid-template-columns: 1fr 1fr; } .pay-grid { grid-template-columns: repeat(4, 1fr); } }
         @media (min-width: 768px) { .page-wrap { padding: 24px; padding-bottom:90px; } .prod-grid { grid-template-columns: repeat(3,1fr); } }
@@ -633,10 +714,9 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         <a href="/" className="back-link" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
         <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}><span className="floaty">🧾</span> Billing - {shopName}</h1>
         <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>{shopAddress}{shopAddress && shopPhone ? ' • ' : ''}{shopPhone ? `📞 ${shopPhone}` : ''}{shopUpi ? ` • 📷 ${shopUpi}` : ''}</p>
-        <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo → Step 3: Cart me Bill Banao</p>
+        <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>Step 1: Customer Chuno → Step 2: Product Add Karo ya 📷 Scan Karo → Step 3: Cart me Bill Banao</p>
       </div>
 
-      {/* ⭐ NAYA - Ruke hue bill */}
       {heldBills.length > 0 && (
         <div className="no-print anim" style={{ marginTop: 12, display: 'grid', gap: 8 }}>
           <b style={{ fontSize: 14 }}>⏸️ Ruke Hue Bill ({heldBills.length}) - Uthana hai toh ▶️ dabao</b>
@@ -704,7 +784,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       </div>
 
       <div className="no-print anim anim-2" style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-        <button onClick={() => setTab('add')} className={`tab-btn ${tab === 'add' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📦 1. Add Products<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>Total Stock List</small></button>
+        <button onClick={() => setTab('add')} className={`tab-btn ${tab === 'add' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📦 1. Add Products<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>Tap ya 📷 Scan</small></button>
         <button onClick={() => setTab('cart')} className={`tab-btn ${tab === 'cart' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: tab === 'cart' ? '#0f172a' : '#fff', fontWeight: 'bold', position: 'relative' }}>🛒 2. Cart & Bill<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>{cart.length} Items - ₹{total}</small>{cart.length > 0 && <span className="badge-pop" style={{ position: 'absolute', top: -6, right: -2, background: '#dc2626', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 20 }}>{cart.length}</span>}</button>
         <button onClick={() => setTab('history')} className={`tab-btn ${tab === 'history' ? 'active' : ''}`} style={{ flex: 1, padding: '13px 8px', borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📜 3. Purchase History<br /><small style={{ fontWeight: 'normal', opacity: 0.7 }}>{selectedCustomer ? `${selectedCustomer.name} (${history.length})` : `Walk-in (${history.length})`}</small></button>
       </div>
@@ -723,7 +803,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           <input className="input" placeholder="🔍 Wapas aaya saaman dhoondho..." value={retSearch} onChange={e => setRetSearch(e.target.value)} />
           <div style={{ display: 'grid', gap: 6, marginTop: 8, maxHeight: 220, overflowY: 'auto' }}>
             {products
-              .filter((p: any) => p.name.toLowerCase().includes(retSearch.toLowerCase()))
+              .filter((p: any) => p.name.toLowerCase().includes(retSearch.toLowerCase()) || String(p.barcode || '').includes(retSearch.trim()))
               .slice(0, 30)
               .map((p: any) => (
                 <div
@@ -741,7 +821,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                   <b style={{ color: '#dc2626', flexShrink: 0 }}>₹{p.price}</b>
                 </div>
               ))}
-            {products.filter((p: any) => p.name.toLowerCase().includes(retSearch.toLowerCase())).length === 0 && (
+            {products.filter((p: any) => p.name.toLowerCase().includes(retSearch.toLowerCase()) || String(p.barcode || '').includes(retSearch.trim())).length === 0 && (
               <p style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', margin: '8px 0' }}>Aisa saaman nahi mila</p>
             )}
           </div>
@@ -777,8 +857,12 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
       {tab === 'add' && (
         <div className="no-print anim" style={{ marginTop: 12 }}>
-          <input className="input" placeholder="🔍 Search from Total Stock List..." value={search} onChange={e => setSearch(e.target.value)} />
-          <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Step 2 - Yaha se jo Grahak ne abhi kharida hai, usko tap karke Cart me add karo.</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input className="input" placeholder="🔍 Naam ya Barcode number likho..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }} />
+            <button onClick={startScan} className="btn-hover scan-btn" style={{ background: '#16a34a', color: '#fff', padding: '0 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', whiteSpace: 'nowrap' }}>📷 Scan</button>
+          </div>
+          {cart.length > 0 && <p className="slide-up" style={{ fontSize: 12.5, color: '#166534', fontWeight: 'bold', margin: '8px 0 0' }}>🛒 Cart me {cart.length} saaman - ₹{total}</p>}
+          <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>Step 2 - Saaman par tap karo, ya 📷 Scan dabake barcode dikhao. Dono se cart me jud jayega.</p>
           <div className="prod-grid">
             {filteredProducts.map((p: any, idx: number) => {
               const isOut = Number(p.stock) <= 0
@@ -790,6 +874,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                   <b style={{ fontSize: 14, display: 'block' }}>{p.name}</b>
                   <span style={{ color: '#dc2626', fontWeight: 'bold' }}>₹{p.price}</span>
                   <span style={{ fontSize: 11, display: 'block', color: isOut ? '#dc2626' : isLow ? '#d97706' : '#64748b', fontWeight: 'bold' }}>{isOut ? '❌ OUT' : isLow ? `⚠️ LOW - ${p.stock} Left` : `Stock: ${p.stock}`}</span>
+                  <span style={{ fontSize: 10.5, display: 'block', color: p.barcode ? '#16a34a' : '#cbd5e1' }}>{p.barcode ? `🏷️ ${p.barcode}` : '🏷️ Barcode nahi hai'}</span>
                   <div style={{ fontSize: 12, marginTop: 4, fontWeight: 'bold' }}>{isOut ? 'OUT' : '+ ADD TO CART'}</div>
                 </div>
               )
@@ -799,12 +884,11 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           {!search && allFiltered.length > visibleCount && <button onClick={() => setVisibleCount(visibleCount + 30)} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#fff', border: '1px solid #ddd', padding: 13, borderRadius: 10, fontWeight: 'bold' }}>↓ Load More - {allFiltered.length - visibleCount} Remaining</button>}
           {cart.length > 0 && <button onClick={() => setTab('cart')} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>Next → Go to Cart & Bill ({cart.length} Items - ₹{total})</button>}
         </div>
-      )}
-
-      {tab === 'cart' && (
+      )
+              {tab === 'cart' && (
         <div className="no-print anim card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || waName.trim() || 'Walk-in Customer'}</h3>
-          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai. Daam badalna hai toh peele khane me naya daam likh do, sirf is bill ke liye hoga.</p>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai, tap karke ya 📷 scan karke. Daam badalna hai toh peele khane me naya daam likh do, sirf is bill ke liye hoga.</p>
           {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>← Go to Add Products</button></div>}
           {cart.map((x: any) => {
             const daamBadla = Number(x.price) !== Number(x.origPrice ?? x.price)
@@ -844,6 +928,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           })}
           {cart.length > 0 && (
             <>
+              <button onClick={() => setTab('add')} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#f0fdf4', color: '#166534', padding: 12, borderRadius: 10, border: '1px solid #bbf7d0', fontWeight: 'bold' }}>📷 Aur Saaman Scan / Add Karna Hai →</button>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 12 }}><span>Subtotal</span><b>₹{subtotal}</b></div>
               {daamChhoot !== 0 && (
                 <div className="slide-up" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: daamChhoot > 0 ? '#d97706' : '#64748b' }}>
@@ -921,7 +1006,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           )}
         </div>
       )}
-            {tab === 'history' && (
+
+      {tab === 'history' && (
         <div className="no-print anim card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           {selectedCustomer ? (
             <>
@@ -1156,6 +1242,24 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           </div>
         </div>
       )}
+            {scanning && (
+        <div className="no-print" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.88)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div className="bill-pop" style={{ width: '100%', maxWidth: 420, background: '#fff', borderRadius: 16, padding: 16 }}>
+            <h3 style={{ margin: '0 0 10px', textAlign: 'center' }}>📷 Barcode Scan Karo</h3>
+            <div className="scan-frame">
+              <video ref={scanVideoRef} playsInline muted style={{ width: '100%', display: 'block', minHeight: 240, objectFit: 'cover' }} />
+              <div className="scan-line" />
+            </div>
+            {lastScanned && <p className="slide-up" style={{ textAlign: 'center', fontSize: 16, fontWeight: 'bold', color: '#16a34a', margin: '12px 0 0' }}>{lastScanned}</p>}
+            <p style={{ textAlign: 'center', fontSize: 13, color: '#64748b', margin: '8px 0', whiteSpace: 'pre-line', lineHeight: 1.6 }}>{scanMsg}</p>
+            <p style={{ textAlign: 'center', fontSize: 15, fontWeight: 'bold', margin: '0 0 12px' }}>🛒 Cart: {cart.length} saaman - ₹{total}</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <button onClick={stopScan} className="btn-hover" style={{ background: '#fff', color: '#dc2626', padding: 14, borderRadius: 12, border: '1px solid #fecaca', fontWeight: 'bold' }}>❌ Band Karo</button>
+              <button onClick={() => { stopScan(); setTab('cart') }} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>✅ Ho Gaya, Cart Dekho</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ⭐ User Guide, poora detail me */}
       <div className="no-print anim anim-3 card-hover" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 18 }}>
@@ -1171,38 +1275,38 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <div className="guide-head">👤 Step 1 - Graahak Chuno</div>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale dabbe se graahak chuno. Har naam ke saath uska number aur <b>baki</b> likha aata hai, taaki bill kaatne se pehle hi pata chal jaye kitna dena hai.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚶 Walk-in Customer</b> matlab bina naam wala graahak. Aaya, saaman liya, cash diya, gaya. Uska bill Walk-in ki history me jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Naya graahak hai?</b> Walk-in chune hue haal me hare dabbe me uska <b>naam aur WhatsApp number</b> daal do. Bill katte hi wo apne aap customer ban jayega, alag se add nahi karna padega. Graahak na bataye toh khaali chhod do, bill phir bhi katega.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Naya graahak hai?</b> Walk-in chune hue haal me hare dabbe me uska <b>naam aur WhatsApp number</b> daal do. Bill katte hi wo apne aap customer ban jayega, alag se add nahi karna padega. Graahak na bataye toh khaali chhod do, bill phir bhi katega. <b>Asar:</b> naya graahak Customer list me aa jayega aur agli baar upar wale dabbe me milega.</div></div>
             <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Number daalte hi agar wo number <b>pehle se kisi customer ka</b> hai, toh peela dabba bata dega ki ye falane ka number hai aur purana baki itna hai. Bill usi purane customer ke naam par katega, naya nahi banega. Isse ek hi aadmi ke do hisaab nahi bante.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak chunte hi neeche uska hisaab dikhega: <b>🔴 Old Balance</b> kitna hai, cash me kul kitna kharida, udhaar kitna liya, purana kitna jama kiya. Baki saaf hai toh hara likha aayega.</div></div>
 
             <div className="guide-head">📦 Step 2 - Saaman Add Karo</div>
-            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 1. Add Products</b> wale hisse me poora stock dikhta hai. Jo saaman graahak ne liya, us par <b>tap</b> karo, cart me chala jayega. Ek aur chahiye toh ek baar aur tap karo. Upar hare rang me likha aayega kitna cart me hai.</div></div>
-            <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman zyada hai toh upar <b>🔍 Search</b> me naam likho. Neeche <b>Load More</b> dabane se aur saaman dikhega.</div></div>
-            <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Rang dekh ke samjho: <b>hara kinara</b> matlab stock theek hai, <b>peela aur ⚠️ LOW</b> matlab 5 ya usse kam bacha hai, <b>laal aur ❌ OUT</b> matlab khatam ho gaya, wo cart me nahi jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 1. Add Products</b> wale hisse me poora stock dikhta hai. Jo saaman graahak ne liya, us par <b>tap</b> karo, cart me chala jayega. Ek aur chahiye toh ek baar aur tap karo. Upar hare rang me likha aayega kitna cart me hai. Packet wala saaman hai toh <b>📷 Scan</b> se bhi jod sakte ho, uska tareeka step 46 me hai.</div></div>
+            <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman zyada hai toh upar <b>🔍 Search</b> me naam likho, ya <b>barcode number</b> likho, dono se milega. Neeche <b>Load More</b> dabane se aur saaman dikhega.</div></div>
+            <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Rang dekh ke samjho: <b>hara kinara</b> matlab stock theek hai, <b>peela aur ⚠️ LOW</b> matlab 5 ya usse kam bacha hai, <b>laal aur ❌ OUT</b> matlab khatam ho gaya, wo cart me nahi jayega. Card ke neeche <b>🏷️ number</b> dikhe toh iska barcode bhara hai, <b>🏷️ Barcode nahi hai</b> dikhe toh scan nahi chalega, Stock page se bharna padega.</div></div>
 
             <div className="guide-head">🛒 Step 3 - Cart Aur Bill</div>
-            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🛒 2. Cart & Bill</b> me sirf wahi saaman dikhega jo tumne add kiya hai. <b>−</b> aur <b>+</b> se ginti ghatao badhao, ya beech wale khane me seedha number likh do. Galat saaman aa gaya toh <b>✕ Remove</b> dabao. Stock se zyada ginti nahi jayegi, app rok dega.</div></div>
-            <div className="guide-step"><div className="guide-num price-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏷️ Daam badalna hai?</b> Ginti ke baad <b>× ₹</b> wala peela khana hai, usme naya daam likh do. Jaise purana graahak hai, ₹50 ki jagah ₹45. Ye daam <b>sirf is bill ke liye</b> hoga, Stock wala asli daam waise hi rahega, agle graahak ko ₹50 hi lagega. Daam badalte hi wo hissa peela ho jayega aur neeche likha aayega kitni chhoot hui. Galti se badal diya toh <b>↩️ Asli ₹50</b> dabao, purana daam wapas aa jayega. Bill par bhi asli daam kata hua dikhega, graahak ko lagega chhoot mili.</div></div>
+            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🛒 2. Cart & Bill</b> me sirf wahi saaman dikhega jo tumne add kiya hai. <b>−</b> aur <b>+</b> se ginti ghatao badhao, ya beech wale khane me seedha number likh do. Galat saaman aa gaya toh <b>✕ Remove</b> dabao. Stock se zyada ginti nahi jayegi, app rok dega. Aur saaman jodna hai toh upar <b>📷 Aur Saaman Scan / Add Karna Hai</b> dabao, wapas Add Products par aa jaoge, cart waise hi rahega.</div></div>
+            <div className="guide-step"><div className="guide-num price-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏷️ Daam badalna hai?</b> Ginti ke baad <b>× ₹</b> wala peela khana hai, usme naya daam likh do. Jaise purana graahak hai, ₹50 ki jagah ₹45. Ye daam <b>sirf is bill ke liye</b> hoga, Stock wala asli daam waise hi rahega, agle graahak ko ₹50 hi lagega. Daam badalte hi wo hissa peela ho jayega aur neeche likha aayega kitni chhoot hui. Galti se badal diya toh <b>↩️ Asli ₹50</b> dabao, purana daam wapas aa jayega. Bill par bhi asli daam kata hua dikhega, graahak ko lagega chhoot mili. <b>Asar:</b> Stock page ka daam nahi badlega, sirf is bill ki rakam badlegi.</div></div>
             <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Discount</b> dena hai toh rakam likh do, total apne aap ghat jayega. Bill par discount alag se dikhega, graahak ko lagega chhoot mili. Daam badalna aur discount dono ek saath bhi chal sakte hai.</div></div>
             <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab <b>chaar</b> button hai, graahak kaise de raha hai wo chuno. <b>💵 Cash</b> matlab paise haath me mil gaye. <b>📷 UPI</b> matlab poora QR se dega. <b>💵+📷 Cash+UPI</b> matlab aadha cash aadha QR se. <b>🔴 Credit</b> matlab udhaar jayega.</div></div>
 
             <div className="guide-head">⏸️ Bill Rokna (Hold)</div>
             <div className="guide-step"><div className="guide-num hold-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek graahak saaman leke khada hai aur beech me dusra aa gaya jise ek cheez chahiye, toh Cart ke neeche <b>⏸️ Ye Bill Roko (Hold)</b> dabao. Cart saaf ho jayega, dusre ka bill kaat lo. Ruka hua bill page ke <b>upar peele dabbe</b> me dikhega, naam, rakam aur saaman ke saath.</div></div>
-            <div className="guide-step"><div className="guide-num hold-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Wapas lena hai toh <b>▶️ Bill Uthao</b> dabao, graahak, saaman, daam, discount sab waisa hi wapas aa jayega. Ek se zyada bill bhi rok sakte ho. Page band karke kholo toh bhi ruka hua bill milega, lekin <b>dusre phone par nahi milega</b>, ye isi phone me rehta hai. Graahak chala gaya aur bill nahi chahiye toh <b>🗑️</b> dabao, hisaab par koi asar nahi padega kyunki stock ghata hi nahi tha. Cart me saaman hote hue dusra ruka bill uthaya toh app pehle poochhega, kyunki abhi wala cart hat jayega.</div></div>
+            <div className="guide-step"><div className="guide-num hold-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Wapas lena hai toh <b>▶️ Bill Uthao</b> dabao, graahak, saaman, daam, discount sab waisa hi wapas aa jayega. Ek se zyada bill bhi rok sakte ho. Page band karke kholo toh bhi ruka hua bill milega, lekin <b>dusre phone par nahi milega</b>, ye isi phone me rehta hai. Graahak chala gaya aur bill nahi chahiye toh <b>🗑️</b> dabao. <b>Asar:</b> jab tak bill kaato nahi, na stock ghat-ega, na hisaab badlega, na Stock Report me aayega, na Dashboard par dikhega.</div></div>
 
             <div className="guide-head">💵 Cash Wala Bill</div>
-            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cash chuno aur <b>✅ Complete Bill</b> dabao. Stock ghat jayega aur bill ban jayega. Graahak ka purana baki <b>waise hi rahega</b>, cash bill se baki nahi ghat-ta. Ye jaan bujh ke hai, warna purana udhaar apne aap saaf ho jata. <b>Lekin purana baki QR se lena hai toh le sakte ho:</b> cash bill par bhi neeche <b>Kul Baki</b> wala QR banega aur <b>✅ Paise Aa Gaye</b> wala button aayega. QR sirf purane baki ka hoga, aaj ka cash usme nahi judega, kyunki aaj ke paise mil chuke hai. Aaj ka bhi QR se lena hai toh bill kaat-te time Cash ki jagah <b>📷 UPI</b> chuno, tab Kul Baki me aaj ka bhi jud jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cash chuno aur <b>✅ Complete Bill</b> dabao. Stock ghat jayega aur bill ban jayega. Graahak ka purana baki <b>waise hi rahega</b>, cash bill se baki nahi ghat-ta. Ye jaan bujh ke hai, warna purana udhaar apne aap saaf ho jata. <b>Lekin purana baki QR se lena hai toh le sakte ho:</b> cash bill par bhi neeche <b>Kul Baki</b> wala QR banega aur <b>✅ Paise Aa Gaye</b> wala button aayega. QR sirf purane baki ka hoga, aaj ka cash usme nahi judega, kyunki aaj ke paise mil chuke hai. Aaj ka bhi QR se lena hai toh bill kaat-te time Cash ki jagah <b>📷 UPI</b> chuno, tab Kul Baki me aaj ka bhi jud jayega. <b>Asar:</b> aaj ki cash bikri Dashboard aur Cash Milan me badhegi, Stock Report me cash bikri dikhegi.</div></div>
 
             <div className="guide-head">🔴 Credit (Udhaar) Wala Bill</div>
             <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Credit chuno toh laal dabba khulega: <b>Abhi kitna cash de raha hai?</b> Kuch nahi diya toh khaali chhod do, poora udhaar chadh jayega. Aadha diya toh utna likh do, jaise bill ₹500 ka hai aur ₹200 diye, toh ₹200 cash aur ₹300 udhaar likha jayega. Neeche dono rakam alag alag dikhegi.</div></div>
-            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Udhaar ke liye graahak ka naam hona zaroori hai. Walk-in par bina naam number ke udhaar nahi katega, app rok dega. Kyunki bina naam ke udhaar diya toh vasool kisse karoge.</div></div>
+            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Udhaar ke liye graahak ka naam hona zaroori hai. Walk-in par bina naam number ke udhaar nahi katega, app rok dega. Kyunki bina naam ke udhaar diya toh vasool kisse karoge. <b>Asar:</b> graahak ka baki badh jayega, Customer list me laal dikhega, Stock Report me udhaar bikri dikhegi.</div></div>
 
             <div className="guide-head">📷 UPI Aur QR Wala Bill</div>
             <div className="guide-step"><div className="guide-num upi-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📷 UPI</b> chuno aur <b>Bill Banao aur QR Dikhao</b> dabao. Bill ban jayega aur us par bada sa <b>QR</b> dikhega. Graahak apne phone ke camera ya GPay, PhonePe se scan karega, rakam aur naam pehle se bhara milega, use sirf PIN daalna hai.</div></div>
             <div className="guide-step"><div className="guide-num upi-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Scan karne par graahak ko <b>tumhara asli naam</b> dikhega, dukaan ka naam nahi. Naam bank se aata hai, QR se nahi. Graahak ko pehle bata diya karo ki mera naam aayega, warna wo ruk jayega ki galat jagah ja raha hai.</div></div>
             <div className="guide-step"><div className="guide-num upi-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>QR kitne ka banau?</b> Bill ke neeche <b>teen</b> button aayenge: <b>Sirf Aaj Ka</b>, <b>Kul Baki</b> aur <b>✏️ Marzi Ki Rakam</b>. Graahak bole aaj ka hi dunga, purana baad me, toh <b>Sirf Aaj Ka</b> dabao. Poora dena chahe toh <b>Kul Baki</b> dabao, hisaab saaf ho jayega. UPI aur Cash+UPI bill par pehle <b>Sirf Aaj Ka</b> chuna rehta hai, Credit bill par pehle <b>Kul Baki</b>.</div></div>
             <div className="guide-step"><div className="guide-num upi-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Marzi Ki Rakam</b> graahak bole "₹900 me se abhi ₹500 de deta hu, baaki kal" toh ye dabao aur khane me <b>500</b> likh do. QR ₹500 ka ban jayega, bill par bhi likha aayega ki baaki ₹400 baad me. Neeche ₹100, ₹200, ₹500, ₹1000 ke button bhi hai, tap karte hi rakam bhar jayegi. Kul dene se zyada likh diya toh QR kul baki ka hi banega, app bata bhi dega.</div></div>
-            <div className="guide-step"><div className="guide-num upi-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise aa jaye toh tumhare phone par bank ka message aayega. Tab <b>✅ Paise Aa Gaye</b> dabao. Utna hi hisaab me jama hoga jitna QR ka tha, bill par <b>PAID</b> likh jayega aur QR gayab ho jayega. Marzi ki rakam di hai toh baaki bacha hua neeche laal me dikhega. <b>Message dekhe bina ye button mat dabana.</b></div></div>
+            <div className="guide-step"><div className="guide-num upi-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise aa jaye toh tumhare phone par bank ka message aayega. Tab <b>✅ Paise Aa Gaye</b> dabao. Utna hi hisaab me jama hoga jitna QR ka tha, bill par <b>PAID</b> likh jayega aur QR gayab ho jayega. Marzi ki rakam di hai toh baaki bacha hua neeche laal me dikhega. <b>Message dekhe bina ye button mat dabana.</b> <b>Asar:</b> graahak ka baki utna ghat jayega, History me baingani rang me UPI Jama dikhega.</div></div>
             <div className="guide-step"><div className="guide-num upi-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Paise na aaye, graahak bole baad me dunga, toh <b>❌ Nahi Aaye, Udhaar</b> dabao. Bill udhaar me hi rahega, hisaab bigdega nahi. QR wala bill WhatsApp par bhej do, ghar se de dega. Yehi is system ki sabse badi baat hai: <b>jab tak tum khud na dabao, app paise mile hue nahi manega.</b></div></div>
             <div className="guide-step"><div className="guide-num upi-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>₹2,000 se zyada</b> ka QR hai toh graahak ko <b>camera se</b> scan karwao. Bill ki tasveer gallery se utha ke scan karne par ₹2,000 se zyada nahi jata, app "invalid" bol deta hai. Bill par ye baat likhi bhi aayegi.</div></div>
             <div className="guide-step"><div className="guide-num upi-num">25</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI ID daali hi nahi hai toh QR nahi banega aur app bata dega. <b>Shop Setup</b> me jaake dukaan Edit karo aur baingani dabbe me apni UPI ID daal do, jaise <b>run4ravish@hdfcbank</b>. Ek baar daal di toh har bill par apne aap aayegi.</div></div>
@@ -1213,16 +1317,16 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
             <div className="guide-head">↩️ Maal Wapas Aaye Toh</div>
             <div className="guide-step"><div className="guide-num ret-num">28</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Teen tab ke neeche <b>↩️ Maal Wapas Aaya / Badalna Hai</b> wala narangi button hai. Dabane se narangi dabba khulega. Pehle upar <b>graahak chun lena</b> agar udhaar ghatana hai, warna app rok dega.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman dhoondh ke us par <b>tap</b> karo, wo narangi ho jayega aur ✅ lag jayega. Phir <b>−</b> aur <b>+</b> se batao kitna wapas aaya. Saamne kul rakam dikh jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman dhoondh ke us par <b>tap</b> karo, wo narangi ho jayega aur ✅ lag jayega. Search me barcode number bhi likh sakte ho. Phir <b>−</b> aur <b>+</b> se batao kitna wapas aaya. Saamne kul rakam dikh jayegi.</div></div>
             <div className="guide-step"><div className="guide-num ret-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab teen me se ek chuno. <b>💵 Cash Wapas</b> matlab graahak ko paise wapas diye, aaj ki cash bikri ghat jayegi taaki raat ko Cash Milan me galla mil jaye. <b>🔴 Udhaar Ghatao</b> matlab maal udhaar liya tha, ab uska baki ghat jayega. <b>🔄 Badal Do</b> matlab maal badal ke dusra diya, paise ka hisaab nahi badlega.</div></div>
-            <div className="guide-step"><div className="guide-num ret-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Maal sahi hai</b> wala nishan laga rehne do toh <b>stock badh jayega</b>. Maal kharab hai, phata hai ya khula hai toh nishan hata do, stock nahi badhega, sirf hisaab katega. Kharab maal stock me chadha diya toh baad me bikega nahi aur stock galat dikhega.</div></div>
+            <div className="guide-step"><div className="guide-num ret-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Maal sahi hai</b> wala nishan laga rehne do toh <b>stock badh jayega</b>. Maal kharab hai, phata hai ya khula hai toh nishan hata do, stock nahi badhega, sirf hisaab katega. Kharab maal stock me chadha diya toh baad me bikega nahi aur stock galat dikhega. <b>Asar:</b> Stock page par ginti badhegi, low stock wala laal dabba hat sakta hai.</div></div>
             <div className="guide-step"><div className="guide-num ret-num">32</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak ka baki return se kam hai toh app pehle <b>chetavni</b> dega ki baki ulta ho jayega, matlab tumhe use paise dene hai. Soch ke haan karna.</div></div>
             <div className="guide-step"><div className="guide-num ret-num">33</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Badal ke dusra saaman diya hai toh us dusre saaman ka <b>bill alag se kaatna</b> padega, warna uska stock nahi ghatega. Return sirf wapas aaya maal sambhalta hai.</div></div>
             <div className="guide-step"><div className="guide-num ret-num">34</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>History me return <b>narangi rang</b> me <b>↩️ Maal Wapas</b> likha dikhega, taaki pata chale ye bikri nahi thi, maal wapas aaya tha.</div></div>
 
             <div className="guide-head">❌ Galat Bill Kat Gaya Toh</div>
             <div className="guide-step"><div className="guide-num cancel-num">35</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat graahak chun liya, galat saaman chala gaya, ya graahak ne mana kar diya, toh bill ke neeche <b>❌ Galat Bill Kat Gaya? Cancel Karo</b> wala button dabao. App pehle poora bill dikha ke poochhega, pakka hai ya nahi.</div></div>
-            <div className="guide-step"><div className="guide-num cancel-num">36</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haan karte hi <b>saara stock wapas badh jayega</b> aur hisaab ulta ho jayega. Udhaar chadha tha toh ghat jayega, cash bill tha toh aaj ki bikri ghat jayegi taaki raat ko galla mil jaye. Bill par badi si laal <b>CANCEL</b> ki mohar lag jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num cancel-num">36</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haan karte hi <b>saara stock wapas badh jayega</b> aur hisaab ulta ho jayega. Udhaar chadha tha toh ghat jayega, cash bill tha toh aaj ki bikri ghat jayegi taaki raat ko galla mil jaye. Bill par badi si laal <b>CANCEL</b> ki mohar lag jayegi. <b>Asar:</b> Stock page, graahak ka baki, Dashboard ki bikri, sab wapas pehle jaisa ho jayega.</div></div>
             <div className="guide-step"><div className="guide-num cancel-num">37</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>UPI ke paise aa chuke hai aur phir cancel kiya, toh wo bhi ulte ho jayenge. Matlab graahak ko paise <b>wapas karne padenge</b>, app pehle bata dega. Cash liya tha toh wo bhi wapas karna hai, app sirf hisaab theek karega, paise tumhe dene hai.</div></div>
             <div className="guide-step"><div className="guide-num cancel-num">38</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cancel sirf <b>abhi kate hue bill</b> ka hota hai, jo saamne dikh raha hai. Naya bill bana liya ya page band kar diya toh purana bill cancel nahi hoga. Tab <b>↩️ Return</b> se maal wapas karke hisaab theek karna padega. History me cancel <b>saleti rang</b> me kata hua dikhega, taaki baad me pata chale bill kata tha aur cancel hua tha.</div></div>
 
@@ -1237,8 +1341,22 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <div className="guide-step"><div className="guide-num hold-num">44</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purana bill dobara bhejna hai?</b> History me bill wali line par <b>tap</b> karo, neeche wahi bill ban jayega, saaman, rakam aur tareekh ke saath. Phir <b>💬 WhatsApp</b> ya <b>📤 Photo</b> se bhej do. Bill par likha aayega ki ye purana bill dobara bheja hai, aur neeche <b>abhi kul dena</b> kitna hai wo dikhega. Udhaar wala bill hai toh QR bhi banega, graahak wahi se de sakta hai.</div></div>
             <div className="guide-step"><div className="guide-num hold-num">45</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Purana bill <b>cancel nahi hoga</b> aur us par <b>✅ Paise Aa Gaye</b> wala button bhi nahi aayega, kyunki wo pehle kat chuka hai. Galti se do baar jama ho jata toh hisaab bigad jata. Cancel aur Return wali line par tap karne se app bata dega ki ye bill nahi hai.</div></div>
 
+            <div className="guide-head">📷 Barcode Scan Se Saaman Jodna</div>
+            <div className="guide-step"><div className="guide-num scan-num">46</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Add Products</b> me search ke bagal me hara <b>📷 Scan</b> button hai. Dabao, camera khulega. Packet ka barcode hari line ke saamne rakho, saaman apne aap cart me jud jayega, naam aur daam ke saath. Phone halka kaanpega aur neeche <b>✅ saaman ka naam</b> dikhega. Pehli baar camera ki permission maangega, <b>Allow</b> karna.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">47</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Camera <b>band nahi hoga</b>. Ek ke baad ek saaman scan karte jao, neeche cart ki ginti aur rakam badhti dikhegi. Wahi saaman do hai toh <b>2 second ruk ke</b> dobara dikhao, quantity 2 ho jayegi. Turant dikhaya toh app samjhega ek hi scan do baar dikha, isliye nahi ginega.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">48</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ho jaye toh <b>✅ Ho Gaya, Cart Dekho</b> dabao, seedha cart khul jayega. <b>❌ Band Karo</b> dabane se camera band hoga aur wahi Add Products par rahoge, cart me jo juda hai wo juda rahega. Galat saaman jud gaya toh cart me <b>✕ Remove</b> se hata do, ya <b>−</b> se quantity ghata do.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">49</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Ye barcode kisi saaman me save nahi hai</b> aaye toh matlab is saaman ka barcode <b>Stock page</b> me bhara hi nahi hai. Pehle waha Edit karke barcode bharo, tabhi yaha scan chalega. Stock khatam hai toh <b>❌ Out of Stock</b> bolega aur cart me nahi jodega. Stock se zyada scan kiya toh bata dega kitna bacha hai.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">50</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Khule saaman par barcode nahi hota, use pehle ki tarah naam likh ke tap karo. Ek hi product ke saare packet par <b>ek hi barcode</b> hota hai, isliye ek baar bharna kaafi hai. Phone jaise saaman ka har piece ka number alag hota hai, uska barcode yaha mat bharo. Scan se juda saaman bhi waisa hi hai jaisa tap karke juda ho, bill, stock, udhaar, sab par wahi asar padega.</div></div>
+
+            <div className="guide-head">🔗 Billing Ka Asar Kaha Kaha Padta Hai</div>
+            <div className="guide-step"><div className="guide-num scan-num">51</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Stock page:</b> bill kat-te hi yaha ka stock ghat jata hai. Scan se joda ho ya tap karke, dono me ghat-ega. Return me maal sahi hai toh stock wapas badhega, Cancel me saara stock wapas badhega. Stock 5 ya kam bacha toh waha laal Low Stock wala dabba aa jayega.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">52</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Graahak ka hisaab:</b> Credit bill se udhaar badhega, Cash bill se purana baki nahi ghat-ega, UPI ke paise aane par <b>✅ Paise Aa Gaye</b> dabane se hi jama hoga. Naya graahak naam number se banaya toh wo Customer list me aa jayega.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">53</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Stock Report page:</b> yaha kata bill waha dikhega ki kaunsa saaman kitna bika, cash me kitna aur udhaar me kitna. Isliye saaman ka naam Stock page me baar baar mat badlo, warna purani bikri alag naam se dikhegi.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">54</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Dashboard aur Cash Milan:</b> aaj ki cash bikri, UPI aur udhaar waha jud jayega. Return me cash wapas diya ya bill cancel kiya toh cash bikri ghat jayegi, taaki raat ko galla mil jaye.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">55</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⏸️ Ruka hua bill</b> kahi nahi dikhta, wo sirf isi phone me rehta hai. Jab tak bill kaato nahi, na stock ghat-ega, na hisaab badlega, na report me aayega.</div></div>
+
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Barah baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Terah baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Bill kaatne se pehle <b>graahak ka naam</b> dekh lo. Galat naam par kat gaya toh Cancel se theek ho jayega, lekin naya bill banane se pehle karna.<br />
                 2. <b>✅ Paise Aa Gaye</b> tabhi dabao jab bank ka message aa jaye. Graahak ke kehne par mat dabana.<br />
@@ -1251,7 +1369,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 9. <b>🏷️ Daam badalna</b> sirf is bill ke liye hai. Sabke liye daam badalna hai toh Stock page se badlo.<br />
                 10. <b>💵+📷 Cash+UPI</b> me cash wala hissa turant hisaab me chadh jata hai. QR ke paise na aaye toh wo hissa udhaar me rahega.<br />
                 11. <b>⏸️ Ruka hua bill</b> isi phone me rehta hai, dusre phone par nahi milega. Graahak chala jaye toh 🗑️ se hata do.<br />
-                12. <b>📜 Purana bill</b> sirf bhejne ke liye hai. Usse paise jama nahi honge, jama karna hai toh naya bill ya graahak ke page se karo.
+                12. <b>📜 Purana bill</b> sirf bhejne ke liye hai. Usse paise jama nahi honge, jama karna hai toh naya bill ya graahak ke page se karo.<br />
+                13. <b>📷 Barcode</b> pehle Stock page me bharna padega, tabhi yaha scan chalega. Wahi saaman dobara scan karna hai toh 2 second ruk ke dikhao.
               </div>
             </div>
           </div>
