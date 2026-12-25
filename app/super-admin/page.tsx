@@ -83,6 +83,9 @@ export default function SuperAdmin() {
   const totalRevenue = payments.filter(p => p.status === 'approved').reduce((a, b) => a + Number(b.amount || 0), 0)
   const todayRevenue = payments.filter(p => p.status === 'approved' && (p.created_at || '').slice(0, 10) === today).reduce((a, b) => a + Number(b.amount || 0), 0)
   const pendingPay = payments.filter(p => p.status === 'pending').length
+  // ⭐ NAYA - Kitno ka number aur address khaali hai
+  const binaNumber = users.filter(u => u.role !== 'super_admin' && !u.phone).length
+  const binaAddress = users.filter(u => u.role !== 'super_admin' && !u.address && !u.city).length
   const expiringSoon = users.filter(u => {
     if (u.role === 'super_admin' || !u.plan_expiry) return false
     const diff = new Date(u.plan_expiry).getTime() - Date.now()
@@ -113,6 +116,10 @@ export default function SuperAdmin() {
   // ⭐ NAYA - Link hata ke bacha hua Proof text - Receipt No / Date
   function proofText(text: string) {
     return String(text || '').replace(/Photo:\s*https?:\/\/\S+/g, '').replace(/https?:\/\/\S+/g, '').replace(/\|\s*$/g, '').replace(/^\s*\|/g, '').trim()
+  }
+  // ⭐ NAYA - Aadmi ka poora address ek line me
+  function pooraAddress(u: any) {
+    return [u?.address, u?.city, u?.state, u?.pincode].filter(Boolean).join(', ')
   }
   async function approvePayment(p: any) {
     if (busy) return
@@ -341,7 +348,7 @@ export default function SuperAdmin() {
       const { data: payments2 } = await supabase.from('payments').select('*').eq('owner_id', u.id)
       let expenses: any[] = []
       if (shopIds.length) { const { data: ex } = await supabase.from('expenses').select('*').in('shop_id', shopIds); expenses = ex || [] }
-      const backup = { app: 'Bahi-Khata', version: 1, date: new Date().toISOString(), owner: { id: u.id, email: u.email, role: u.role, plan: u.plan, status: u.status, plan_expiry: u.plan_expiry }, shops: shops || [], products: products || [], customers: customers || [], ledger: ledger || [], payments: payments2 || [], expenses }
+      const backup = { app: 'Bahi-Khata', version: 1, date: new Date().toISOString(), owner: { id: u.id, email: u.email, full_name: u.full_name, phone: u.phone, address: u.address, city: u.city, state: u.state, pincode: u.pincode, role: u.role, plan: u.plan, status: u.status, plan_expiry: u.plan_expiry }, shops: shops || [], products: products || [], customers: customers || [], ledger: ledger || [], payments: payments2 || [], expenses }
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
       a.download = `backup-${u.email}-${today}.json`; a.click(); URL.revokeObjectURL(a.href)
@@ -394,6 +401,28 @@ export default function SuperAdmin() {
     return '📞 Phone nahi hai'
   }
   function waNumber(u: any) { const p = String(ownerPhone(u) || '').replace(/\D/g, ''); return p.length === 10 ? '91' + p : p }
+  // ⭐ NAYA - Naam, number, email aur address ek hi dabbe me
+  function samparkDabba(u: any, halka: boolean = false) {
+    const ph = ownerPhone(u)
+    return (
+      <div style={{ background: halka ? 'rgba(255,255,255,0.14)' : '#f8fafc', border: halka ? '1px solid rgba(255,255,255,0.25)' : '1px solid #e2e8f0', padding: '9px 11px', borderRadius: 10, marginTop: 8, fontSize: 13, lineHeight: 1.75, wordBreak: 'break-word' }}>
+        <div>👤 <b>{u?.full_name || 'Naam nahi bhara'}</b></div>
+        {ph
+          ? <div>📱 <b>{ph}</b>{!u?.phone && <small style={{ opacity: 0.75 }}> (Dukaan wala number, Profile khaali hai)</small>}</div>
+          : <div style={{ color: halka ? '#fecaca' : '#dc2626', fontWeight: 'bold' }}>📱 Number nahi bhara ⚠️</div>}
+        <div>📧 {u?.email || '-'}</div>
+        {pooraAddress(u)
+          ? <div>🏠 {pooraAddress(u)}</div>
+          : <div style={{ opacity: 0.7 }}>🏠 Address nahi bhara</div>}
+        {ph && (
+          <div className="row-flex" style={{ marginTop: 7 }}>
+            <a href={`tel:${ph}`} className="btn" style={{ background: '#0284c7', color: '#fff', textDecoration: 'none', display: 'inline-block' }}>📞 Call Karo</a>
+            <a href={`https://wa.me/${waNumber(u)}`} target="_blank" rel="noreferrer" className="btn" style={{ background: '#25D366', color: '#fff', textDecoration: 'none', display: 'inline-block' }}>💬 WhatsApp</a>
+          </div>
+        )}
+      </div>
+    )
+  }
   async function sendWhatsAppAll() {
     const list = waList().filter(u => waNumber(u).length >= 12)
     const noPhone = waList().length - list.length
@@ -411,14 +440,20 @@ export default function SuperAdmin() {
   async function setOwnerPhone(u: any) {
     const p = prompt(`${u.email} ka WhatsApp number daalo (10 digit):`, u.phone || shopPhones[u.id] || '')
     if (p === null) return
-    const { error } = await supabase.from('profiles').update({ phone: p.trim() }).eq('id', u.id)
-    if (error) return alert('SQL chalaya? Error: ' + error.message)
+    const ank = String(p || '').replace(/\D/g, '')
+    if (ank.length < 10 || ank.length > 12) return alert('⚠️ Number poora 10 ank ka hona chahiye. +91 wala bhi chalega.')
+    const { error } = await supabase.from('profiles').update({ phone: ank.slice(-10) }).eq('id', u.id)
+    if (error) return alert(error.message.includes('profiles_one_phone') ? '⚠️ Ye number pehle se kisi aadmi ka hai. Ek number sirf ek aadmi ka hoga.' : 'SQL chalaya? Error: ' + error.message)
     alert('✅ Phone Save ho gaya!'); load()
   }
 
   const filtered = users.filter(u => {
     if (filter !== 'all' && u.role !== filter) return false
-    if (search && !u.email?.toLowerCase().includes(search.toLowerCase())) return false
+    if (search) {
+      const s = search.toLowerCase()
+      const sab = [u.email, u.full_name, u.phone, shopPhones[u.id], u.address, u.city, u.state, u.pincode, u.role, u.status, u.plan].filter(Boolean).join(' ').toLowerCase()
+      if (!sab.includes(s)) return false
+    }
     return true
   })
   const filteredLogs = logs.filter(l => {
@@ -429,8 +464,7 @@ export default function SuperAdmin() {
   const tabBtn = (t: string, label: string) => (
     <button onClick={() => setTab(t)} className="tab-btn" style={{ background: tab === t ? '#0f172a' : '#fff', color: tab === t ? '#fff' : '#0f172a', border: '1px solid #ddd', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }}>{label}</button>
   )
-
-  return (
+    return (
     <div className="wrap">
       <style>{`
         * { box-sizing: border-box; } body { margin: 0; background: #eef2f7; }
@@ -439,19 +473,26 @@ export default function SuperAdmin() {
         .tab-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
         .tab-row::-webkit-scrollbar { display: none; }
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-        .card { border-radius: 12px; padding: 14px; word-break: break-word; overflow-wrap: anywhere; }
+        .card { border-radius: 12px; padding: 14px; word-break: break-word; overflow-wrap: anywhere; transition: transform 0.22s ease, box-shadow 0.22s ease; }
+        .card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(15,23,42,0.14); }
         .row-flex { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         .row-between { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
-        .input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; background: #fff; }
-        .btn { border: none; padding: 8px 12px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; white-space: nowrap; }
+        .input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; background: #fff; font-family: inherit; }
+        .input:hover { border-color: #94a3b8; }
+        .btn { border: none; padding: 8px 12px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; white-space: nowrap; font-family: inherit; }
         .btn:active { transform: scale(0.97); } .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .list-card { background: #fff; padding: 14px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #e2e8f0; word-break: break-word; overflow-wrap: anywhere; }
+        .list-card { background: #fff; padding: 14px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #e2e8f0; word-break: break-word; overflow-wrap: anywhere; transition: transform 0.22s ease, box-shadow 0.22s ease; }
+        .list-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(15,23,42,0.13); }
         .banner { border-radius: 12px; padding: 14px; margin-bottom: 12px; word-break: break-word; }
         select { max-width: 100%; }
         @keyframes fadeSlide { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes pulseSoft { 0%,100% { box-shadow: 0 0 0 0 rgba(22,163,74,0.35); } 50% { box-shadow: 0 0 0 8px rgba(22,163,74,0); } }
+        @keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+        @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
         .pay-card { animation: fadeSlide 0.35s ease both; }
         .list-card, .card, .banner { animation: fadeSlide 0.3s ease both; }
+        .floaty { display: inline-block; animation: floaty 3s ease-in-out infinite; }
+        .blink { animation: blink 1.2s ease-in-out infinite; }
         .btn { transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease; }
         .btn:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
         .tab-btn { transition: all 0.15s ease; }
@@ -467,8 +508,8 @@ export default function SuperAdmin() {
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 className="page-title">👑 SUPER ADMIN PANEL</h1>
-      <p style={{ color: '#64748b', margin: '0 0 12px', fontSize: 13, wordBreak: 'break-word' }}>Tu hai: {me?.email}</p>
+      <h1 className="page-title"><span className="floaty">👑</span> SUPER ADMIN PANEL</h1>
+      <p style={{ color: '#64748b', margin: '0 0 12px', fontSize: 13, wordBreak: 'break-word' }}>Tu hai: {me?.full_name ? `${me.full_name} - ` : ''}{me?.email}{me?.phone ? ` - 📱 ${me.phone}` : ''}</p>
 
       {globalMaint && (
         <div className="banner" style={{ background: '#7c2d12', color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>
@@ -480,6 +521,12 @@ export default function SuperAdmin() {
         <div className="banner" style={{ background: '#dc2626', color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>
           🔔 {pendingPay} Payment Pending Hai! Tap karke Dekho →
           <button onClick={() => setTab('pay')} className="btn" style={{ background: '#fff', color: '#dc2626', marginLeft: 10 }}>💰 Payments Dekho</button>
+        </div>
+      )}
+      {binaNumber > 0 && (
+        <div className="banner blink" style={{ background: '#f59e0b', color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>
+          📱 {binaNumber} aadmi ka Phone Number khaali hai{binaAddress > 0 ? ` aur ${binaAddress} ka Address khaali hai` : ''}!
+          <button onClick={() => { setTab('users'); setSearch('') }} className="btn" style={{ background: '#fff', color: '#92400e', marginLeft: 10 }}>👥 Users Dekho</button>
         </div>
       )}
 
@@ -501,14 +548,17 @@ export default function SuperAdmin() {
               {expiringSoon.map(u => {
                 const days = Math.ceil((new Date(u.plan_expiry).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
                 return (
-                  <div key={u.id} className="row-between" style={{ background: 'rgba(255,255,255,0.15)', padding: '10px', borderRadius: 8, marginBottom: 6, fontSize: 13 }}>
-                    <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> - {u.plan} - {days} Din bache - Expiry: {new Date(u.plan_expiry).toLocaleString('en-IN')}</span>
-                    <span className="row-flex">
-                      <button onClick={() => { setTab('notice'); setTarget(u.id); setTitle('⚠️ Plan Khatam Hone Wala Hai!'); setMsg(`Tera Plan ${days} Din me Khatam ho jayega - Abhi Renew karo nahi toh App band ho jayegi!`); setOffer('Renew karo - Plan On rakho!') }} className="btn" style={{ background: '#fff', color: '#dc2626' }}>📢 Notify Karo</button>
-                      <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#16a34a', color: '#fff' }}>+30 Din</button>
-                      <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace Do</button>
-                      <button onClick={() => openShop(u)} className="btn" style={{ background: '#0f172a', color: '#fff' }}>👁️ Dekho</button>
-                    </span>
+                  <div key={u.id} style={{ background: 'rgba(255,255,255,0.15)', padding: '10px', borderRadius: 8, marginBottom: 6, fontSize: 13 }}>
+                    <div className="row-between">
+                      <span style={{ wordBreak: 'break-word' }}><b>{u.full_name || u.email}</b> - {u.plan} - {days} Din bache - Expiry: {new Date(u.plan_expiry).toLocaleString('en-IN')}</span>
+                      <span className="row-flex">
+                        <button onClick={() => { setTab('notice'); setTarget(u.id); setTitle('⚠️ Plan Khatam Hone Wala Hai!'); setMsg(`Tera Plan ${days} Din me Khatam ho jayega - Abhi Renew karo nahi toh App band ho jayegi!`); setOffer('Renew karo - Plan On rakho!') }} className="btn" style={{ background: '#fff', color: '#dc2626' }}>📢 Notify Karo</button>
+                        <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#16a34a', color: '#fff' }}>+30 Din</button>
+                        <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace Do</button>
+                        <button onClick={() => openShop(u)} className="btn" style={{ background: '#0f172a', color: '#fff' }}>👁️ Dekho</button>
+                      </span>
+                    </div>
+                    {samparkDabba(u, true)}
                   </div>
                 )
               })}
@@ -521,22 +571,28 @@ export default function SuperAdmin() {
             <div className="card" style={{ background: '#fff' }}><small>✅ Paid wale</small><h2 style={{ margin: '4px 0 0' }}>{paid}</h2></div>
             <div className="card" style={{ background: '#fef2f2', border: '1px solid #fecaca' }}><small>🚫 Blocked</small><h2 style={{ margin: '4px 0 0', color: 'red' }}>{blocked}</h2></div>
             <div className="card" style={{ background: '#fef9c3' }}><small>⏳ Payment Pending</small><h2 style={{ margin: '4px 0 0' }}>{pendingPay}</h2><small>Approve karna hai</small></div>
+            <div className="card" style={{ background: binaNumber > 0 ? '#fffbeb' : '#f0fdf4', border: binaNumber > 0 ? '1px solid #fde68a' : '1px solid #bbf7d0' }}><small>📱 Number Khaali</small><h2 style={{ margin: '4px 0 0', color: binaNumber > 0 ? '#d97706' : '#16a34a' }}>{binaNumber}</h2><small>{binaNumber > 0 ? 'Profile bharne ko bolo' : 'Sabka number hai ✅'}</small></div>
+            <div className="card" style={{ background: binaAddress > 0 ? '#fffbeb' : '#f0fdf4', border: binaAddress > 0 ? '1px solid #fde68a' : '1px solid #bbf7d0' }}><small>🏠 Address Khaali</small><h2 style={{ margin: '4px 0 0', color: binaAddress > 0 ? '#d97706' : '#16a34a' }}>{binaAddress}</h2><small>{binaAddress > 0 ? 'Profile bharne ko bolo' : 'Sabka address hai ✅'}</small></div>
+            <div className="card" style={{ background: '#fff' }}><small>👥 Kul Log</small><h2 style={{ margin: '4px 0 0' }}>{users.length}</h2><small>Owner {owners.length} • Manager {users.filter(u => u.role === 'manager').length} • Staff {users.filter(u => u.role === 'staff').length}</small></div>
           </div>
           <div className="card" style={{ background: '#fff', marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>🏆 Top 10 Dukaan - Sabse Zyada Sale</h3>
             {topShops.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Bill wali Sale nahi hai!</p>}
-            {topShops.map((s: any, i: number) => { const u = users.find(x => x.id === s.owner_id); return <div key={i} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span style={{ wordBreak: 'break-word' }}>#{i + 1} <b>{u?.email || s.owner_id}</b></span><b style={{ whiteSpace: 'nowrap' }}>₹{s.sale}</b></div> })}
+            {topShops.map((s: any, i: number) => { const u = users.find(x => x.id === s.owner_id); return <div key={i} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}><span style={{ wordBreak: 'break-word' }}>#{i + 1} <b>{u?.full_name || u?.email || s.owner_id}</b>{u?.phone ? ` - 📱 ${u.phone}` : ''}{u?.city ? ` - 🏙️ ${u.city}` : ''}</span><b style={{ whiteSpace: 'nowrap' }}>₹{s.sale}</b></div> })}
           </div>
           <div className="card" style={{ background: '#fff', marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>🆕 Naye 10 Owners - Jaldi Payment lo!</h3>
             {owners.slice(0, 10).map(u => (
-              <div key={u.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
-                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> - {u.status} - {new Date(u.created_at).toLocaleDateString('en-IN')}</span>
-                <span className="row-flex">
-                  <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
-                  <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#16a34a', color: '#fff' }}>+30 Din</button>
-                  <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
-                </span>
+              <div key={u.id} style={{ padding: '10px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
+                <div className="row-between">
+                  <span style={{ wordBreak: 'break-word' }}><b>{u.full_name || u.email}</b> - {u.status} - {new Date(u.created_at).toLocaleDateString('en-IN')}</span>
+                  <span className="row-flex">
+                    <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
+                    <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#16a34a', color: '#fff' }}>+30 Din</button>
+                    <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
+                  </span>
+                </div>
+                {samparkDabba(u)}
               </div>
             ))}
           </div>
@@ -586,11 +642,13 @@ export default function SuperAdmin() {
           {payments.map(p => {
             const photo = photoLink(p.utr)
             const proof = proofText(p.utr)
+            const payer = users.find((x: any) => x.id === p.owner_id)
             return (
             <div key={p.id} className="list-card" style={{ border: p.status === 'pending' ? '2px solid #f59e0b' : '1px solid #eee' }}>
-              <b style={{ wordBreak: 'break-word' }}>{p.owner_email}</b> - ₹{p.amount} - {p.method} - {p.days} Din - {new Date(p.created_at).toLocaleString('en-IN')}
+              <b style={{ wordBreak: 'break-word' }}>{payer?.full_name || p.owner_email}</b> - ₹{p.amount} - {p.method} - {p.days} Din - {new Date(p.created_at).toLocaleString('en-IN')}
+              {payer && samparkDabba(payer)}
               {/* ⭐ NAYA - Proof saaf dikhao, lamba link text me nahi */}
-              <div style={{ marginTop: 6, fontSize: 13, background: '#f8fafc', padding: '8px 10px', borderRadius: 8 }}>
+              <div style={{ marginTop: 8, fontSize: 13, background: '#f8fafc', padding: '8px 10px', borderRadius: 8 }}>
                 {p.method === 'Cash' ? '🧾 ' : '🔢 UTR: '}<b>{proof || (photo ? 'Receipt Photo neeche hai' : '-')}</b>
               </div>
               {/* ⭐ NAYA - Receipt ki Photo yahi dikhegi, click karne par badi khulegi */}
@@ -618,24 +676,29 @@ export default function SuperAdmin() {
           })}
         </div>
       )}
-
-      {tab === 'users' && (
+            {tab === 'users' && (
         <div>
           <div className="row-flex" style={{ marginBottom: 12 }}>
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Email se dhoondo..." className="input" style={{ flex: 1, minWidth: 180 }} />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Naam, Email, Number ya Sheher se dhoondo..." className="input" style={{ flex: 1, minWidth: 180 }} />
             <select value={filter} onChange={e => setFilter(e.target.value)} style={{ padding: 10, borderRadius: 8 }}><option value="all">Sab</option><option value="owner">Owner</option><option value="manager">Manager</option><option value="staff">Staff</option><option value="super_admin">Super Admin</option></select>
             <button onClick={addUser} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '10px 16px' }}>➕ Add User</button>
           </div>
+          <p style={{ fontSize: 12.5, color: '#64748b', margin: '0 0 10px' }}>
+            {filtered.length} aadmi dikh raha hai • 📱 {binaNumber} ka number khaali • 🏠 {binaAddress} ka address khaali
+          </p>
+          {filtered.length === 0 && <p style={{ textAlign: 'center', color: '#64748b', background: '#fff', padding: 18, borderRadius: 12 }}>Koi nahi mila. Naam, email, number ya sheher badal ke dekho.</p>}
           {filtered.map(u => (
-            <div key={u.id} className="list-card" style={{ border: u.status === 'blocked' ? '2px solid #dc2626' : u.plan === 'grace' ? '2px solid #7c3aed' : '1px solid #e2e8f0' }}>
-              <div className="row-between"><b style={{ wordBreak: 'break-word' }}>{u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.plan === 'grace' ? '#7c3aed' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11, whiteSpace: 'nowrap' }}>{u.role.toUpperCase()} - {u.plan === 'grace' ? '🎁 GRACE' : u.status}</span></div>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')} | {ownerPhoneLabel(u)}{u.maintenance ? ' | 🛠️ MAINTENANCE ON' : ''}</p>
+            <div key={u.id} className="list-card" style={{ border: u.status === 'blocked' ? '2px solid #dc2626' : u.plan === 'grace' ? '2px solid #7c3aed' : !u.phone ? '2px solid #f59e0b' : '1px solid #e2e8f0' }}>
+              <div className="row-between"><b style={{ wordBreak: 'break-word' }}>{u.full_name || u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.plan === 'grace' ? '#7c3aed' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11, whiteSpace: 'nowrap' }}>{u.role.toUpperCase()} - {u.plan === 'grace' ? '🎁 GRACE' : u.status}</span></div>
+              {samparkDabba(u)}
+              <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry ? new Date(u.plan_expiry).toLocaleString('en-IN') : '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')}{u.maintenance ? ' | 🛠️ MAINTENANCE ON' : ''}</p>
               <div className="row-flex">
                 <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
                 <select value={u.role} onChange={e => changeRole(u, e.target.value)} style={{ padding: '6px 8px', borderRadius: 6 }}><option value="owner">👑 Owner</option><option value="manager">👔 Manager</option><option value="staff">👷 Staff</option><option value="super_admin">👑 Super Admin</option></select>
                 <button onClick={() => toggleBlock(u)} className="btn" style={{ background: u.status === 'blocked' ? '#16a34a' : '#f59e0b', color: '#fff' }}>{u.status === 'blocked' ? '✅ Unblock' : '🚫 Block'}</button>
                 <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>+30 Din</button>
                 <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
+                <button onClick={() => setOwnerPhone(u)} className="btn" style={{ background: '#25D366', color: '#fff' }}>📱 Number Daalo / Badlo</button>
                 <button onClick={() => { setControlOwner(u); setTab('control') }} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🛠️ Control</button>
                 <button onClick={() => downloadBackup(u)} disabled={busy} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
                 <button onClick={() => permanentDelete(u)} disabled={busy} className="btn" style={{ background: '#dc2626', color: '#fff' }}>🗑️ Delete</button>
@@ -648,7 +711,7 @@ export default function SuperAdmin() {
       {tab === 'notice' && (
         <div className="card" style={{ background: '#fff' }}>
           <h3 style={{ margin: '0 0 8px' }}>📢 Notice / Payment Reminder / Offer + Timer</h3>
-          <select value={target} onChange={e => setTarget(e.target.value)} className="input" style={{ marginBottom: 8 }}><option value="all">🌍 SAB ko</option>{users.map(u => <option key={u.id} value={u.id}>👤 Sirf {u.email} - {u.role}</option>)}</select>
+          <select value={target} onChange={e => setTarget(e.target.value)} className="input" style={{ marginBottom: 8 }}><option value="all">🌍 SAB ko</option>{users.map(u => <option key={u.id} value={u.id}>👤 Sirf {u.full_name ? `${u.full_name} - ` : ''}{u.email} - {u.role}{u.phone ? ` - 📱 ${u.phone}` : ''}</option>)}</select>
           <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Title - jaise: Payment Reminder" className="input" style={{ marginBottom: 8 }} />
           <input value={msg} onChange={e => setMsg(e.target.value)} placeholder="Message" className="input" style={{ marginBottom: 8 }} />
           <input value={offer} onChange={e => setOffer(e.target.value)} placeholder="Offer - jaise: 20% OFF - Code DIWALI20" className="input" style={{ marginBottom: 8 }} />
@@ -657,12 +720,15 @@ export default function SuperAdmin() {
             <select value={hours} onChange={e => setHours(e.target.value)} style={{ padding: 10, borderRadius: 8 }}><option value="1">1 Ghanta</option><option value="6">6 Ghante</option><option value="12">12 Ghante</option><option value="24">24 Ghante</option><option value="72">3 Din</option><option value="168">7 Din</option><option value="720">30 Din</option></select>
             <button onClick={sendNotice} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 18px' }}>📢 Bhejo</button>
           </div>
-          {notices.map(n => (
+          {notices.map(n => {
+            const kisko = users.find((x: any) => x.id === n.owner_id)
+            return (
             <div key={n.id} className="row-between" style={{ background: '#fef9c3', padding: 10, borderRadius: 8, marginTop: 8 }}>
-              <span style={{ fontSize: 13, wordBreak: 'break-word' }}><b>{n.title}</b> - {n.message} {n.offer ? `| 🎁 ${n.offer}` : ''} | To: {n.is_global ? 'SAB' : n.owner_id} | Exp: {new Date(n.expires_at).toLocaleString('en-IN')}</span>
+              <span style={{ fontSize: 13, wordBreak: 'break-word' }}><b>{n.title}</b> - {n.message} {n.offer ? `| 🎁 ${n.offer}` : ''} | To: {n.is_global ? 'SAB' : (kisko ? `${kisko.full_name || kisko.email}${kisko.phone ? ` - 📱 ${kisko.phone}` : ''}` : n.owner_id)} | Exp: {new Date(n.expires_at).toLocaleString('en-IN')}</span>
               <button onClick={async () => { if (confirm('Hatana hai?')) { await supabase.from('admin_notices').delete().eq('id', n.id); load() } }} className="btn" style={{ background: '#000', color: '#fff' }}>✕</button>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -671,12 +737,15 @@ export default function SuperAdmin() {
           <h3 style={{ margin: '0 0 8px' }}>📜 Activity Log - Kaun Kab Kya Kiya - Last 100</h3>
           <input value={logSearch} onChange={e => setLogSearch(e.target.value)} placeholder="🔍 Email / Action se dhoondo - jaise: Bill, Delete, Block..." className="input" style={{ marginBottom: 10 }} />
           {filteredLogs.length === 0 && <p style={{ fontSize: 13, color: '#64748b' }}>Abhi koi Log nahi hai - Pehle Supabase me Table banao!</p>}
-          {filteredLogs.map((l: any) => (
+          {filteredLogs.map((l: any) => {
+            const banda = users.find((x: any) => x.id === l.user_id || x.email === l.user_email)
+            return (
             <div key={l.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
-              <span style={{ wordBreak: 'break-word' }}><b>{l.user_email}</b> - {l.action} - {l.detail || ''}</span>
+              <span style={{ wordBreak: 'break-word' }}><b>{banda?.full_name || l.user_email}</b>{banda?.phone ? ` - 📱 ${banda.phone}` : ''} - {l.action} - {l.detail || ''}</span>
               <span style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{new Date(l.created_at).toLocaleString('en-IN')}</span>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -715,14 +784,17 @@ export default function SuperAdmin() {
             <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Owner chuno - uski App band karo, Feature On/Off karo, Backup lo ya Restore karo.</p>
             <select value={controlOwner?.id || ''} onChange={e => setControlOwner(users.find(u => u.id === e.target.value) || null)} className="input" style={{ marginBottom: 12 }}>
               <option value="">-- Owner Chuno --</option>
-              {owners.map(u => <option key={u.id} value={u.id}>{u.email} - {u.status} - {u.plan}{u.maintenance ? ' - 🛠️ BAND' : ''}</option>)}
+              {owners.map(u => <option key={u.id} value={u.id}>{u.full_name ? `${u.full_name} - ` : ''}{u.email} - {u.status} - {u.plan}{u.phone ? ` - 📱 ${u.phone}` : ' - 📱 Number khaali'}{u.maintenance ? ' - 🛠️ BAND' : ''}</option>)}
             </select>
             {!controlOwner && <p style={{ fontSize: 13, color: '#94a3b8', textAlign: 'center' }}>Upar se Owner chuno, fir uska pura control yaha dikhega.</p>}
             {controlOwner && (
               <div>
-                <div className="row-between" style={{ background: '#f8fafc', padding: 10, borderRadius: 8, marginBottom: 12 }}>
-                  <b style={{ wordBreak: 'break-word' }}>{controlOwner.email}</b>
-                  <span style={{ fontSize: 12 }}>{controlOwner.status} - {controlOwner.plan} | {ownerPhoneLabel(controlOwner)}</span>
+                <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, marginBottom: 12 }}>
+                  <div className="row-between">
+                    <b style={{ wordBreak: 'break-word' }}>{controlOwner.full_name || controlOwner.email}</b>
+                    <span style={{ fontSize: 12 }}>{controlOwner.status} - {controlOwner.plan}</span>
+                  </div>
+                  {samparkDabba(controlOwner)}
                 </div>
                 <h4 style={{ margin: '0 0 8px' }}>🛠️ Is Owner ki App</h4>
                 <div className="row-flex" style={{ marginBottom: 16 }}>
@@ -749,7 +821,7 @@ export default function SuperAdmin() {
                     <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) restoreBackup(controlOwner, f); e.target.value = '' }} />
                   </label>
                 </div>
-                <p style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>Backup me Shops, Products, Customers, Ledger, Payments, Expenses - sab aayega. Restore karne se purana data delete nahi hota, backup wala jud jata hai.</p>
+                <p style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>Backup me Shops, Products, Customers, Ledger, Payments, Expenses - sab aayega, Owner ka naam, number aur address bhi. Restore karne se purana data delete nahi hota, backup wala jud jata hai.</p>
               </div>
             )}
           </div>
@@ -757,26 +829,29 @@ export default function SuperAdmin() {
           <div className="card" style={{ background: '#fff', marginTop: 12 }}>
             <h3 style={{ margin: '0 0 8px' }}>👥 Sab Owners - Jaldi Control</h3>
             {owners.map(u => (
-              <div key={u.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
-                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {u.plan === 'grace' ? '🎁 GRACE' : ''} {ownerPhoneLabel(u)}</span>
-                <span className="row-flex">
-                  <button onClick={() => toggleOwnerMaintenance(u)} className="btn" style={{ background: u.maintenance ? '#16a34a' : '#fee2e2', color: u.maintenance ? '#fff' : '#dc2626' }}>{u.maintenance ? 'Chalu' : 'Band'}</button>
-                  <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
-                  <button onClick={() => downloadBackup(u)} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
-                  <button onClick={() => setControlOwner(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎛️ Feature</button>
-                </span>
+              <div key={u.id} style={{ padding: '10px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
+                <div className="row-between">
+                  <span style={{ wordBreak: 'break-word' }}><b>{u.full_name || u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {u.plan === 'grace' ? '🎁 GRACE' : ''}</span>
+                  <span className="row-flex">
+                    <button onClick={() => toggleOwnerMaintenance(u)} className="btn" style={{ background: u.maintenance ? '#16a34a' : '#fee2e2', color: u.maintenance ? '#fff' : '#dc2626' }}>{u.maintenance ? 'Chalu' : 'Band'}</button>
+                    <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
+                    <button onClick={() => downloadBackup(u)} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
+                    <button onClick={() => setControlOwner(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎛️ Feature</button>
+                  </span>
+                </div>
+                {samparkDabba(u)}
               </div>
             ))}
           </div>
         </div>
       )}
-
-      {tab === 'view' && viewOwner && (
+            {tab === 'view' && viewOwner && (
         <div>
           <div className="card" style={{ background: '#0f172a', color: '#fff' }}>
-            <h2 style={{ margin: '0 0 4px', fontSize: 'clamp(18px, 4vw, 24px)' }}>👁️ Tu dekh raha hai: {viewOwner.email}</h2>
+            <h2 style={{ margin: '0 0 4px', fontSize: 'clamp(18px, 4vw, 24px)' }}>👁️ Tu dekh raha hai: {viewOwner.full_name || viewOwner.email}</h2>
             <p style={{ margin: 0, fontSize: 13, opacity: 0.8 }}>⚠️ Tu sirf dekh raha hai - Kuch badal nahi raha - Owner ka Password nahi chahiye!</p>
-            <p style={{ margin: '8px 0 0', fontSize: 13, wordBreak: 'break-word' }}>Shops: {viewData.shops.map((s: any) => s.shop_name || s.name).join(', ') || 'Koi Shop nahi'}</p>
+            {samparkDabba(viewOwner, true)}
+            <p style={{ margin: '10px 0 0', fontSize: 13, wordBreak: 'break-word' }}>Shops: {viewData.shops.map((s: any) => s.shop_name || s.name).join(', ') || 'Koi Shop nahi'}</p>
             <div className="row-flex" style={{ marginTop: 12 }}>
               <select value={selectedShopId} onChange={e => setSelectedShopId(e.target.value)} className="input" style={{ flex: 1, minWidth: 200, color: '#000' }}>
                 <option value="">-- Kaunsi Shop me Ghusna hai? --</option>
@@ -817,6 +892,23 @@ export default function SuperAdmin() {
           </div>
         </div>
       )}
+
+      {/* ⭐ NAYA - Super Admin Guide */}
+      <details className="guide card" style={{ background: '#fff', marginTop: 14 }}>
+        <summary>📖 Super Admin Guide - Number, Email Aur Address Kaha Dikhega?</summary>
+        <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 10 }}>
+          1. <b>📊 Live Dashboard</b> par upar peeli patti batayegi kitno ka number aur address khaali hai. Neeche do dabbe bhi hai, <b>📱 Number Khaali</b> aur <b>🏠 Address Khaali</b>.<br />
+          2. Plan khatam hone walon aur naye Owner ke neeche unka <b>naam, number, email aur poora address</b> dikhega, <b>📞 Call</b> aur <b>💬 WhatsApp</b> button ke saath.<br />
+          3. <b>👥 Users</b> me sabka dikhega, Owner, Manager, Staff, sabka. Jiska number khaali hai uske dabbe par peeli kinari lagegi.<br />
+          4. Search me <b>naam, email, number, sheher, rajya ya PIN code</b> likh ke dhoondh sakte ho.<br />
+          5. Kisi ka number tum khud daalna chaho toh <b>📱 Number Daalo / Badlo</b> dabao. Number poora 10 ank ka hona chahiye aur <b>ek number sirf ek aadmi ka</b> hoga, dusre ka number daala toh app rok dega.<br />
+          6. Profile me number khaali hai par dukaan par number hai, toh wahi dikhega aur saath me likha aayega <b>Dukaan wala number, Profile khaali hai</b>.<br />
+          7. <b>💰 Payments</b> me jisne paise bheje uska number aur address bhi dikhega, taaki receipt dekh ke turant baat kar sako.<br />
+          8. <b>🛠️ Control</b> me Owner chunte hi uska number aur address dikh jayega.<br />
+          9. Backup file me bhi Owner ka naam, number aur address jayega.<br />
+          10. Ye jaankari <b>sirf tumhe</b> dikhti hai. Owner ko sirf apne staff ka dikhta hai, Manager aur Staff ko sirf apna.
+        </div>
+      </details>
     </div>
   )
 }
