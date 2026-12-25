@@ -27,6 +27,23 @@ export default function ShopSetup() {
   const [showGuide, setShowGuide] = useState(false)
   // ⭐ Har dukaan ke Owner, Manager, Staff ke email
   const [people, setPeople] = useState<any>({})
+  // ⭐ NAYA - Stock Transfer ki pending request, bell me ginegi
+  const [transferRequests, setTransferRequests] = useState<any[]>([])
+  const [transferItems, setTransferItems] = useState<any[]>([])
+
+  // ⭐ NAYA - Transfer ki pending request uthao
+  async function loadTransfers(shopIds: any[]) {
+    if (!shopIds || shopIds.length === 0) { setTransferRequests([]); setTransferItems([]); return }
+    try {
+      const { data: tr } = await supabase.from('stock_transfers').select('*').eq('status', 'pending').in('from_shop_id', shopIds).order('created_at', { ascending: false })
+      setTransferRequests(tr || [])
+      const ids = (tr || []).map((t: any) => t.id)
+      if (ids.length > 0) {
+        const { data: it } = await supabase.from('stock_transfer_items').select('*').in('transfer_id', ids)
+        setTransferItems(it || [])
+      } else setTransferItems([])
+    } catch (e) { setTransferRequests([]); setTransferItems([]) }
+  }
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -52,6 +69,7 @@ export default function ShopSetup() {
       setStaffRequests(req || [])
       const { data: appr } = await supabase.from('approval_requests').select('*').in('shop_id', shopIds).eq('status', 'pending')
       setApprovals(appr || [])
+      await loadTransfers(shopIds)
       return
     }
     setIsOwner(true)
@@ -72,9 +90,12 @@ export default function ShopSetup() {
       setStaffRequests(req || [])
       const { data: appr } = await supabase.from('approval_requests').select('*').in('shop_id', myShopIds).eq('status', 'pending')
       setApprovals(appr || [])
+      await loadTransfers(myShopIds)
     } else {
       setStaffRequests([])
       setApprovals([])
+      setTransferRequests([])
+      setTransferItems([])
     }
   }
   useEffect(() => { load() }, [])
@@ -230,7 +251,8 @@ export default function ShopSetup() {
   }
 
   const currentId = typeof window !== 'undefined' ? getCurrentShopId() : ''
-  const pendingTotal = approvals.length + staffRequests.length
+  // ⭐ NAYA - Bell ke number me transfer ki request bhi ginegi
+  const pendingTotal = approvals.length + staffRequests.length + transferRequests.length
   const upiDaaliHai = shops.filter((s: any) => s.upi_id).length
 
   return (
@@ -269,6 +291,9 @@ export default function ShopSetup() {
         @keyframes upiGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(124,58,237,0.28); } 50% { box-shadow: 0 0 0 7px rgba(124,58,237,0); } }
         @keyframes blinkDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         @keyframes shineMove { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+        @keyframes bellRing { 0%,100%{transform:rotate(0)} 20%{transform:rotate(14deg)} 40%{transform:rotate(-12deg)} 60%{transform:rotate(8deg)} 80%{transform:rotate(-6deg)} }
+        @keyframes truckMove { 0%,100%{transform:translateX(0)} 50%{transform:translateX(6px)} }
+        @keyframes trGlow { 0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,0.4)} 50%{box-shadow:0 0 0 8px rgba(245,158,11,0)} }
 
         .anim { animation: fadeUp 0.4s ease both; }
         .anim-1 { animation-delay: 0.05s; } .anim-2 { animation-delay: 0.12s; }
@@ -276,6 +301,9 @@ export default function ShopSetup() {
         .slide-up { animation: slideUp 0.4s ease both; }
         .pop-in { animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
         .floaty { display: inline-block; animation: floaty 3s ease-in-out infinite; }
+        .bell { display: inline-block; animation: bellRing 1.4s ease-in-out infinite; }
+        .truck { display: inline-block; animation: truckMove 1.6s ease-in-out infinite; }
+        .tr-box { animation: trGlow 2.2s ease-in-out infinite; }
         .upi-box { animation: upiGlow 2.6s ease-in-out infinite; transition: transform 0.25s ease; }
         .upi-box:hover { transform: translateY(-2px); }
         .active-dot { animation: blinkDot 1.6s ease-in-out infinite; }
@@ -287,6 +315,8 @@ export default function ShopSetup() {
         .guide-step:hover .guide-num { transform: scale(1.15) rotate(-6deg); background: #16a34a; }
         .guide-num.upi-num { background: #7c3aed; }
         .guide-step:hover .guide-num.upi-num { background: #5b21b6; }
+        .guide-num.tr-num { background: #f59e0b; }
+        .guide-step:hover .guide-num.tr-num { background: #d97706; }
         .guide-head { font-size: 15px; font-weight: bold; margin: 18px 0 2px; color: #0f172a; }
 
         @media (max-width: 480px) {
@@ -320,12 +350,13 @@ export default function ShopSetup() {
 
       <div className="anim anim-1 hero-bar" style={{ backgroundImage: isOwner ? 'linear-gradient(90deg,#f59e0b,#f97316,#f59e0b)' : 'linear-gradient(90deg,#0284c7,#2563eb,#0284c7)', color: '#fff', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', fontSize: 13, marginTop: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
         <span className="break-text">{isOwner ? '👑 OWNER' : '👔 MANAGER'} - {myEmail}</span>
-        <span>{shops.length} Dukaan • 📷 {upiDaaliHai} me UPI</span>
+        <span>{shops.length} Dukaan • 📷 {upiDaaliHai} me UPI{transferRequests.length > 0 ? ` • 🔔 ${transferRequests.length} Transfer` : ''}</span>
       </div>
 
       {isOwner && (
         <a href="/approvals" className="shop-btn anim anim-2" style={{ display: 'block', background: pendingTotal > 0 ? '#dc2626' : '#16a34a', color: '#fff', padding: 14, borderRadius: 12, fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', marginTop: 10, fontSize: 15 }}>
-          ✅ Approval {pendingTotal > 0 ? `- ${pendingTotal} Request Pending Hai, Tap Karke Dekho →` : '- Koi Request Pending nahi hai →'}
+          {pendingTotal > 0 ? <><span className="bell">🔔</span> Approval - {pendingTotal} Request Pending Hai, Tap Karke Dekho →</> : '✅ Approval - Koi Request Pending nahi hai →'}
+          {transferRequests.length > 0 && <div style={{ fontSize: 12, fontWeight: 'normal', marginTop: 4 }}>🚚 Usme {transferRequests.length} Stock Transfer ki request hai - Neeche dekho ya Stock page par approve karo</div>}
         </a>
       )}
       {!isOwner && <p className="anim anim-2" style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / UPI / Delete ke liye Owner Approval chahiye.</p>}
@@ -406,8 +437,34 @@ export default function ShopSetup() {
         </div>
 
         <div className="shop-right">
+          {/* ⭐ NAYA - Stock Transfer ki pending request */}
+          {transferRequests.length > 0 && (
+            <div className="anim shop-card tr-box" style={{ background: '#f5f3ff', padding: 14, borderRadius: 12, border: '2px solid #f59e0b' }}>
+              <h3 style={{ margin: '0 0 8px' }}><span className="bell">🔔</span> <span className="truck">🚚</span> Stock Transfer Request - Approval Pending ({transferRequests.length})</h3>
+              {transferRequests.map((t: any) => (
+                <div key={t.id} className="member-row" style={{ background: '#fff', padding: 12, borderRadius: 10, marginBottom: 8, border: '1px solid #ddd6fe' }}>
+                  <b className="break-text" style={{ fontSize: 13.5 }}>📤 {t.from_shop_name} ➡️ 📥 {t.to_shop_name}</b>
+                  <div className="break-text" style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>Bheja: {t.requested_by} ({t.requested_role}) • {new Date(t.created_at).toLocaleString('en-IN')}</div>
+                  <div style={{ fontSize: 13, lineHeight: 1.75, marginTop: 6 }}>
+                    {transferItems.filter((x: any) => x.transfer_id === t.id).map((x: any) => (
+                      <div key={x.id}>• 📦 {x.product_name} - <b>{x.qty_manga}</b></div>
+                    ))}
+                  </div>
+                  {isOwner ? (
+                    <>
+                      <p style={{ fontSize: 11.5, color: '#92400e', margin: '8px 0 0', lineHeight: 1.6 }}>Maal abhi hila nahi hai. Stock page par jaake quantity dekh ke approve karo, stock kam ho toh quantity ghata bhi sakte ho.</p>
+                      <a href="/products" className="shop-btn" style={{ display: 'block', background: '#7c3aed', color: '#fff', padding: 12, borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', marginTop: 10, fontSize: 13.5 }}>🚚 Stock Page Par Approve Karo →</a>
+                    </>
+                  ) : (
+                    <p style={{ fontSize: 12, color: '#92400e', margin: '8px 0 0' }}>⏳ Owner ke approve ka intezaar hai. Maal abhi hila nahi hai, stock waisa ka waisa hai.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {staffRequests.length > 0 && (
-            <div className="anim shop-card" style={{ background: '#fffbeb', padding: 14, borderRadius: 12, border: '1px solid #f59e0b' }}>
+            <div className="anim shop-card" style={{ background: '#fffbeb', padding: 14, borderRadius: 12, marginTop: transferRequests.length > 0 ? 12 : 0, border: '1px solid #f59e0b' }}>
               <h3 style={{ margin: '0 0 8px' }}>🔔 Staff Request - Approval Pending ({staffRequests.length})</h3>
               {staffRequests.map((r: any) => (
                 <div key={r.id} className="member-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6, flexWrap: 'wrap' }}>
@@ -535,14 +592,22 @@ export default function ShopSetup() {
             <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Kisi ko hatana ho toh uski line par <b>Remove ❌</b> dabao. Hatate hi wo us dukaan ka data nahi dekh payega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
             <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
 
+            <div className="guide-head">🚚 Stock Transfer Wala Hissa</div>
+            <div className="guide-step"><div className="guide-num tr-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager ne ek dukaan se dusri dukaan maal bhejne ki request bheji ho toh yaha upar <b>🔔 🚚 Stock Transfer Request</b> wala dabba aa jayega. Usme likha hoga maal <b>kaha se kaha</b> jayega, <b>kisne bheja</b>, kab bheja, aur kaun kaun sa saaman kitna manga hai.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan delete ki ho, ya maal bhejne ki.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Approve yaha se nahi hoga</b>, baingani button <b>🚚 Stock Page Par Approve Karo</b> dabao, Stock page khul jayega. Waha har saaman ki quantity dekh sakte ho. Stock kam ho gaya hai toh quantity <b>ghata ke</b> approve kar sakte ho, kisi saaman me <b>0</b> likh diya toh wo nahi jayega.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jab tak Owner approve nahi karega, <b>maal nahi hilega</b>. Dono dukaan ka stock waisa ka waisa rahega. Manager ko bhi yahi dabba dikhega, usme likha hoga ki Owner ke approve ka intezaar hai.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
+
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Chhe baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Manager ko sirf <b>ek dukaan</b> dikhegi, chahe Owner ki kitni bhi ho. Wo dukaan badal bhi nahi sakta.<br />
                 2. Staff add karne se pehle uska <b>Signup</b> hona zaroori hai, aur email bilkul wahi hona chahiye.<br />
                 3. Dukaan delete karna sabse khatarnak kaam hai. Galti se ho gaya toh data wapas nahi aayega.<br />
                 4. UPI ID daalne ke baad <b>apne phone se QR scan karke naam zaroor dekh lo</b>. Galat UPI matlab paise kisi aur ke khaate me.<br />
-                5. Bill kaatne se pehle dekh lo <b>ACTIVE dukaan</b> kaunsi hai, warna bill galat dukaan me chala jayega.
+                5. Bill kaatne se pehle dekh lo <b>ACTIVE dukaan</b> kaunsi hai, warna bill galat dukaan me chala jayega.<br />
+                6. <b>🔔 bell</b> par number dikhe toh use chhodo mat, koi request atki hai aur Manager intezaar kar raha hai.
               </div>
             </div>
           </div>
