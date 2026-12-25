@@ -30,6 +30,8 @@ export default function ShopSetup() {
   // ⭐ NAYA - Stock Transfer ki pending request, bell me ginegi
   const [transferRequests, setTransferRequests] = useState<any[]>([])
   const [transferItems, setTransferItems] = useState<any[]>([])
+  // ⭐ NAYA - Double click se duplicate dukaan na bane, button par taala
+  const [savingShop, setSavingShop] = useState(false)
 
   // ⭐ NAYA - Transfer ki pending request uthao
   async function loadTransfers(shopIds: any[]) {
@@ -110,22 +112,34 @@ export default function ShopSetup() {
   }
 
   async function createShop() {
+    // ⭐ NAYA - Button ek baar dab gaya toh dusri baar nahi chalega
+    if (savingShop) return
     if (!isOwner) return alert('❌ Sirf Owner nayi Dukaan bana sakta hai - Tum Manager ho')
     if (!name.trim()) return alert('Dukaan ka Naam daalo')
+    // ⭐ NAYA - Ek Owner ki ek naam ki ek hi dukaan
+    const naamTakraya = shops.some((s: any) =>
+      s.id !== editingId &&
+      (s.shop_name || '').trim().toLowerCase() === name.trim().toLowerCase()
+    )
+    if (naamTakraya) return alert(`⚠️ "${name.trim()}" naam ki dukaan tumhare paas pehle se hai.\n\nEk Owner ki ek naam ki ek hi dukaan ho sakti hai. Naam thoda badal do, jaise "${name.trim()} 2" ya "${name.trim()} Branch".`)
+    setSavingShop(true)
     // ⭐ NAYA - UPI daali hai toh pehle jaanch lo
     const cleanUpi = upi.trim().toLowerCase()
     if (cleanUpi && !upiSahiHai(cleanUpi)) {
+      setSavingShop(false)
       return alert('📷 UPI ID sahi nahi lag rahi.\n\nAisi honi chahiye:\nrun4ravish@hdfcbank\n9876543210@paytm\nnaam@okhdfcbank\n\n⚠️ Galat UPI daal di toh graahak ke paise kisi aur ko chale jayenge!')
     }
     const { data: { user } } = await supabase.auth.getUser()
     if (editingId) {
-      const { error } = await supabase.from('shops').update({ shop_name: name, shop_type: type, phone, address, owner_name: owner, upi_id: cleanUpi || null }).eq('id', editingId).eq('owner_id', user?.id)
-      if (error) return alert(error.message)
+      const { error } = await supabase.from('shops').update({ shop_name: name.trim(), shop_type: type, phone, address, owner_name: owner, upi_id: cleanUpi || null }).eq('id', editingId).eq('owner_id', user?.id)
+      setSavingShop(false)
+      if (error) return alert(error.message.includes('shops_one_name_per_owner') ? `⚠️ "${name.trim()}" naam ki dukaan pehle se hai. Naam badal do.` : error.message)
       alert(`✅ ${name} Update ho gayi!${cleanUpi ? `\n📷 UPI: ${cleanUpi}\n\nAb Billing page par bill kaat ke apne phone se QR scan karke naam zaroor dekh lena.` : ''}`)
       resetForm(); load(); return
     }
-    const { error } = await supabase.from('shops').insert([{ shop_name: name, shop_type: type, phone, address, owner_name: owner, upi_id: cleanUpi || null, owner_id: user?.id }])
-    if (error) return alert(error.message)
+    const { error } = await supabase.from('shops').insert([{ shop_name: name.trim(), shop_type: type, phone, address, owner_name: owner, upi_id: cleanUpi || null, owner_id: user?.id }])
+    setSavingShop(false)
+    if (error) return alert(error.message.includes('shops_one_name_per_owner') ? `⚠️ "${name.trim()}" naam ki dukaan pehle se hai. Naam badal do.` : error.message)
     alert(`✅ ${name} ban gayi!${cleanUpi ? `\n📷 UPI: ${cleanUpi}` : ''}`)
     resetForm(); load()
   }
@@ -335,6 +349,7 @@ export default function ShopSetup() {
         .shop-btn { transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease; font-family: inherit; }
         .shop-btn:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 10px 22px rgba(15,23,42,0.18); }
         .shop-btn:active { transform: scale(0.95); }
+        .shop-btn:disabled { transform: none; filter: none; box-shadow: none; }
         .shop-actions { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
         .shop-actions > * { flex: 1 1 auto; text-align: center; white-space: nowrap; }
         .member-row { transition: filter 0.2s ease, transform 0.2s ease; }
@@ -472,7 +487,7 @@ export default function ShopSetup() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button onClick={createShop} className="shop-btn" style={{ flex: 1, minWidth: 140, background: editingId ? '#0f172a' : '#16a34a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{editingId ? '✅ Save Changes' : '✅ Dukaan Banao'}</button>
+                <button onClick={createShop} disabled={savingShop} className="shop-btn" style={{ flex: 1, minWidth: 140, background: savingShop ? '#94a3b8' : editingId ? '#0f172a' : '#16a34a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: savingShop ? 'not-allowed' : 'pointer', opacity: savingShop ? 0.7 : 1 }}>{savingShop ? '⏳ Ruko, ho raha hai...' : editingId ? '✅ Save Changes' : '✅ Dukaan Banao'}</button>
                 {editingId && <button onClick={resetForm} className="shop-btn" style={{ background: '#e2e8f0', padding: '14px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>❌ Cancel</button>}
               </div>
             </div>
@@ -634,9 +649,9 @@ export default function ShopSetup() {
 
             <div className="guide-head">🏪 Dukaan Wala Hissa</div>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala rang wala dabba batata hai tum kaun ho. <b>Peela hai toh tum Owner ho</b>, <b>neela hai toh Manager ho</b>. Saath me tumhara email, kul kitni dukaan hai aur kitni dukaan me UPI daali hai, ye bhi likha hai.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Nayi Dukaan Add Karo</b> (sirf Owner ko dikhega). Dukaan ka naam zaroor daalo, baaki sab baad me bhi bhar sakte ho. Dukaan ka type chuno, jaise Kirana ya Medical. Owner ka naam, phone aur address bhar do, ye teeno bill par chhapte hai. Phir <b>✅ Dukaan Banao</b> dabao. Nayi dukaan neeche list me aa jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Nayi Dukaan Add Karo</b> (sirf Owner ko dikhega). Dukaan ka naam zaroor daalo, baaki sab baad me bhi bhar sakte ho. Dukaan ka type chuno, jaise Kirana ya Medical. Owner ka naam, phone aur address bhar do, ye teeno bill par chhapte hai. Phir <b>✅ Dukaan Banao</b> dabao. Nayi dukaan neeche list me aa jayegi. <b>Ek Owner ki ek naam ki ek hi dukaan hogi.</b> Usi naam ki dusri banane jaoge toh app rok dega aur kahega naam ke aage 2 ya Branch laga do. Bade chhote akshar se farak nahi padta, Ram Store aur ram store ek hi naam hai. Button dabate hi uspar <b>⏳ Ruko, ho raha hai...</b> likha aayega aur wo band ho jayega, isliye galti se do baar dab jaye toh bhi duplicate dukaan nahi banegi.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Switch →</b> ka matlab hai ab is dukaan me kaam karna hai. Dabate hi Dashboard khul jayega aur saara hisaab usi dukaan ka dikhega, stock bhi, customer bhi, bill bhi. Jis dukaan par <b>● ACTIVE</b> aur <b>✅ Yehi Active Hai</b> likha hai, tum abhi usi me ho. Bill kaatne se pehle ye zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Edit</b> (sirf Owner). Dabate hi dukaan ki saari jaankari upar wale dabbe me bhar jayegi aur page apne aap upar chala jayega. Naam, phone, address, UPI, jo badalna hai badal ke <b>✅ Save Changes</b> dabao. Mann badal jaye toh <b>❌ Cancel</b> dabao, kuch nahi badlega.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Edit</b> (sirf Owner). Dabate hi dukaan ki saari jaankari upar wale dabbe me bhar jayegi aur page apne aap upar chala jayega. Naam, phone, address, UPI, jo badalna hai badal ke <b>✅ Save Changes</b> dabao. Mann badal jaye toh <b>❌ Cancel</b> dabao, kuch nahi badlega. Naam badal ke apni hi dusri dukaan jaisa karoge toh app rok dega.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🗑️ Delete</b> (Owner) ya <b>🗑️ Request</b> (Manager). Dhyaan do, dukaan delete hone par uska <b>saara data jayega</b>, stock, customer, bill, udhaar, sab. Wapas nahi aayega. Isliye pehle ek dabba khulega jo puchega pakka delete karna hai ya nahi. Manager delete nahi kar sakta, uski request Owner ke paas jayegi aur use <b>reason likhna padega</b>.</div></div>
 
             <div className="guide-head">📷 UPI Aur QR Wala Hissa</div>
@@ -674,7 +689,7 @@ export default function ShopSetup() {
             <div className="guide-step"><div className="guide-num tr-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Saat baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Aath baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Manager ko sirf <b>ek dukaan</b> dikhegi, chahe Owner ki kitni bhi ho. Wo dukaan badal bhi nahi sakta.<br />
                 2. Staff add karne se pehle uska <b>Signup</b> hona zaroori hai, aur email bilkul wahi hona chahiye.<br />
@@ -682,7 +697,8 @@ export default function ShopSetup() {
                 4. UPI ID daalne ke baad <b>apne phone se QR scan karke naam zaroor dekh lo</b>. Galat UPI matlab paise kisi aur ke khaate me.<br />
                 5. Bill kaatne se pehle dekh lo <b>ACTIVE dukaan</b> kaunsi hai, warna bill galat dukaan me chala jayega.<br />
                 6. <b>🔔 bell</b> par number dikhe toh use chhodo mat, koi request atki hai aur Manager intezaar kar raha hai.<br />
-                7. <b>Owner kisi ke neeche nahi hota</b> aur ek aadmi sirf ek dukaan ka hota hai. Dusri dukaan bhejna hai toh Add mat karo, <b>🔄 Transfer</b> dabao.
+                7. <b>Owner kisi ke neeche nahi hota</b> aur ek aadmi sirf ek dukaan ka hota hai. Dusri dukaan bhejna hai toh Add mat karo, <b>🔄 Transfer</b> dabao.<br />
+                8. <b>Ek Owner ki ek naam ki ek hi dukaan</b> hogi. Naam takraye toh aage 2 ya Branch laga do. Double click se bhi duplicate nahi banegi.
               </div>
             </div>
           </div>
