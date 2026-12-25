@@ -32,6 +32,9 @@ export default function SuperAdmin() {
   const [waTarget, setWaTarget] = useState('all')
   // ⭐ NAYA - Dukaan wale number - owner_id -> phone
   const [shopPhones, setShopPhones] = useState<any>({})
+  // ⭐ NAYA - Meri UPI aur Plan ke Daam - Super Admin se badlo
+  const [paySet, setPaySet] = useState<any>({ pay_upi: '', pay_name: '', plan1_price: 999, plan1_days: 30, plan2_price: 2499, plan2_days: 90, plan3_price: 7999, plan3_days: 365 })
+  const [paySaving, setPaySaving] = useState(false)
 
   async function logAdmin(action: string, detail: string = '') {
     try { await supabase.from('activity_logs').insert({ user_id: me?.id || null, user_email: me?.email || 'super_admin', shop_id: null, action, detail }) } catch (e) { }
@@ -56,6 +59,8 @@ export default function SuperAdmin() {
     setLogs(lg || [])
     const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
     if (set1) { setGlobalMaint(!!set1.maintenance); setGlobalMaintMsg(set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao') }
+    // ⭐ NAYA - UPI aur Plan ke Daam uthao
+    if (set1) setPaySet({ pay_upi: set1.pay_upi || '', pay_name: set1.pay_name || '', plan1_price: set1.plan1_price ?? 999, plan1_days: set1.plan1_days ?? 30, plan2_price: set1.plan2_price ?? 2499, plan2_days: set1.plan2_days ?? 90, plan3_price: set1.plan3_price ?? 7999, plan3_days: set1.plan3_days ?? 365 })
     // ⭐ NAYA - Sab Dukaan ke number uthao - WhatsApp ke liye
     try {
       const { data: allShops } = await supabase.from('shops').select('owner_id, phone, shop_name').order('created_at', { ascending: true })
@@ -127,8 +132,8 @@ export default function SuperAdmin() {
   }
   async function manualPayment() {
     const email = prompt('Kis Owner ka Payment hai? Email daalo:'); if (!email) return
-    const amt = prompt('Kitne Rupaye aaye?', '999'); if (!amt) return
-    const days = prompt('Kitne Din ka Plan?', '30')
+    const amt = prompt('Kitne Rupaye aaye?', String(paySet.plan1_price || 999)); if (!amt) return
+    const days = prompt('Kitne Din ka Plan?', String(paySet.plan1_days || 30))
     const utr = prompt('UTR / Cash / Note daalo:', 'Cash')
     const u = users.find(x => x.email?.toLowerCase() === email.toLowerCase())
     if (!u) return alert('Owner nahi mila!')
@@ -254,16 +259,46 @@ export default function SuperAdmin() {
     await logAdmin('Plan Badhaya', `${u.email} - +${days} Din - New Expiry ${ne.slice(0, 10)}`)
     alert(`✅ ${days} Din badha diye!`); load()
   }
+  // ⭐ NAYA - Grace - Sirf Super Admin dega, dukaan wale ko pata nahi chalega
+  async function giveGrace(u: any) {
+    if (u.role === 'super_admin') return alert('Super Admin ko grace ki zaroorat nahi!')
+    if (u.status === 'blocked') return alert('🚫 Ye Owner Block hai! Pehle Unblock karo, fir grace do.')
+    const inp = prompt(`${u.email} ko kitne din ka GRACE du?\n\n3, 7 ya 15 likho, ya apni marzi ka number.\nExpiry abhi: ${u.plan_expiry ? new Date(u.plan_expiry).toLocaleString('en-IN') : '-'}\n\nDukaan wale ko grace ka pata nahi chalega, sirf expiry aage badhegi.`, '3')
+    if (inp === null) return
+    const days = Number(inp)
+    if (!days || days <= 0 || days > 90) return alert('⚠️ 1 se 90 ke beech number daalo!')
+    const ne = calcNewExpiry(u.plan_expiry, days)
+    if (!confirm(`${u.email} ko ${days} Din ka Grace du?\n\nNayi Expiry: ${new Date(ne).toLocaleString('en-IN')}\n\nYe Paid nahi dikhega, Grace me dikhega.`)) return
+    const { error } = await supabase.from('profiles').update({ plan_expiry: ne, status: 'trial', plan: 'grace' }).eq('id', u.id)
+    if (error) return alert('Grace nahi mila: ' + error.message)
+    await logAdmin('Grace Diya', `${u.email} - ${days} Din - Nayi Expiry ${ne.slice(0, 10)}`)
+    alert(`✅ ${days} Din ka Grace mil gaya!\nApp chalu ho gayi hogi. Paise aaye toh Payment Approve kar dena, plan normal chalega.`)
+    load()
+  }
+  // ⭐ NAYA - UPI aur Plan ke Daam Save karo
+  async function savePaySettings() {
+    const upi = String(paySet.pay_upi || '').trim()
+    if (!upi.includes('@')) return alert('⚠️ UPI sahi nahi hai! Aisi honi chahiye: 9876543210@paytm')
+    const nums = ['plan1_price', 'plan1_days', 'plan2_price', 'plan2_days', 'plan3_price', 'plan3_days']
+    for (const k of nums) { if (!Number(paySet[k]) || Number(paySet[k]) <= 0) return alert('⚠️ Daam aur din me 0 se bada number daalo!') }
+    if (!confirm(`Save kar du?\n\nUPI: ${upi}\nPlan 1: ₹${paySet.plan1_price} / ${paySet.plan1_days} Din\nPlan 2: ₹${paySet.plan2_price} / ${paySet.plan2_days} Din\nPlan 3: ₹${paySet.plan3_price} / ${paySet.plan3_days} Din\n\nSab dukaan walon ko yahi dikhega!`)) return
+    setPaySaving(true)
+    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: globalMaint, maintenance_msg: globalMaintMsg, pay_upi: upi, pay_name: String(paySet.pay_name || '').trim(), plan1_price: Number(paySet.plan1_price), plan1_days: Number(paySet.plan1_days), plan2_price: Number(paySet.plan2_price), plan2_days: Number(paySet.plan2_days), plan3_price: Number(paySet.plan3_price), plan3_days: Number(paySet.plan3_days), updated_at: new Date().toISOString() })
+    setPaySaving(false)
+    if (error) return alert('Save nahi hua: ' + error.message)
+    await logAdmin('UPI / Plan Daam Badla', `${upi} - ₹${paySet.plan1_price}/${paySet.plan1_days}d, ₹${paySet.plan2_price}/${paySet.plan2_days}d, ₹${paySet.plan3_price}/${paySet.plan3_days}d`)
+    alert('✅ Save ho gaya! Ab sab dukaan walon ko yahi UPI aur yahi daam dikhega.')
+  }
   async function toggleGlobalMaintenance() {
     const ns = !globalMaint
     if (!confirm(ns ? '⚠️ SABKI App band kar du? Super Admin ko chhod ke sabko Maintenance dikhega!' : '✅ Sabki App wapas chalu kar du?')) return
-    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: ns, maintenance_msg: globalMaintMsg, updated_at: new Date().toISOString() })
+    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: ns, maintenance_msg: globalMaintMsg, pay_upi: paySet.pay_upi, pay_name: paySet.pay_name, plan1_price: Number(paySet.plan1_price), plan1_days: Number(paySet.plan1_days), plan2_price: Number(paySet.plan2_price), plan2_days: Number(paySet.plan2_days), plan3_price: Number(paySet.plan3_price), plan3_days: Number(paySet.plan3_days), updated_at: new Date().toISOString() })
     if (error) return alert('SQL chalaya? Error: ' + error.message)
     setGlobalMaint(ns); await logAdmin(ns ? 'Global Maintenance ON' : 'Global Maintenance OFF', globalMaintMsg)
     alert(ns ? '🛠️ Sabki App BAND ho gayi!' : '✅ Sabki App CHALU ho gayi!'); load()
   }
   async function saveGlobalMaintMsg() {
-    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: globalMaint, maintenance_msg: globalMaintMsg, updated_at: new Date().toISOString() })
+    const { error } = await supabase.from('app_settings').upsert({ id: 1, maintenance: globalMaint, maintenance_msg: globalMaintMsg, pay_upi: paySet.pay_upi, pay_name: paySet.pay_name, plan1_price: Number(paySet.plan1_price), plan1_days: Number(paySet.plan1_days), plan2_price: Number(paySet.plan2_price), plan2_days: Number(paySet.plan2_days), plan3_price: Number(paySet.plan3_price), plan3_days: Number(paySet.plan3_days), updated_at: new Date().toISOString() })
     if (error) return alert(error.message); alert('✅ Message Save ho gaya!')
   }
   async function toggleOwnerMaintenance(u: any) {
@@ -413,6 +448,19 @@ export default function SuperAdmin() {
         .list-card { background: #fff; padding: 14px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #e2e8f0; word-break: break-word; overflow-wrap: anywhere; }
         .banner { border-radius: 12px; padding: 14px; margin-bottom: 12px; word-break: break-word; }
         select { max-width: 100%; }
+        @keyframes fadeSlide { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulseSoft { 0%,100% { box-shadow: 0 0 0 0 rgba(22,163,74,0.35); } 50% { box-shadow: 0 0 0 8px rgba(22,163,74,0); } }
+        .pay-card { animation: fadeSlide 0.35s ease both; }
+        .list-card, .card, .banner { animation: fadeSlide 0.3s ease both; }
+        .btn { transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease; }
+        .btn:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .tab-btn { transition: all 0.15s ease; }
+        .tab-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .input { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+        .input:focus { outline: none; border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
+        .save-pulse { animation: pulseSoft 1.8s ease infinite; }
+        details.guide summary { cursor: pointer; font-weight: bold; font-size: 13px; }
+        details.guide summary:hover { color: #16a34a; }
         @media (max-width: 480px) { .wrap { padding: 10px; } .card { padding: 12px; } .btn { padding: 8px 10px; font-size: 12px; } .tab-btn { padding: 8px 10px !important; font-size: 12px !important; } }
         @media (min-width: 768px) { .wrap { padding: 20px; } .stats-grid { grid-template-columns: repeat(3, 1fr); } }
         @media (min-width: 1024px) { .wrap { padding: 24px; } .stats-grid { grid-template-columns: repeat(3, 1fr); } }
@@ -458,6 +506,7 @@ export default function SuperAdmin() {
                     <span className="row-flex">
                       <button onClick={() => { setTab('notice'); setTarget(u.id); setTitle('⚠️ Plan Khatam Hone Wala Hai!'); setMsg(`Tera Plan ${days} Din me Khatam ho jayega - Abhi Renew karo nahi toh App band ho jayegi!`); setOffer('Renew karo - Plan On rakho!') }} className="btn" style={{ background: '#fff', color: '#dc2626' }}>📢 Notify Karo</button>
                       <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#16a34a', color: '#fff' }}>+30 Din</button>
+                      <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace Do</button>
                       <button onClick={() => openShop(u)} className="btn" style={{ background: '#0f172a', color: '#fff' }}>👁️ Dekho</button>
                     </span>
                   </div>
@@ -486,6 +535,7 @@ export default function SuperAdmin() {
                 <span className="row-flex">
                   <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
                   <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#16a34a', color: '#fff' }}>+30 Din</button>
+                  <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
                 </span>
               </div>
             ))}
@@ -496,6 +546,41 @@ export default function SuperAdmin() {
 
       {tab === 'pay' && (
         <div>
+          {/* ⭐ NAYA - Meri UPI Aur Plan Ke Daam */}
+          <div className="card pay-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', marginBottom: 12 }}>
+            <h3 style={{ margin: '0 0 4px' }}>💳 Meri UPI Aur Plan Ke Daam</h3>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>Yaha jo daaloge, wahi sab dukaan walon ke Payment page par dikhega. QR bhi isi UPI ka banega.</p>
+            <div className="row-flex" style={{ marginBottom: 8 }}>
+              <input value={paySet.pay_upi} onChange={e => setPaySet({ ...paySet, pay_upi: e.target.value })} placeholder="Meri UPI - jaise 9876543210@paytm" className="input" style={{ flex: 2, minWidth: 200 }} />
+              <input value={paySet.pay_name} onChange={e => setPaySet({ ...paySet, pay_name: e.target.value })} placeholder="Naam - jaise BAHI KHATA" className="input" style={{ flex: 1, minWidth: 140 }} />
+            </div>
+            {[1, 2, 3].map(n => (
+              <div key={n} className="row-flex" style={{ marginBottom: 8 }}>
+                <span style={{ fontWeight: 'bold', fontSize: 13, minWidth: 60 }}>Plan {n}</span>
+                <input type="number" value={paySet[`plan${n}_price`]} onChange={e => setPaySet({ ...paySet, [`plan${n}_price`]: e.target.value })} placeholder="Daam ₹" className="input" style={{ flex: 1, minWidth: 110 }} />
+                <input type="number" value={paySet[`plan${n}_days`]} onChange={e => setPaySet({ ...paySet, [`plan${n}_days`]: e.target.value })} placeholder="Din" className="input" style={{ flex: 1, minWidth: 110 }} />
+                <span style={{ fontSize: 12, color: '#64748b' }}>₹{paySet[`plan${n}_price`] || 0} / {paySet[`plan${n}_days`] || 0} Din</span>
+              </div>
+            ))}
+            <div className="row-flex">
+              <button onClick={savePaySettings} disabled={paySaving} className="btn save-pulse" style={{ background: '#16a34a', color: '#fff', padding: '12px 20px', fontSize: 14 }}>{paySaving ? '⏳ Save ho raha hai...' : '💾 Save Karo - Sabko Yahi Dikhega'}</button>
+              {String(paySet.pay_upi || '').includes('@') && (
+                <img alt="QR Namuna" width={92} height={92} style={{ borderRadius: 10, border: '1px solid #bbf7d0', background: '#fff' }}
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=184x184&data=${encodeURIComponent(`upi://pay?pa=${String(paySet.pay_upi).trim()}&pn=${encodeURIComponent(paySet.pay_name || 'BAHI KHATA')}&am=${paySet.plan1_price || 999}&cu=INR`)}`} />
+              )}
+            </div>
+            <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>👆 Ye QR ka namuna hai, Plan 1 ke daam ke saath. Apne phone se scan karke dekh lo, paisa tumhare paas hi aana chahiye. Galat UPI daali toh yahi pakad me aayegi.</p>
+            <details className="guide" style={{ marginTop: 10, background: '#fff', padding: 10, borderRadius: 8 }}>
+              <summary>📖 Guide - Ye kaise kaam karta hai?</summary>
+              <div style={{ fontSize: 13, lineHeight: 1.7, marginTop: 8 }}>
+                1. Apni asli UPI daalo, jaise <b>9876543210@paytm</b><br />
+                2. Teeno plan ke daam aur din apni marzi se rakho<br />
+                3. <b>Save</b> dabao, sab dukaan walon ko turant yahi dikhega<br />
+                4. Daam badalne se <b>purane pending payment nahi badlenge</b>, wo purani rakam par hi rahenge<br />
+                5. Kisi ko kuch din ki mohlat deni ho toh <b>👥 Users</b> me jaake <b>🎁 Grace</b> dabao. Dukaan wale ko pata nahi chalega, use koi button nahi dikhta
+              </div>
+            </details>
+          </div>
           <button onClick={manualPayment} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '12px', borderRadius: 10, width: '100%', marginBottom: 12, fontSize: 14 }}>➕ Manual Payment Add karo</button>
           {payments.length === 0 && <p style={{ textAlign: 'center', color: '#64748b' }}>Abhi koi Payment nahi aaya - Owner ko bol Payment karke UTR bheje</p>}
           {payments.map(p => {
@@ -542,14 +627,15 @@ export default function SuperAdmin() {
             <button onClick={addUser} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '10px 16px' }}>➕ Add User</button>
           </div>
           {filtered.map(u => (
-            <div key={u.id} className="list-card" style={{ border: u.status === 'blocked' ? '2px solid #dc2626' : '1px solid #e2e8f0' }}>
-              <div className="row-between"><b style={{ wordBreak: 'break-word' }}>{u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11, whiteSpace: 'nowrap' }}>{u.role.toUpperCase()} - {u.status}</span></div>
+            <div key={u.id} className="list-card" style={{ border: u.status === 'blocked' ? '2px solid #dc2626' : u.plan === 'grace' ? '2px solid #7c3aed' : '1px solid #e2e8f0' }}>
+              <div className="row-between"><b style={{ wordBreak: 'break-word' }}>{u.email}</b><span style={{ background: u.role === 'super_admin' ? '#0f172a' : u.plan === 'grace' ? '#7c3aed' : u.role === 'owner' ? '#f59e0b' : '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: 10, fontSize: 11, whiteSpace: 'nowrap' }}>{u.role.toUpperCase()} - {u.plan === 'grace' ? '🎁 GRACE' : u.status}</span></div>
               <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0', wordBreak: 'break-word' }}>Plan: {u.plan} | Expiry: {u.plan_expiry || '-'} | Joined: {new Date(u.created_at).toLocaleDateString('en-IN')} | {ownerPhoneLabel(u)}{u.maintenance ? ' | 🛠️ MAINTENANCE ON' : ''}</p>
               <div className="row-flex">
                 <button onClick={() => openShop(u)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>👁️ Dukaan Dekho</button>
                 <select value={u.role} onChange={e => changeRole(u, e.target.value)} style={{ padding: '6px 8px', borderRadius: 6 }}><option value="owner">👑 Owner</option><option value="manager">👔 Manager</option><option value="staff">👷 Staff</option><option value="super_admin">👑 Super Admin</option></select>
                 <button onClick={() => toggleBlock(u)} className="btn" style={{ background: u.status === 'blocked' ? '#16a34a' : '#f59e0b', color: '#fff' }}>{u.status === 'blocked' ? '✅ Unblock' : '🚫 Block'}</button>
                 <button onClick={() => extendPlan(u, 30)} className="btn" style={{ background: '#0284c7', color: '#fff' }}>+30 Din</button>
+                <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
                 <button onClick={() => { setControlOwner(u); setTab('control') }} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🛠️ Control</button>
                 <button onClick={() => downloadBackup(u)} disabled={busy} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
                 <button onClick={() => permanentDelete(u)} disabled={busy} className="btn" style={{ background: '#dc2626', color: '#fff' }}>🗑️ Delete</button>
@@ -642,6 +728,7 @@ export default function SuperAdmin() {
                 <div className="row-flex" style={{ marginBottom: 16 }}>
                   <button onClick={() => toggleOwnerMaintenance(controlOwner)} className="btn" style={{ background: controlOwner.maintenance ? '#16a34a' : '#dc2626', color: '#fff', padding: '10px 16px' }}>{controlOwner.maintenance ? '✅ Is Owner ki App CHALU Karo' : '🛠️ Is Owner ki App BAND Karo'}</button>
                   <button onClick={() => setOwnerPhone(controlOwner)} className="btn" style={{ background: '#25D366', color: '#fff', padding: '10px 16px' }}>📞 WhatsApp Number Daalo</button>
+                  <button onClick={() => giveGrace(controlOwner)} className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '10px 16px' }}>🎁 Grace Do</button>
                 </div>
                 <h4 style={{ margin: '0 0 8px' }}>🎛️ 8. Feature On / Off</h4>
                 <div className="row-flex" style={{ marginBottom: 8 }}>
@@ -671,9 +758,10 @@ export default function SuperAdmin() {
             <h3 style={{ margin: '0 0 8px' }}>👥 Sab Owners - Jaldi Control</h3>
             {owners.map(u => (
               <div key={u.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 13 }}>
-                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {ownerPhoneLabel(u)}</span>
+                <span style={{ wordBreak: 'break-word' }}><b>{u.email}</b> {u.maintenance ? '🛠️ BAND' : '🟢'} {u.plan === 'grace' ? '🎁 GRACE' : ''} {ownerPhoneLabel(u)}</span>
                 <span className="row-flex">
                   <button onClick={() => toggleOwnerMaintenance(u)} className="btn" style={{ background: u.maintenance ? '#16a34a' : '#fee2e2', color: u.maintenance ? '#fff' : '#dc2626' }}>{u.maintenance ? 'Chalu' : 'Band'}</button>
+                  <button onClick={() => giveGrace(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎁 Grace</button>
                   <button onClick={() => downloadBackup(u)} className="btn" style={{ background: '#0f766e', color: '#fff' }}>⬇️ Backup</button>
                   <button onClick={() => setControlOwner(u)} className="btn" style={{ background: '#7c3aed', color: '#fff' }}>🎛️ Feature</button>
                 </span>
