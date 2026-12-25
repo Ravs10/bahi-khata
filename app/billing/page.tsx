@@ -884,8 +884,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           {!search && allFiltered.length > visibleCount && <button onClick={() => setVisibleCount(visibleCount + 30)} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#fff', border: '1px solid #ddd', padding: 13, borderRadius: 10, fontWeight: 'bold' }}>↓ Load More - {allFiltered.length - visibleCount} Remaining</button>}
           {cart.length > 0 && <button onClick={() => setTab('cart')} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>Next → Go to Cart & Bill ({cart.length} Items - ₹{total})</button>}
         </div>
-      )
-              {tab === 'cart' && (
+      )}
+      {tab === 'cart' && (
         <div className="no-print anim card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || waName.trim() || 'Walk-in Customer'}</h3>
           <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai, tap karke ya 📷 scan karke. Daam badalna hai toh peele khane me naya daam likh do, sirf is bill ke liye hoga.</p>
