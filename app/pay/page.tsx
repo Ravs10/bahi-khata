@@ -22,14 +22,37 @@ export default function PayPage() {
   const [receiptUrl, setReceiptUrl] = useState('')
   const [showGuide, setShowGuide] = useState(false)
   const [copied, setCopied] = useState('')
+  // ⭐ NAYA - Plan ke Daam Super Admin se aayenge, ye sirf pehle dikhne ke liye hai
+  const [plans, setPlans] = useState<any[]>(PLANS)
+  const [payLoading, setPayLoading] = useState(true)
 
   // 👇👇👇 YAHAN APNA UPI ID AUR NAAM DAAL DE 👇👇👇
   // Jab chaaho bas ye 2 line badal dena, QR apne aap nayi UPI ka ban jayega
-  const MY_UPI = '9823456789@paytm'
-  const MY_NAME = 'BAHI KHATA'
+  // ⭐ NAYA - Ab ye sirf tab kaam aayega jab Super Admin me UPI na ho
+  const FALLBACK_UPI = '9823456789@paytm'
+  const FALLBACK_NAME = 'BAHI KHATA'
+  const [MY_UPI, setMyUpi] = useState(FALLBACK_UPI)
+  const [MY_NAME, setMyName] = useState(FALLBACK_NAME)
   // 👆👆👆 BAS YAHI BADALNA HAI, AUR KAHIN NAHI 👆👆👆
 
   const UPLOAD_SITE = 'https://imgbazar.pages.dev/'
+
+  // ⭐ NAYA - Din ke hisaab se Plan ka Naam banao
+  function planName(days: number) {
+    if (days === 30) return '📅 1 Mahina'
+    if (days === 90) return '📅 3 Mahina'
+    if (days === 365) return '📅 1 Saal'
+    if (days % 30 === 0) return `📅 ${days / 30} Mahina`
+    return `📅 ${days} Din`
+  }
+  // ⭐ NAYA - Din ke hisaab se Plan ki Line banao
+  function planDesc(price: number, days: number, i: number) {
+    if (days < 30) return `Sab Features - ${days} Din`
+    const perMonth = Math.round(price / (days / 30))
+    if (i === 0) return `Sab Features - ${planName(days).replace('📅 ', '')}`
+    if (i === 1) return `₹${perMonth} / Mahina - Sabse Zyada Lete Hai`
+    return `₹${perMonth} / Mahina - Best Deal`
+  }
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -39,6 +62,25 @@ export default function PayPage() {
     setProfile((chk as any).profile)
     const { data } = await supabase.from('payments').select('*').eq('owner_id', user.id).order('created_at', { ascending: false })
     setMyPayments(data || [])
+    // ⭐ NAYA - Super Admin wali UPI aur Plan ke Daam uthao
+    try {
+      const { data: set1 } = await supabase.from('app_settings').select('pay_upi, pay_name, plan1_price, plan1_days, plan2_price, plan2_days, plan3_price, plan3_days').eq('id', 1).single()
+      if (set1) {
+        if (set1.pay_upi) setMyUpi(String(set1.pay_upi).trim())
+        if (set1.pay_name) setMyName(String(set1.pay_name).trim())
+        const raw = [
+          { id: 'monthly', price: Number(set1.plan1_price), days: Number(set1.plan1_days) },
+          { id: 'quarterly', price: Number(set1.plan2_price), days: Number(set1.plan2_days) },
+          { id: 'yearly', price: Number(set1.plan3_price), days: Number(set1.plan3_days) },
+        ]
+        if (raw.every(r => r.price > 0 && r.days > 0)) {
+          const built = raw.map((r, i) => ({ ...r, name: planName(r.days), desc: planDesc(r.price, r.days, i) }))
+          setPlans(built)
+          setSelected(prev => built.find(b => b.id === prev.id) || built[1])
+        }
+      }
+    } catch (e) { }
+    setPayLoading(false)
   }
   useEffect(() => { load() }, [])
 
@@ -91,6 +133,9 @@ export default function PayPage() {
     const m = (text || '').match(/https?:\/\/\S+/)
     return m ? m[0] : ''
   }
+  // ⭐ NAYA - Grace wala shabd dukaan wale ko nahi dikhega
+  const dikhneWalaPlan = profile?.plan === 'grace' ? 'trial' : (profile?.plan || 'trial')
+  const bacheDin = profile?.plan_expiry ? Math.ceil((new Date(profile.plan_expiry).getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : 0
 
   // ⭐ NAYA - Billing wala hi QR system, rakam plan ke hisaab se
   const payNote = `${MY_NAME} ${selected.name.replace('📅 ', '')} Plan ${user?.email || ''}`.trim()
@@ -146,9 +191,11 @@ export default function PayPage() {
       <h1 className="anim" style={{ margin: '10px 0 4px' }}><span className="floaty">💰</span> Plan Renew / Pay</h1>
       <p style={{ color: '#64748b', margin: '0 0 12px', fontSize: 13 }}>Owner: {user?.email}</p>
 
-      <div className="anim" style={{ background: profile?.status === 'active' ? '#dcfce7' : '#fef9c3', padding: 14, borderRadius: 12, marginBottom: 12 }}>
-        <b>📦 Tera Plan: {profile?.plan || 'trial'} - {profile?.status}</b>
+      <div className="anim" style={{ background: profile?.status === 'active' ? '#dcfce7' : bacheDin <= 3 ? '#fee2e2' : '#fef9c3', padding: 14, borderRadius: 12, marginBottom: 12 }}>
+        <b>📦 Tera Plan: {dikhneWalaPlan} - {profile?.status}</b>
         <p style={{ margin: '4px 0 0', fontSize: 13 }}>Expiry: {profile?.plan_expiry ? new Date(profile.plan_expiry).toLocaleString('en-IN') : 'Khatam!'}</p>
+        {profile?.plan_expiry && bacheDin > 0 && <p style={{ margin: '4px 0 0', fontSize: 13, fontWeight: 'bold', color: bacheDin <= 3 ? '#dc2626' : '#334155' }}>{bacheDin <= 3 ? `⚠️ Sirf ${bacheDin} Din bache hai - Abhi Renew karo, nahi toh App band ho jayegi!` : `⏳ ${bacheDin} Din bache hai`}</p>}
+        {profile?.plan_expiry && bacheDin <= 0 && <p style={{ margin: '4px 0 0', fontSize: 13, fontWeight: 'bold', color: '#dc2626' }}>🔴 Plan Khatam ho gaya hai - Renew karo toh App phir chalu ho jayegi!</p>}
         {lastApproved && <p style={{ margin: '4px 0 0', fontSize: 12, color: '#16a34a' }}>✅ Last Payment: ₹{lastApproved.amount} - {new Date(lastApproved.created_at).toLocaleDateString('en-IN')} - Approve ho gaya!</p>}
       </div>
 
@@ -161,8 +208,8 @@ export default function PayPage() {
         </div>
       )}
 
-      <h3 className="anim anim-1" style={{ margin: '0 0 8px' }}>1️⃣ Plan Chuno:</h3>
-      {PLANS.map((p, i) => (
+      <h3 className="anim anim-1" style={{ margin: '0 0 8px' }}>1️⃣ Plan Chuno:{payLoading && <span style={{ fontSize: 12, color: '#64748b', fontWeight: 'normal' }}> ⏳ Daam la raha hu...</span>}</h3>
+      {plans.map((p, i) => (
         <div key={p.id} onClick={() => setSelected(p)} className="plan" style={{ animationDelay: `${i * 0.07}s`, background: selected.id === p.id ? '#0f172a' : '#fff', color: selected.id === p.id ? '#fff' : '#000', border: selected.id === p.id ? '2px solid #0f172a' : '1px solid #ddd' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><b>{p.name}</b><b>₹{p.price}</b></div>
           <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.8 }}>{p.desc} - {p.days} Din</p>
@@ -174,7 +221,7 @@ export default function PayPage() {
         <h3 style={{ margin: '0 0 8px' }}>2️⃣ Payment Karo:</h3>
         <p style={{ margin: '0 0 10px', fontSize: 13 }}>Kisi bhi UPI App se - Google Pay / PhonePe / Paytm se <b>QR scan karo</b>, rakam pehle se bhari milegi:</p>
 
-        <div key={selected.id} className="qr-pop" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 16, borderRadius: 14, textAlign: 'center' }}>
+        <div key={selected.id + MY_UPI} className="qr-pop" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 16, borderRadius: 14, textAlign: 'center' }}>
           <div style={{ fontSize: 15, fontWeight: 'bold' }}>📷 Scan karke ₹{selected.price} do</div>
           <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>{selected.name} - {selected.days} Din</div>
           <img className="qr-box" src={qrImg} alt="UPI QR" crossOrigin="anonymous" style={{ width: 210, height: 210, margin: '12px auto 8px', display: 'block', background: '#fff' }} />
