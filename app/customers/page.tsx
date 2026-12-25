@@ -30,6 +30,8 @@ export default function Customers() {
   const [offerIndex, setOfferIndex] = useState(0)
   const [offerDone, setOfferDone] = useState<string[]>([])
   const [showGuide, setShowGuide] = useState(false)
+  // ⭐ NAYA - Double click se do graahak na bane, button par taala
+  const [savingCustomer, setSavingCustomer] = useState(false)
 
   async function load() {
     const shopId = getCurrentShopId()
@@ -72,17 +74,39 @@ export default function Customers() {
     return { amount: rows.reduce((a: number, b: any) => a + Number(b.amount), 0), bills: rows.length }
   }
 
+  // ⭐ NAYA - Phone number saaf karo, +91 aur aage wala 0 hata do
+  function saafPhone(v: string) {
+    const ank = String(v || '').replace(/\D/g, '')
+    if (!ank) return ''
+    return ank.slice(-10)
+  }
+  function phoneSahiHai(v: string) {
+    const ank = String(v || '').replace(/\D/g, '')
+    return ank.length >= 10 && ank.length <= 12
+  }
+  // ⭐ NAYA - Is dukaan me ye number kisi aur graahak ka hai kya
+  function numberWalaGrahak(v: string, chhodId?: string) {
+    const clean = saafPhone(v)
+    if (clean.length !== 10) return null
+    return customers.find((c: any) => c.id !== chhodId && saafPhone(c.phone || '') === clean) || null
+  }
+
   async function addCustomer() {
+    if (savingCustomer) return
     if (!name.trim()) return alert('Enter Customer Name')
-    const cleanPhone = phone.replace(/\D/g, '').slice(-10)
-    if (cleanPhone.length === 10) {
-      const already = customers.find((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone)
-      if (already) return alert(`⚠️ Ye number pehle se ${already.name} ka hai!\nWahi customer list me hai, naya mat banao.`)
+    // ⭐ NAYA - Number daala hai toh poora 10 ank ka hona chahiye
+    if (phone.trim() && !phoneSahiHai(phone)) {
+      return alert('📱 Phone number poora 10 ank ka hona chahiye.\n\nAisa likho: 9876543210\n+91 wala bhi chalega: +91 98765 43210\n\nNahi daalna hai toh khaali chhod do.')
     }
+    const cleanPhone = saafPhone(phone)
+    const already = numberWalaGrahak(phone)
+    if (already) return alert(`⚠️ Ye number pehle se ${already.name} ka hai!\n\nIs dukaan me ek number ka ek hi graahak hoga. Wahi customer list me hai, naya mat banao, usi ko chuno.\n\nAgar ye koi aur aadmi hai toh uska apna number daalo.`)
+    setSavingCustomer(true)
     const shopId = getCurrentShopId()
     const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: cleanPhone || phone.trim(), shop_id: shopId, owner_id: user?.id }])
-    if (error) return alert(error.message)
+    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: cleanPhone || null, shop_id: shopId, owner_id: user?.id }])
+    setSavingCustomer(false)
+    if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai. Naya mat banao, purane wale ko chuno.' : error.message)
     setName(''); setPhone(''); load()
     alert('✅ Customer ban gaya')
   }
@@ -99,8 +123,14 @@ export default function Customers() {
 
   async function saveEdit(id: string) {
     if (!editName.trim()) return alert('Enter Name')
-    const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: editPhone.trim() }).eq('id', id).eq('shop_id', getCurrentShopId())
-    if (error) return alert(error.message)
+    // ⭐ NAYA - Edit me bhi number ka wahi check
+    if (editPhone.trim() && !phoneSahiHai(editPhone)) {
+      return alert('📱 Phone number poora 10 ank ka hona chahiye.\n\nAisa likho: 9876543210\n+91 wala bhi chalega: +91 98765 43210\n\nNahi daalna hai toh khaali chhod do.')
+    }
+    const already = numberWalaGrahak(editPhone, id)
+    if (already) return alert(`⚠️ Ye number pehle se ${already.name} ka hai!\n\nIs dukaan me ek number ka ek hi graahak hoga. Dusra number daalo, ya khaali chhod do.`)
+    const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: saafPhone(editPhone) || null }).eq('id', id).eq('shop_id', getCurrentShopId())
+    if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai.' : error.message)
     setEditingId(null); load()
   }
 
@@ -217,57 +247,74 @@ export default function Customers() {
     <div className="page-wrap">
       <style>{`
         * { box-sizing: border-box; }
-        body { margin:0; background:#eef2f7; }
+        body { margin:0; background:#eef2f7; overflow-x:hidden; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.45} }
         @keyframes pulseRed { 0%{box-shadow:0 0 0 0 rgba(220,38,38,0.4)} 100%{box-shadow:0 0 0 8px rgba(220,38,38,0)} }
         @keyframes popIn { 0% { opacity: 0; transform: scale(0.94) translateY(14px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
         @keyframes slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
-        .anim { animation: fadeUp 0.4s ease; }
+        @keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+        @keyframes barGrow { from { width: 0; } }
+        .anim { animation: fadeUp 0.4s ease both; }
         .blink { animation: blink 1.2s ease-in-out infinite; }
         .card-high { animation: pulseRed 1.5s ease-out infinite; }
         .pop { animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
         .slide-up { animation: slideUp 0.35s ease both; }
-        .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease; font-family: inherit; }
-        .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); }
+        .floaty { display:inline-block; animation: floaty 3s ease-in-out infinite; }
+        .input { width:100%; min-width:0; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; font-family: inherit; }
+        .input:hover { border-color:#94a3b8; }
+        .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); transform: translateY(-1px); }
         .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition:all 0.15s; font-family: inherit; }
         .small-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 8px 18px rgba(0,0,0,0.16); }
         .small-btn:active { transform: scale(0.92); }
+        .small-btn:disabled { transform:none; filter:none; box-shadow:none; cursor:not-allowed; }
         .filter-btn { cursor:pointer; transition: all 0.2s ease; font-family: inherit; }
-        .filter-btn:hover { transform: translateY(-2px); }
+        .filter-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.12); }
         .filter-btn.active { background:#0f172a !important; color:#fff !important; }
+        .cust-card { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+        .cust-card:hover { transform: translateY(-4px); box-shadow: 0 16px 32px rgba(15,23,42,0.14); }
+        .stat-card { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+        .stat-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 14px 28px rgba(15,23,42,0.12); }
+        .row-hover { transition: filter 0.2s ease, transform 0.2s ease; }
+        .row-hover:hover { filter: brightness(0.97); transform: translateX(3px); }
+        .back-link { transition: all 0.2s ease; display:inline-block; }
+        .back-link:hover { transform: translateX(-3px); color:#16a34a !important; }
+        .top-bar { animation: barGrow 0.7s ease both; }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:12px; }
         .list-grid { display:grid; grid-template-columns:1fr; gap:10px; }
         .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
         .record-stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-        .guide-step { display:flex; gap:12px; padding:12px 0; border-bottom:1px dashed #e2e8f0; }
-        .guide-num { flex-shrink:0; width:30px; height:30px; border-radius:50%; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:14px; }
+        .guide-step { display:flex; gap:12px; padding:12px 0; border-bottom:1px dashed #e2e8f0; transition: background 0.2s ease, padding-left 0.2s ease; border-radius:8px; }
+        .guide-step:hover { background:#f8fafc; padding-left:8px; }
+        .guide-num { flex-shrink:0; width:30px; height:30px; border-radius:50%; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:14px; transition: transform 0.2s ease, background 0.2s ease; }
+        .guide-step:hover .guide-num { transform: scale(1.15) rotate(-6deg); background:#16a34a; }
         @media (min-width: 600px) { .record-stats { grid-template-columns: repeat(3,1fr); } }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .list-grid { grid-template-columns: repeat(2,1fr); } .top-stats { grid-template-columns: repeat(4,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1.8fr; align-items:start; } .form-box { position: sticky; top: 76px; } }
+        @media (min-width: 1400px) { .page-wrap { max-width: 1400px; } .list-grid { grid-template-columns: repeat(3,1fr); } }
       `}</style>
 
-      <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>👥 Customer Manager - {shopName}</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Add Payment, Edit, Call, WhatsApp - All Direct From List</p>
+      <a href="/" className="back-link" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
+      <h1 className="anim" style={{ margin: '8px 0 4px', fontSize: 28 }}><span className="floaty">👥</span> Customer Manager - {shopName}</h1>
+      <p className="anim" style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Add Payment, Edit, Call, WhatsApp - All Direct From List</p>
 
       <div className="top-stats">
-        <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Customers</small><h2 style={{ margin: '4px 0 0' }}>{customers.length}</h2></div>
-        <div className="anim" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>🔴 Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{totalPending.toLocaleString('en-IN')}</h2></div>
-        <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12 }}><small style={{ color: '#d97706' }}>🟠 Pending Customers</small><h2 style={{ margin: '4px 0 0', color: '#d97706' }}>{pendingCount}</h2></div>
-        <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>✅ Clear</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>{clearCount}</h2></div>
+        <div className="anim stat-card" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Customers</small><h2 style={{ margin: '4px 0 0' }}>{customers.length}</h2></div>
+        <div className="anim stat-card" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>🔴 Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{totalPending.toLocaleString('en-IN')}</h2></div>
+        <div className="anim stat-card" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12 }}><small style={{ color: '#d97706' }}>🟠 Pending Customers</small><h2 style={{ margin: '4px 0 0', color: '#d97706' }}>{pendingCount}</h2></div>
+        <div className="anim stat-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>✅ Clear</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>{clearCount}</h2></div>
       </div>
 
       {pendingCount > 0 && (
-        <div className="anim" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 14, borderRadius: 14, marginTop: 12 }}>
+        <div className="anim cust-card" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 14, borderRadius: 14, marginTop: 12 }}>
           <b className="blink" style={{ color: '#dc2626' }}>🔴 {pendingCount} Customers Have Pending - Total ₹{totalPending.toLocaleString('en-IN')} To Collect!</b>
           <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>Sabse zyada baki wala sabse upar dikhega.</div>
         </div>
       )}
 
       {/* ⭐ Offer Bhejo */}
-      <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14, marginTop: 12 }}>
+      <div className="anim cust-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📣 Offer Bhejo - Sab Customer ko</b>
           <button onClick={() => setShowOffer(!showOffer)} className="small-btn" style={{ padding: '8px 13px', borderRadius: 20, background: '#16a34a', color: '#fff', fontSize: 12 }}>
@@ -341,7 +388,7 @@ export default function Customers() {
                   </>
                 ) : (
                   <div style={{ textAlign: 'center', padding: '10px 0' }}>
-                    <div style={{ fontSize: 40 }}>🎉</div>
+                    <div className="floaty" style={{ fontSize: 40 }}>🎉</div>
                     <b>Sabko bhej diya! {offerDone.length} customer ko offer gaya.</b>
                     <button onClick={() => { setOfferQueue([]); setOfferIndex(0); setOfferDone([]) }} className="small-btn" style={{ display: 'block', width: '100%', marginTop: 12, background: '#0f172a', color: '#fff', padding: 13, borderRadius: 12 }}>✅ Band Karo</button>
                   </div>
@@ -361,7 +408,7 @@ export default function Customers() {
       </div>
 
       {/* ⭐ Top Shopping Customer */}
-      <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
+      <div className="anim cust-card" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>🏆 Top Shopping Customer</b>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -376,13 +423,13 @@ export default function Customers() {
             <p style={{ margin: '0 0 10px', fontSize: 12, color: '#92400e' }}>{periodLabel} me sabse zyada kharidne wale. Cash aur Udhaar dono gina hai. Walk-in wale bill isme nahi aayenge.</p>
             {topList.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13, margin: 0 }}>Is samay me kisi naam wale customer ne kharid nahi ki.</p>}
             {topList.map((c: any, i: number) => (
-              <div key={c.id} style={{ marginBottom: 10 }}>
+              <div key={c.id} className="row-hover" style={{ marginBottom: 10, borderRadius: 8, padding: '4px 6px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14, flexWrap: 'wrap' }}>
                   <span><b>{medal(i)} {c.name}</b> <small style={{ color: '#64748b' }}>{c.period.bills} bill{c.baki > 0 ? ` • Baki ₹${c.baki.toLocaleString('en-IN')}` : ''}</small></span>
                   <b style={{ color: '#92400e' }}>₹{c.period.amount.toLocaleString('en-IN')}</b>
                 </div>
                 <div style={{ height: 9, background: '#fef3c7', borderRadius: 10, overflow: 'hidden', marginTop: 4 }}>
-                  <div style={{ width: `${(c.period.amount / maxTop) * 100}%`, height: '100%', background: i === 0 ? '#f59e0b' : '#fbbf24', transition: 'width 0.5s ease' }}></div>
+                  <div className="top-bar" style={{ width: `${(c.period.amount / maxTop) * 100}%`, height: '100%', background: i === 0 ? '#f59e0b' : '#fbbf24', transition: 'width 0.5s ease' }}></div>
                 </div>
               </div>
             ))}
@@ -392,12 +439,12 @@ export default function Customers() {
 
       {/* ⭐ Jo grahak aana band kar gaya */}
       {inactive.length > 0 && (
-        <div className="anim" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 16, borderRadius: 14, marginTop: 12 }}>
+        <div className="anim cust-card" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <b style={{ fontSize: 16 }}>😴 Jo Grahak Aana Band Kar Gaya ({inactive.length})</b>
           <p style={{ margin: '4px 0 12px', fontSize: 12, color: '#0369a1' }}>30 din se nahi aaya. WhatsApp karke bula lo, naya grahak laane se purana rokna sasta padta hai.</p>
           <div style={{ display: 'grid', gap: 8 }}>
             {inactive.slice(0, 10).map((c: any) => (
-              <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#fff', padding: '10px 12px', borderRadius: 10 }}>
+              <div key={c.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#fff', padding: '10px 12px', borderRadius: 10 }}>
                 <span style={{ fontSize: 13 }}>
                   <b>👤 {c.name}</b>
                   <br /><small style={{ color: '#64748b' }}>{c.daysSince} din ho gaye • Kul Kharid ₹{c.shopping.toLocaleString('en-IN')}{c.baki > 0 ? ` • Baki ₹${c.baki.toLocaleString('en-IN')}` : ''}</small>
@@ -413,7 +460,7 @@ export default function Customers() {
       )}
 
       <div className="layout">
-        <div className="form-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, display: 'grid', gap: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
+        <div className="form-box anim cust-card" style={{ background: '#fff', padding: 16, borderRadius: 14, display: 'grid', gap: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <h3 style={{ margin: 0 }}>➕ New Customer</h3>
             <button onClick={() => setShowAdd(!showAdd)} className="small-btn" style={{ padding: '7px 12px', borderRadius: 20, background: '#0f172a', color: '#fff', fontSize: 12 }}>{showAdd ? '🙈 Hide' : '👁️ Show'}</button>
@@ -421,9 +468,18 @@ export default function Customers() {
           {showAdd && (
             <div className="slide-up" style={{ display: 'grid', gap: 10 }}>
               <input className="input" placeholder="Customer Name - Ex: Ramesh" value={name} onChange={e => setName(e.target.value)} />
-              <input className="input" placeholder="Phone - Ex: 9876543210" type="tel" maxLength={10} value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
-              <button onClick={addCustomer} className="small-btn" style={{ background: '#0f172a', color: '#fff', padding: 13, borderRadius: 10, fontWeight: 'bold' }}>+ Add Customer</button>
-              <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>💡 Billing ke time bhi customer add ho jaata hai. Yaha se bhi kar sakte ho.</p>
+              <input className="input" placeholder="Phone - 10 ank ka, +91 bhi chalega" type="tel" inputMode="numeric" value={phone} onChange={e => setPhone(e.target.value)} />
+              {phone.trim() && !phoneSahiHai(phone) && (
+                <p className="slide-up" style={{ margin: 0, fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>📱 Phone number poora 10 ank ka hona chahiye. +91 wala bhi chalega.</p>
+              )}
+              {phone.trim() && phoneSahiHai(phone) && !numberWalaGrahak(phone) && (
+                <p className="slide-up" style={{ margin: 0, fontSize: 12, color: '#166534', fontWeight: 'bold' }}>✅ Number sahi hai: {saafPhone(phone)}</p>
+              )}
+              {phone.trim() && phoneSahiHai(phone) && numberWalaGrahak(phone) && (
+                <p className="slide-up" style={{ margin: 0, fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Ye number pehle se {numberWalaGrahak(phone).name} ka hai. Naya graahak nahi banega, usi ko chuno.</p>
+              )}
+              <button onClick={addCustomer} disabled={savingCustomer} className="small-btn" style={{ background: savingCustomer ? '#94a3b8' : '#0f172a', color: '#fff', padding: 13, borderRadius: 10, fontWeight: 'bold', opacity: savingCustomer ? 0.7 : 1 }}>{savingCustomer ? '⏳ Ruko, ho raha hai...' : '+ Add Customer'}</button>
+              <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>💡 Billing ke time bhi customer add ho jaata hai. Yaha se bhi kar sakte ho. Ek dukaan me ek number ka ek hi graahak hoga.</p>
             </div>
           )}
           <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🔴 Red = High Pending (1000+) • 🟠 Orange = Pending • ✅ Green/White = Clear • 🔵 Blue = Advance</p>
@@ -445,16 +501,22 @@ export default function Customers() {
           {!showList && <p style={{ color: '#94a3b8', fontSize: 13 }}>List chhupa di hai. Upar 👁️ Show List dabao.</p>}
           {showList && (
             <div className="list-grid">
-              {filtered.map((c: any) => {
+              {filtered.map((c: any, idx: number) => {
                 const s = getStatus(c)
                 const isEditing = editingId === c.id
                 const isPayOpen = showPay === c.id
                 return (
-                  <div key={c.id} className={`anim ${c.baki > 1000 ? 'card-high' : ''}`} style={{ background: s.cardBg, padding: 14, borderRadius: 12, border: `2px solid ${s.border}`, borderLeft: `6px solid ${s.border}` }}>
+                  <div key={c.id} className={`anim cust-card ${c.baki > 1000 ? 'card-high' : ''}`} style={{ animationDelay: `${Math.min(idx, 8) * 0.05}s`, background: s.cardBg, padding: 14, borderRadius: 12, border: `2px solid ${s.border}`, borderLeft: `6px solid ${s.border}` }}>
                     {isEditing ? (
-                      <div style={{ display: 'grid', gap: 8 }}>
+                      <div className="slide-up" style={{ display: 'grid', gap: 8 }}>
                         <input className="input" value={editName} onChange={e => setEditName(e.target.value)} placeholder="Name" />
-                        <input className="input" value={editPhone} onChange={e => setEditPhone(e.target.value)} placeholder="Phone" />
+                        <input className="input" type="tel" inputMode="numeric" value={editPhone} onChange={e => setEditPhone(e.target.value)} placeholder="Phone - 10 ank ka" />
+                        {editPhone.trim() && !phoneSahiHai(editPhone) && (
+                          <p style={{ margin: 0, fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>📱 Phone number poora 10 ank ka hona chahiye.</p>
+                        )}
+                        {editPhone.trim() && phoneSahiHai(editPhone) && numberWalaGrahak(editPhone, c.id) && (
+                          <p style={{ margin: 0, fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Ye number pehle se {numberWalaGrahak(editPhone, c.id).name} ka hai.</p>
+                        )}
                         <div style={{ display: 'flex', gap: 8 }}>
                           <button onClick={() => saveEdit(c.id)} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 10 }}>✅ Save</button>
                           <button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>❌ Cancel</button>
@@ -509,7 +571,7 @@ export default function Customers() {
       </div>
 
       {/* ⭐ NAYA - Is Page ki Step to Step Guide */}
-      <div className="anim" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
+      <div className="anim cust-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Is Page ko Kaise Use Kare - Step to Step Guide</b>
           <button onClick={() => setShowGuide(!showGuide)} className="small-btn" style={{ padding: '8px 13px', borderRadius: 20, background: '#0f172a', color: '#fff', fontSize: 12 }}>
@@ -522,8 +584,9 @@ export default function Customers() {
 
             <h3 style={{ margin: '16px 0 4px', fontSize: 15 }}>➕ Naya Customer Add Karna</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ New Customer</b> wale dabbe me grahak ka <b>naam</b> likho, jaise Ramesh Bhaiya.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uska <b>10 ank ka WhatsApp number</b> likho. Number zaroor lo, bina number ke bill aur offer WhatsApp par nahi jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>+ Add Customer</b> dabao. Ho gaya.<br /><small style={{ color: '#64748b' }}>💡 Billing ke time naam-number bharne se bhi customer apne aap ban jaata hai. Dono jagah se chalega. Ek hi number do baar add nahi hoga.</small></div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uska <b>10 ank ka WhatsApp number</b> likho. Number zaroor lo, bina number ke bill aur offer WhatsApp par nahi jayega. <b>+91</b> laga ke likho ya bina, dono chalega aur app use 10 ank ka karke rakhega. Number aadha likha toh neeche laal me likha aayega aur graahak nahi banega.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek dukaan me ek number ka ek hi graahak hoga.</b> Wahi number dobara daala toh neeche likha aayega ki ye number kis graahak ka hai, aur naya nahi banega. Usi purane wale ko chuno. Isse ek hi graahak ke do khaate nahi banenge aur udhaar do jagah nahi batega. Haan, wahi graahak dusri dukaan se bhi saaman le sakta hai, waha uska number chalega.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>+ Add Customer</b> dabao. Ho gaya. Button dabate hi uspar <b>⏳ Ruko, ho raha hai...</b> likha aayega, isliye galti se do baar dab jaye toh bhi do graahak nahi banenge.<br /><small style={{ color: '#64748b' }}>💡 Billing ke time naam-number bharne se bhi customer apne aap ban jaata hai. Dono jagah se chalega.</small></div></div>
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🔍 Customer Dhoondhna</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>🔍 Search</b> wale dabbe me naam ya number likho, list apne aap chhanti jayegi.</div></div>
@@ -564,18 +627,19 @@ export default function Customers() {
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 Bulao</b> dabao, WhatsApp par pyar bhara message jayega. <b>📜 Record</b> dabao toh uska poora hisaab khulega.</div></div>
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>✏️ Naam-Number Badalna aur Hatana</h3>
-            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Naam ya number galat hai toh <b>✏️ Edit Name / Phone</b> dabao, theek karke <b>✅ Save</b> dabao.</div></div>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Naam ya number galat hai toh <b>✏️ Edit Name / Phone</b> dabao, theek karke <b>✅ Save</b> dabao. Number badal ke kisi dusre graahak wala number doge toh app rok dega aur bata dega wo number kiska hai. Number poora 10 ank ka hona chahiye, khaali bhi chhod sakte ho.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Customer hatana hai toh <b>🗑️ Remove</b> dabao.<br /><small style={{ color: '#dc2626' }}>⚠️ Uska purana hisaab ledger me reh jayega, lekin naam list se hat jayega. Baki wala grahak mat hatao.</small></div></div>
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🙈 Show / Hide Button</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har hisse ke upar <b>🙈 Hide</b> aur <b>👁️ Show</b> wala button hai. Mobile par screen chhoti hoti hai, jo hissa kaam ka nahi use chhupa do, list jaldi dikhegi.</div></div>
 
             <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12, marginTop: 16 }}>
-              <b style={{ fontSize: 14 }}>💡 Teen baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>💡 Chaar baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.75, marginTop: 6 }}>
-                1. Har grahak ka <b>number lo</b>. Bina number ke na bill jayega, na offer, na baki yaad dila paoge.<br />
-                2. <b>Udhaar billing se dalo</b>, yaha se sirf tab dalo jab bill nahi kata ho. Warna do baar jud jayega.<br />
-                3. Hafta me ek baar <b>🔴 Pending</b> wali list kholo aur sabko WhatsApp kar do. Paisa wasool hota rahega.
+                1. Har grahak ka <b>number lo</b>, poora 10 ank ka. Bina number ke na bill jayega, na offer, na baki yaad dila paoge.<br />
+                2. <b>Ek dukaan me ek number ka ek hi graahak</b> hoga. Wahi number dobara daala toh app bata dega wo kiska hai.<br />
+                3. <b>Udhaar billing se dalo</b>, yaha se sirf tab dalo jab bill nahi kata ho. Warna do baar jud jayega.<br />
+                4. Hafta me ek baar <b>🔴 Pending</b> wali list kholo aur sabko WhatsApp kar do. Paisa wasool hota rahega.
               </div>
             </div>
           </div>
@@ -599,32 +663,32 @@ export default function Customers() {
             </div>
 
             <div className="record-stats" style={{ marginTop: 14 }}>
-              <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 12, borderRadius: 12 }}>
+              <div className="stat-card" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#92400e' }}>🛒 Kul Kharid</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#92400e' }}>₹{recordBal.shopping.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>{recordBal.billCount} bill</small>
               </div>
-              <div style={{ background: recordBal.baki > 0 ? '#fef2f2' : '#f0fdf4', border: `1px solid ${recordBal.baki > 0 ? '#fecaca' : '#bbf7d0'}`, padding: 12, borderRadius: 12 }}>
+              <div className="stat-card" style={{ background: recordBal.baki > 0 ? '#fef2f2' : '#f0fdf4', border: `1px solid ${recordBal.baki > 0 ? '#fecaca' : '#bbf7d0'}`, padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>{recordBal.baki > 0 ? '🔴 Dena Baki' : '✅ Hisaab Saaf'}</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: recordBal.baki > 0 ? '#dc2626' : '#16a34a' }}>₹{recordBal.baki.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>Udhaar ₹{recordBal.udhaar.toLocaleString('en-IN')} • Jama ₹{recordBal.jama.toLocaleString('en-IN')}</small>
               </div>
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12 }}>
+              <div className="stat-card" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>📅 Pichhle 30 Din</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold' }}>₹{recordMonth.amount.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>{recordMonth.bills} bill</small>
               </div>
-              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
+              <div className="stat-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>💵 Cash Kharid</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#16a34a' }}>₹{recordBal.cashShopping.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>Nakad diya</small>
               </div>
-              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 12, borderRadius: 12 }}>
+              <div className="stat-card" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>🔴 Udhaar Kharid</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#dc2626' }}>₹{recordBal.creditShopping.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>Bill par udhaar</small>
               </div>
-              <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12 }}>
+              <div className="stat-card" style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>🧾 Ek Bill Aausat</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#7c3aed' }}>₹{recordBal.billCount > 0 ? Math.round(recordBal.shopping / recordBal.billCount).toLocaleString('en-IN') : 0}</div>
                 <small style={{ color: '#64748b' }}>{recordBal.daysSince !== null ? `${recordBal.daysSince} din pehle aaya tha` : 'Abhi kharid nahi ki'}</small>
@@ -643,7 +707,7 @@ export default function Customers() {
                 const cash = isCashBill(h)
                 const cred = isCreditBill(h)
                 return (
-                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderRadius: 10, background: cash ? '#f0fdf4' : cred ? '#fef2f2' : '#f8fafc' }}>
+                  <div key={h.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderRadius: 10, background: cash ? '#f0fdf4' : cred ? '#fef2f2' : '#f8fafc' }}>
                     <div style={{ minWidth: 0 }}>
                       <b style={{ fontSize: 13, color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>
                         {cash ? '💵 Cash Bill' : cred ? '🔴 Udhaar Bill' : h.type === 'udhaar' ? '🔴 Udhaar Diya' : '🟢 Jama Mila'}
