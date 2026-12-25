@@ -45,6 +45,8 @@ export default function huBilling() {
   const [waName, setWaName] = useState('')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
+  // ⭐ NAYA - Double click se do bill na kate, button par taala
+  const [billBanRaha, setBillBanRaha] = useState(false)
   // ⭐ NAYA - Barcode Scan
   const [scanning, setScanning] = useState(false)
   const [scanMsg, setScanMsg] = useState('')
@@ -111,6 +113,19 @@ export default function huBilling() {
   function cashSales(cid: string) {
     return ledger.filter((x: any) => x.customer_id === cid && isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   }
+  // ⭐ NAYA - Phone number saaf karo, +91 aur aage wala 0 hata do
+  function saafPhone(v: string) {
+    const ank = String(v || '').replace(/\D/g, '')
+    if (!ank) return ''
+    return ank.slice(-10)
+  }
+  function phoneSahiHai(v: string) {
+    const ank = String(v || '').replace(/\D/g, '')
+    return ank.length >= 10 && ank.length <= 12
+  }
+  const cleanWaPhone = saafPhone(waPhone)
+  const waPhoneSahi = phoneSahiHai(waPhone)
+
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
   const daamChhoot = cart.reduce((a: number, b: any) => a + (Number(b.origPrice ?? b.price) - Number(b.price)) * Number(b.qty), 0)
   const disc = Number(discount) || 0
@@ -126,10 +141,13 @@ export default function huBilling() {
   const historyCash = history.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const historyCredit = history.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const walkInCount = ledger.filter((x: any) => !x.customer_id).length
-  const hasWalkInInfo = !selectedCustomer && (waName.trim() !== '' || waPhone.length === 10)
-  const existingByPhone = waPhone.length === 10
-    ? customers.find((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10) === waPhone)
+  const hasWalkInInfo = !selectedCustomer && (waName.trim() !== '' || waPhoneSahi)
+  // ⭐ BADLA - +91 wala number bhi purane graahak ko pehchanega
+  const existingByPhone = waPhoneSahi
+    ? customers.find((c: any) => saafPhone(c.phone || '') === cleanWaPhone)
     : null
+  // ⭐ NAYA - Naam alag likha hai par number purane graahak ka hai
+  const naamAlagHai = !!(existingByPhone && waName.trim() && waName.trim().toLowerCase() !== String(existingByPhone.name || '').trim().toLowerCase())
 
   function qrAmount(bill: any) {
     if (!bill) return 0
@@ -333,11 +351,19 @@ export default function huBilling() {
     setTab('cart')
     setTimeout(() => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }) }, 150)
   }
-    async function checkout() {
+
+  // ⭐ NAYA - Button par taala, double click se do bill nahi katega
+  async function checkout() {
+    if (billBanRaha) return
+    setBillBanRaha(true)
+    try { await checkoutAsli() } finally { setBillBanRaha(false) }
+  }
+
+  async function checkoutAsli() {
     if (imp) return alert('👁️ Impersonate me Bill nahi kaat sakte - Pehle Wapas Super Admin pe Jao!')
     if (cart.length === 0) return alert('Cart is empty - First add items from Add Products tab!')
     if (cart.some((x: any) => x.price === '' || x.price === null)) return alert('Kisi saaman ka daam khaali hai. Daam likho ya asli daam wapas karo.')
-    if (waPhone && waPhone.length !== 10) return alert('📱 Number 10 ank ka daalo, ya khaali chhod do')
+    if (waPhone.trim() && !waPhoneSahi) return alert('📱 Number poora 10 ank ka daalo, +91 wala bhi chalega, ya khaali chhod do')
     if ((payMode === 'udhaar' || payMode === 'upi' || payMode === 'cashupi') && !selectedCustomer && !hasWalkInInfo) return alert('Udhaar / UPI ke liye Customer chuno, ya upar Naam-Number bhar do')
     if ((payMode === 'udhaar' || payMode === 'cashupi') && (Number(cashPaid) || 0) > total) return alert(`Cash ₹${cashPaid} Bill ₹${total} se zyada hai! Cash kam daalo ya Cash Mode chuno.`)
     if (payMode === 'cashupi' && cashPart <= 0) return alert('Cash kitna diya wo likho. Cash nahi diya toh sirf UPI wala button chuno.')
@@ -350,25 +376,25 @@ export default function huBilling() {
 
     let custId: string | null = selectedCustomer ? selectedCustomer.id : null
     let custName = selectedCustomer?.name || 'Walk-in Customer'
-    let custPhone = selectedCustomer?.phone || waPhone || ''
+    let custPhone = selectedCustomer?.phone || cleanWaPhone || ''
     let oldBaki = bal.baki
 
     if (!selectedCustomer && hasWalkInInfo) {
       if (existingByPhone) {
         custId = existingByPhone.id
         custName = existingByPhone.name
-        custPhone = existingByPhone.phone || waPhone
+        custPhone = existingByPhone.phone || cleanWaPhone
         oldBaki = custBalance(existingByPhone.id).baki
       } else {
         const { data: newCust, error: custErr } = await supabase
           .from('customers')
-          .insert([{ shop_id: shopId, owner_id: ownerId, name: waName.trim() || `Customer ${waPhone}`, phone: waPhone || null }])
+          .insert([{ shop_id: shopId, owner_id: ownerId, name: waName.trim() || `Customer ${cleanWaPhone}`, phone: cleanWaPhone || null }])
           .select()
           .single()
-        if (custErr) return alert('Customer save nahi hua: ' + custErr.message)
+        if (custErr) return alert(custErr.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai. Page refresh karke usi graahak ko chuno, bill phir kaato.' : 'Customer save nahi hua: ' + custErr.message)
         custId = newCust.id
         custName = newCust.name
-        custPhone = newCust.phone || waPhone
+        custPhone = newCust.phone || cleanWaPhone
         oldBaki = 0
       }
     }
@@ -584,7 +610,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
-        <div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div>
+        <div style={{ textAlign: 'center' }}><div className="floaty" style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div>
       </div>
     )
   }
@@ -592,8 +618,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
   if (blocked) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
-        <div style={{ textAlign: 'center', maxWidth: 420, width: '100%', background: 'rgba(255,255,255,0.08)', padding: 28, borderRadius: 16 }}>
-          <div style={{ fontSize: 56 }}>🔒</div>
+        <div className="bill-pop" style={{ textAlign: 'center', maxWidth: 420, width: '100%', background: 'rgba(255,255,255,0.08)', padding: 28, borderRadius: 16 }}>
+          <div className="floaty" style={{ fontSize: 56 }}>🔒</div>
           <h1 style={{ margin: '10px 0 8px', fontSize: 24 }}>{blocked.title}</h1>
           <p style={{ fontSize: 15, lineHeight: 1.6, margin: '0 0 18px', opacity: 0.9 }}>{blocked.msg}</p>
           <a href="/pay" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8 }}>💰 Paid Plan Lo - Feature Khol →</a>
@@ -602,10 +628,10 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       </div>
     )
   }
-    return (
+  return (
     <div className="page-wrap">
       <style>{`
-        * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
+        * { box-sizing: border-box; } body { margin:0; background:#eef2f7; overflow-x:hidden; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; padding-bottom:90px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
         @keyframes popIn { 0% { opacity: 0; transform: scale(0.92) translateY(10px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
@@ -627,25 +653,26 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .slide-up { animation: slideUp 0.35s ease both; }
         .floaty { display: inline-block; animation: floaty 3s ease-in-out infinite; }
         .badge-pop { animation: badgePop 0.35s ease both; }
-        .tab-btn { cursor:pointer; transition: all 0.25s ease; }
+        .tab-btn { cursor:pointer; transition: all 0.25s ease; font-family: inherit; }
         .tab-btn.active { background:#0f172a !important; color:#fff !important; }
         .tab-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,0.14); }
         .tab-btn:active { transform: scale(0.97); }
         .prod { transition: all 0.2s ease; cursor:pointer; animation: fadeUp 0.35s ease both; }
         .prod:hover { transform: translateY(-3px); box-shadow: 0 10px 22px rgba(0,0,0,0.14); }
         .prod:active { transform: scale(0.97); }
-        .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
+        .input { width:100%; min-width:0; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; font-family: inherit; }
         .input:hover { border-color: #94a3b8; }
         .input:focus { border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); transform: translateY(-1px); }
-        .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition: all 0.15s ease; }
+        .small-btn { border:none; cursor:pointer; font-weight:bold; border-radius:8px; transition: all 0.15s ease; font-family: inherit; }
         .small-btn:hover { filter: brightness(0.95); transform: translateY(-1px); }
         .small-btn:active { transform: scale(0.92); }
-        .btn-hover { transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease; cursor: pointer; }
+        .btn-hover { transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease; cursor: pointer; font-family: inherit; }
         .btn-hover:hover { transform: translateY(-3px); filter: brightness(1.08); box-shadow: 0 12px 26px rgba(0,0,0,0.22); }
         .btn-hover:active { transform: scale(0.96); }
+        .btn-hover:disabled { transform:none; filter:none; box-shadow:none; cursor:not-allowed; }
         .wa-btn { animation: waPulse 2s ease-in-out infinite; }
         .qr-box { animation: qrGlow 2.2s ease-in-out infinite; border-radius: 14px; }
-        .qr-choice { transition: all 0.2s ease; cursor: pointer; }
+        .qr-choice { transition: all 0.2s ease; cursor: pointer; font-family: inherit; }
         .qr-choice:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(124,58,237,0.25); }
         .qr-choice:active { transform: scale(0.96); }
         .hist-row { transition: all 0.2s ease; cursor: pointer; }
@@ -656,20 +683,20 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         .card-hover { transition: transform 0.25s ease, box-shadow 0.25s ease; }
         .card-hover:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(15,23,42,0.13); }
         .return-box { animation: returnSlide 0.4s cubic-bezier(0.34,1.56,0.64,1) both, returnGlow 2.4s ease-in-out infinite; }
-        .return-btn { transition: all 0.2s ease; cursor: pointer; }
+        .return-btn { transition: all 0.2s ease; cursor: pointer; font-family: inherit; }
         .return-btn:hover { transform: translateY(-3px); filter: brightness(1.08); box-shadow: 0 12px 26px rgba(234,88,12,0.35); }
         .return-btn:active { transform: scale(0.96); }
-        .ret-choice { transition: all 0.2s ease; cursor: pointer; }
+        .ret-choice { transition: all 0.2s ease; cursor: pointer; font-family: inherit; }
         .ret-choice:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 8px 18px rgba(0,0,0,0.16); }
         .ret-choice:active { transform: scale(0.95); }
         .ret-item { transition: all 0.2s ease; cursor: pointer; }
         .ret-item:hover { background: #fff7ed !important; transform: translateX(4px); border-color: #fdba74 !important; }
         .ret-item:active { transform: scale(0.98); }
-        .cancel-btn { transition: all 0.2s ease; cursor: pointer; }
+        .cancel-btn { transition: all 0.2s ease; cursor: pointer; font-family: inherit; }
         .cancel-btn:hover { background: #dc2626 !important; color: #fff !important; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(220,38,38,0.35); animation: shakeX 0.3s ease; }
         .cancel-btn:active { transform: scale(0.96); }
         .cancel-stamp { animation: cancelStamp 0.45s cubic-bezier(0.34,1.56,0.64,1) both; }
-        .price-input { transition: all 0.2s ease; }
+        .price-input { transition: all 0.2s ease; font-family: inherit; }
         .price-input:hover { border-color: #f59e0b !important; }
         .price-input:focus { outline: none; border-color: #f59e0b !important; box-shadow: 0 0 0 3px rgba(245,158,11,0.25); animation: pricePop 0.3s ease; }
         .hold-card { animation: slideUp 0.35s ease both, holdPulse 2.4s ease-in-out infinite; transition: all 0.2s ease; }
@@ -738,8 +765,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           ))}
         </div>
       )}
-
-      <div className="no-print anim anim-1 card-hover" style={{ background: '#fff', padding: 14, borderRadius: 14, marginTop: 12, display: 'grid', gap: 10 }}>
+            <div className="no-print anim anim-1 card-hover" style={{ background: '#fff', padding: 14, borderRadius: 14, marginTop: 12, display: 'grid', gap: 10 }}>
         <label style={{ fontSize: 13, fontWeight: 'bold' }}>Step 1 - Customer Select Karo:</label>
         <select value={selectedCustomer?.id || ''} onChange={e => selectCustomer(customers.find((c: any) => c.id === e.target.value) || null)} className="input">
           <option value="">Walk-in Customer (No Name) - {walkInCount} Bills</option>
@@ -749,23 +775,34 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         {!selectedCustomer && (
           <div className="slide-up" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
             <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 4 }}>🚶 Naya grahak hai? Naam-Number daal do</label>
-            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#64748b' }}>Grahak bataye toh bharo, na bataye toh khaali chhod do. Bill WhatsApp par jayega aur grahak save ho jayega.</p>
+            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#64748b' }}>Grahak bataye toh bharo, na bataye toh khaali chhod do. Bill WhatsApp par jayega aur grahak save ho jayega. Number poora 10 ank ka ho, +91 wala bhi chalega.</p>
             <div className="walkin-2">
               <input className="input" placeholder="Naam - Ex: Ramesh Bhaiya" value={waName} onChange={e => setWaName(e.target.value)} />
-              <input className="input" type="tel" maxLength={10} placeholder="WhatsApp Number - 9876543210" value={waPhone} onChange={e => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+              <input className="input" type="tel" inputMode="numeric" placeholder="WhatsApp Number - 9876543210" value={waPhone} onChange={e => setWaPhone(e.target.value)} />
             </div>
             {existingByPhone && (
-              <p className="slide-up" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 10px', borderRadius: 9 }}>
+              <div className="slide-up" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '10px', borderRadius: 9, lineHeight: 1.65 }}>
                 ℹ️ Ye number <b>{existingByPhone.name}</b> ka hai, jo pehle se customer hai. Bill usi ke naam par katega, purana baki ₹{custBalance(existingByPhone.id).baki} hai.
-              </p>
+                {naamAlagHai && (
+                  <div style={{ marginTop: 6, color: '#dc2626', fontWeight: 'bold' }}>
+                    ⚠️ Tumne naam "{waName.trim()}" likha hai, par ye number {existingByPhone.name} ka hai. Bill {existingByPhone.name} ke naam par hi katega. Ye koi aur aadmi hai toh uska apna number daalo.
+                  </div>
+                )}
+                <button onClick={() => selectCustomer(existingByPhone)} className="btn-hover" style={{ display: 'block', width: '100%', marginTop: 10, background: '#0f172a', color: '#fff', padding: 11, borderRadius: 9, border: 'none', fontWeight: 'bold', fontSize: 13 }}>
+                  ✅ {existingByPhone.name} Ko Hi Chuno
+                </button>
+              </div>
             )}
             {hasWalkInInfo && !existingByPhone && (
               <p className="slide-up" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#166534' }}>
-                ✅ Bill katte hi ye naya Customer ban jayega{waPhone.length === 10 ? ' aur bill WhatsApp par bhej sakoge' : ''}
+                ✅ Bill katte hi ye naya Customer ban jayega{waPhoneSahi ? ` aur bill WhatsApp par bhej sakoge (${cleanWaPhone})` : ''}
               </p>
             )}
-            {waPhone && waPhone.length !== 10 && (
-              <p className="slide-up" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Number 10 ank ka daalo, ya khaali chhod do</p>
+            {waPhone.trim() && !waPhoneSahi && (
+              <p className="slide-up" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Number poora 10 ank ka daalo, +91 wala bhi chalega, ya khaali chhod do</p>
+            )}
+            {waPhone.trim() && waPhoneSahi && !existingByPhone && (
+              <p className="slide-up" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#166534', fontWeight: 'bold' }}>✅ Number sahi hai: {cleanWaPhone}</p>
             )}
           </div>
         )}
@@ -887,7 +924,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       )}
       {tab === 'cart' && (
         <div className="no-print anim card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
-          <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || waName.trim() || 'Walk-in Customer'}</h3>
+          <h3 style={{ margin: '0 0 4px' }}>🛒 Cart & Bill - {selectedCustomer?.name || existingByPhone?.name || waName.trim() || 'Walk-in Customer'}</h3>
           <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>Yaha sirf wahi Product dikhenge jo tumne Cart me add kiye hai, tap karke ya 📷 scan karke. Daam badalna hai toh peele khane me naya daam likh do, sirf is bill ke liye hoga.</p>
           {cart.length === 0 && <div style={{ textAlign: 'center', padding: 20 }}><p style={{ color: '#94a3b8' }}>Cart is empty.</p><button onClick={() => setTab('add')} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: '11px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>← Go to Add Products</button></div>}
           {cart.map((x: any) => {
@@ -998,8 +1035,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 <div style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 10, marginTop: 10, textAlign: 'center', fontWeight: 'bold', color: '#dc2626' }}>👁️ Impersonate me Bill nahi kaat sakte - Sirf Dekh sakte ho!</div>
               ) : (
                 <>
-                  <button onClick={checkout} className="btn-hover" style={{ width: '100%', marginTop: 10, background: payMode === 'upi' ? '#7c3aed' : payMode === 'cashupi' ? 'linear-gradient(135deg,#16a34a,#7c3aed)' : '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{payMode === 'upi' ? `📷 Bill Banao aur QR Dikhao - ₹${total}` : payMode === 'cashupi' ? `💵+📷 Bill Banao - Cash ₹${cashPart} + QR ₹${creditPart}` : payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
-                  <button onClick={holdBill} className="btn-hover" style={{ width: '100%', marginTop: 8, background: '#fffbeb', color: '#92400e', padding: 13, borderRadius: 10, border: '1px solid #fde68a', fontWeight: 'bold' }}>⏸️ Ye Bill Roko (Hold) - Dusra Bill Kaatna Hai</button>
+                  <button onClick={checkout} disabled={billBanRaha} className="btn-hover" style={{ width: '100%', marginTop: 10, background: billBanRaha ? '#94a3b8' : payMode === 'upi' ? '#7c3aed' : payMode === 'cashupi' ? 'linear-gradient(135deg,#16a34a,#7c3aed)' : '#0f172a', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: billBanRaha ? 0.7 : 1 }}>{billBanRaha ? '⏳ Ruko, bill ban raha hai...' : payMode === 'upi' ? `📷 Bill Banao aur QR Dikhao - ₹${total}` : payMode === 'cashupi' ? `💵+📷 Bill Banao - Cash ₹${cashPart} + QR ₹${creditPart}` : payMode === 'udhaar' && cashPart > 0 && creditPart > 0 ? `✅ Complete Bill - Cash ₹${cashPart} + Udhaar ₹${creditPart}` : `✅ Complete Bill - ₹${total} (${cart.length} Items)`}</button>
+                  <button onClick={holdBill} disabled={billBanRaha} className="btn-hover" style={{ width: '100%', marginTop: 8, background: '#fffbeb', color: '#92400e', padding: 13, borderRadius: 10, border: '1px solid #fde68a', fontWeight: 'bold', opacity: billBanRaha ? 0.6 : 1 }}>⏸️ Ye Bill Roko (Hold) - Dusra Bill Kaatna Hai</button>
                 </>
               )}
             </>
@@ -1039,8 +1076,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           })}
         </div>
       )}
-
-      {lastBill && (
+            {lastBill && (
         <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
           {lastBill.purana && (
             <div className="no-print slide-up" style={{ maxWidth: 400, margin: '0 auto', width: '100%', background: '#f0f9ff', border: '1px solid #bae6fd', color: '#075985', padding: 12, borderRadius: 12, textAlign: 'center', fontWeight: 'bold', fontSize: 13.5, lineHeight: 1.6 }}>
@@ -1209,11 +1245,13 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 <input
                   className="input"
                   type="tel"
-                  maxLength={10}
-                  placeholder="Ex: 9876543210"
+                  inputMode="numeric"
+                  placeholder="Ex: 9876543210, +91 bhi chalega"
                   value={waPhone}
-                  onChange={e => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  onChange={e => setWaPhone(e.target.value)}
                 />
+                {waPhone.trim() && !waPhoneSahi && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Number poora 10 ank ka daalo, +91 wala bhi chalega</p>}
+                {waPhone.trim() && waPhoneSahi && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#166534', fontWeight: 'bold' }}>✅ Number sahi hai: {cleanWaPhone}</p>}
                 <small style={{ color: '#64748b', fontSize: 12 }}>Upar number nahi dala tha, yaha daal ke bhej do</small>
               </div>
             )}
@@ -1242,7 +1280,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           </div>
         </div>
       )}
-            {scanning && (
+      {scanning && (
         <div className="no-print" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.88)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div className="bill-pop" style={{ width: '100%', maxWidth: 420, background: '#fff', borderRadius: 16, padding: 16 }}>
             <h3 style={{ margin: '0 0 10px', textAlign: 'center' }}>📷 Barcode Scan Karo</h3>
@@ -1275,8 +1313,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <div className="guide-head">👤 Step 1 - Graahak Chuno</div>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale dabbe se graahak chuno. Har naam ke saath uska number aur <b>baki</b> likha aata hai, taaki bill kaatne se pehle hi pata chal jaye kitna dena hai.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚶 Walk-in Customer</b> matlab bina naam wala graahak. Aaya, saaman liya, cash diya, gaya. Uska bill Walk-in ki history me jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Naya graahak hai?</b> Walk-in chune hue haal me hare dabbe me uska <b>naam aur WhatsApp number</b> daal do. Bill katte hi wo apne aap customer ban jayega, alag se add nahi karna padega. Graahak na bataye toh khaali chhod do, bill phir bhi katega. <b>Asar:</b> naya graahak Customer list me aa jayega aur agli baar upar wale dabbe me milega.</div></div>
-            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Number daalte hi agar wo number <b>pehle se kisi customer ka</b> hai, toh peela dabba bata dega ki ye falane ka number hai aur purana baki itna hai. Bill usi purane customer ke naam par katega, naya nahi banega. Isse ek hi aadmi ke do hisaab nahi bante.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Naya graahak hai?</b> Walk-in chune hue haal me hare dabbe me uska <b>naam aur WhatsApp number</b> daal do. Bill katte hi wo apne aap customer ban jayega, alag se add nahi karna padega. Graahak na bataye toh khaali chhod do, bill phir bhi katega. Number <b>poora 10 ank</b> ka hona chahiye, <b>+91</b> laga ke likho ya chipkao, dono chalega aur app use 10 ank ka karke rakhega. Number aadha likha toh laal me likha aayega aur bill nahi katega. <b>Asar:</b> naya graahak Customer list me aa jayega aur agli baar upar wale dabbe me milega.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Number daalte hi agar wo number <b>pehle se kisi customer ka</b> hai, toh peela dabba bata dega ki ye falane ka number hai aur purana baki itna hai. Bill usi purane customer ke naam par katega, naya nahi banega. Isse ek hi aadmi ke do hisaab nahi bante. <b>Ek dukaan me ek number ka ek hi graahak hoga</b>, ye rok database me bhi lagi hai. Naam alag likha hai par number purane graahak ka hai, toh laal me likha aayega ki bill kis ke naam par katega. Ye koi aur aadmi hai toh uska apna number daalo. Peela dabbe me <b>✅ Usi Ko Hi Chuno</b> wala button bhi hai, dabate hi wo graahak chun jayega aur uska hisaab upar dikhne lagega.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak chunte hi neeche uska hisaab dikhega: <b>🔴 Old Balance</b> kitna hai, cash me kul kitna kharida, udhaar kitna liya, purana kitna jama kiya. Baki saaf hai toh hara likha aayega.</div></div>
 
             <div className="guide-head">📦 Step 2 - Saaman Add Karo</div>
@@ -1288,7 +1326,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🛒 2. Cart & Bill</b> me sirf wahi saaman dikhega jo tumne add kiya hai. <b>−</b> aur <b>+</b> se ginti ghatao badhao, ya beech wale khane me seedha number likh do. Galat saaman aa gaya toh <b>✕ Remove</b> dabao. Stock se zyada ginti nahi jayegi, app rok dega. Aur saaman jodna hai toh upar <b>📷 Aur Saaman Scan / Add Karna Hai</b> dabao, wapas Add Products par aa jaoge, cart waise hi rahega.</div></div>
             <div className="guide-step"><div className="guide-num price-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏷️ Daam badalna hai?</b> Ginti ke baad <b>× ₹</b> wala peela khana hai, usme naya daam likh do. Jaise purana graahak hai, ₹50 ki jagah ₹45. Ye daam <b>sirf is bill ke liye</b> hoga, Stock wala asli daam waise hi rahega, agle graahak ko ₹50 hi lagega. Daam badalte hi wo hissa peela ho jayega aur neeche likha aayega kitni chhoot hui. Galti se badal diya toh <b>↩️ Asli ₹50</b> dabao, purana daam wapas aa jayega. Bill par bhi asli daam kata hua dikhega, graahak ko lagega chhoot mili. <b>Asar:</b> Stock page ka daam nahi badlega, sirf is bill ki rakam badlegi.</div></div>
             <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Discount</b> dena hai toh rakam likh do, total apne aap ghat jayega. Bill par discount alag se dikhega, graahak ko lagega chhoot mili. Daam badalna aur discount dono ek saath bhi chal sakte hai.</div></div>
-            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab <b>chaar</b> button hai, graahak kaise de raha hai wo chuno. <b>💵 Cash</b> matlab paise haath me mil gaye. <b>📷 UPI</b> matlab poora QR se dega. <b>💵+📷 Cash+UPI</b> matlab aadha cash aadha QR se. <b>🔴 Credit</b> matlab udhaar jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab <b>chaar</b> button hai, graahak kaise de raha hai wo chuno. <b>💵 Cash</b> matlab paise haath me mil gaye. <b>📷 UPI</b> matlab poora QR se dega. <b>💵+📷 Cash+UPI</b> matlab aadha cash aadha QR se. <b>🔴 Credit</b> matlab udhaar jayega. Bill wala button dabate hi uspar <b>⏳ Ruko, bill ban raha hai...</b> likha aayega aur wo band ho jayega, isliye galti se do baar dab jaye toh bhi do bill nahi katega aur stock do baar nahi ghatega.</div></div>
 
             <div className="guide-head">⏸️ Bill Rokna (Hold)</div>
             <div className="guide-step"><div className="guide-num hold-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek graahak saaman leke khada hai aur beech me dusra aa gaya jise ek cheez chahiye, toh Cart ke neeche <b>⏸️ Ye Bill Roko (Hold)</b> dabao. Cart saaf ho jayega, dusre ka bill kaat lo. Ruka hua bill page ke <b>upar peele dabbe</b> me dikhega, naam, rakam aur saaman ke saath.</div></div>
@@ -1332,7 +1370,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
             <div className="guide-head">📤 Bill Bhejna</div>
             <div className="guide-step"><div className="guide-num">39</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📤 Bill Share Karo (Photo)</b> dabane se bill ki tasveer banegi aur phone ka share wala dabba khulega. WhatsApp chuno, graahak chuno, bhej do. QR bhi usi tasveer me hoga. Laptop par tasveer download ho jayegi.</div></div>
-            <div className="guide-step"><div className="guide-num">40</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 WhatsApp par Bill Bhejo (Likha Hua)</b> se hisaab likha hua jayega, saaman, total, purana baki, kul dena hai, aur UPI ID bhi. Daam badla tha toh asli daam bhi likha jayega. Marzi ki rakam chuni hai toh wahi rakam jayegi. Number nahi hai toh neeche khana aa jayega, waha daal ke bhej do.</div></div>
+            <div className="guide-step"><div className="guide-num">40</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 WhatsApp par Bill Bhejo (Likha Hua)</b> se hisaab likha hua jayega, saaman, total, purana baki, kul dena hai, aur UPI ID bhi. Daam badla tha toh asli daam bhi likha jayega. Marzi ki rakam chuni hai toh wahi rakam jayegi. Number nahi hai toh neeche khana aa jayega, waha daal ke bhej do. Waha bhi number poora 10 ank ka ho, +91 wala chalega.</div></div>
             <div className="guide-step"><div className="guide-num">41</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Paise milne ke baad</b> bill bhejna sahi hai, us par PAID likha jayega. Pehle bhej diya toh graahak ke paas baki wala bill jayega aur wo sochega paise dene hai, jabki de chuka hai. Udhaar wale me ulta hai, waha baki wala bill hi bhejna hai taaki use yaad rahe.</div></div>
             <div className="guide-step"><div className="guide-num">42</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🖨️ Print Bill</b> se sirf bill chhapega, poora page nahi. <b>➕ Naya Bill Banao</b> dabane se sab saaf hoke pehle hisse par aa jaoge.</div></div>
 
@@ -1350,13 +1388,13 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
             <div className="guide-head">🔗 Billing Ka Asar Kaha Kaha Padta Hai</div>
             <div className="guide-step"><div className="guide-num scan-num">51</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Stock page:</b> bill kat-te hi yaha ka stock ghat jata hai. Scan se joda ho ya tap karke, dono me ghat-ega. Return me maal sahi hai toh stock wapas badhega, Cancel me saara stock wapas badhega. Stock 5 ya kam bacha toh waha laal Low Stock wala dabba aa jayega.</div></div>
-            <div className="guide-step"><div className="guide-num scan-num">52</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Graahak ka hisaab:</b> Credit bill se udhaar badhega, Cash bill se purana baki nahi ghat-ega, UPI ke paise aane par <b>✅ Paise Aa Gaye</b> dabane se hi jama hoga. Naya graahak naam number se banaya toh wo Customer list me aa jayega.</div></div>
+            <div className="guide-step"><div className="guide-num scan-num">52</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Graahak ka hisaab:</b> Credit bill se udhaar badhega, Cash bill se purana baki nahi ghat-ega, UPI ke paise aane par <b>✅ Paise Aa Gaye</b> dabane se hi jama hoga. Naya graahak naam number se banaya toh wo Customer list me aa jayega. Number purane graahak ka hai toh naya nahi banega, bill usi ke naam par katega.</div></div>
             <div className="guide-step"><div className="guide-num scan-num">53</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Stock Report page:</b> yaha kata bill waha dikhega ki kaunsa saaman kitna bika, cash me kitna aur udhaar me kitna. Isliye saaman ka naam Stock page me baar baar mat badlo, warna purani bikri alag naam se dikhegi.</div></div>
             <div className="guide-step"><div className="guide-num scan-num">54</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Dashboard aur Cash Milan:</b> aaj ki cash bikri, UPI aur udhaar waha jud jayega. Return me cash wapas diya ya bill cancel kiya toh cash bikri ghat jayegi, taaki raat ko galla mil jaye.</div></div>
             <div className="guide-step"><div className="guide-num scan-num">55</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⏸️ Ruka hua bill</b> kahi nahi dikhta, wo sirf isi phone me rehta hai. Jab tak bill kaato nahi, na stock ghat-ega, na hisaab badlega, na report me aayega.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Terah baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Chaudah baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Bill kaatne se pehle <b>graahak ka naam</b> dekh lo. Galat naam par kat gaya toh Cancel se theek ho jayega, lekin naya bill banane se pehle karna.<br />
                 2. <b>✅ Paise Aa Gaye</b> tabhi dabao jab bank ka message aa jaye. Graahak ke kehne par mat dabana.<br />
@@ -1370,7 +1408,8 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                 10. <b>💵+📷 Cash+UPI</b> me cash wala hissa turant hisaab me chadh jata hai. QR ke paise na aaye toh wo hissa udhaar me rahega.<br />
                 11. <b>⏸️ Ruka hua bill</b> isi phone me rehta hai, dusre phone par nahi milega. Graahak chala jaye toh 🗑️ se hata do.<br />
                 12. <b>📜 Purana bill</b> sirf bhejne ke liye hai. Usse paise jama nahi honge, jama karna hai toh naya bill ya graahak ke page se karo.<br />
-                13. <b>📷 Barcode</b> pehle Stock page me bharna padega, tabhi yaha scan chalega. Wahi saaman dobara scan karna hai toh 2 second ruk ke dikhao.
+                13. <b>📷 Barcode</b> pehle Stock page me bharna padega, tabhi yaha scan chalega. Wahi saaman dobara scan karna hai toh 2 second ruk ke dikhao.<br />
+                14. <b>📱 Ek dukaan me ek number ka ek hi graahak</b> hoga. Number purane graahak ka hai toh bill usi ke naam par katega, naam alag likha ho toh bhi. Number poora 10 ank ka ho, +91 wala chalega.
               </div>
             </div>
           </div>
