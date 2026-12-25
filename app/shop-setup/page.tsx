@@ -172,14 +172,34 @@ export default function ShopSetup() {
     return data[0]
   }
 
+  // ⭐ NAYA - Ye aadmi pehle se kaha hai, Owner hai ya kisi dukaan me hai
+  async function personStatus(mail: string) {
+    try {
+      const { data } = await supabase.rpc('get_person_status', { mail: mail.trim().toLowerCase() })
+      return data || []
+    } catch (e) { return [] }
+  }
+
+  // ⭐ NAYA - Jud sakta hai ya nahi, nahi toh wajah batao
+  async function judSaktaHai(mail: string) {
+    const rows = await personStatus(mail)
+    const ownerRow = rows.find((r: any) => r.kya_hai === 'owner')
+    if (ownerRow) return `👑 ${mail} khud "${ownerRow.dukaan}" ka Owner hai.\n\nOwner kisi ke neeche nahi hota, use Manager ya Staff nahi bana sakte.`
+    const memberRow = rows.find((r: any) => r.kya_hai === 'member')
+    if (memberRow) return `⚠️ ${mail} pehle se "${memberRow.dukaan}" ka ${memberRow.role === 'manager' ? 'Manager 👔' : 'Staff 👷'} hai.\n\nEk aadmi sirf ek dukaan ka ho sakta hai. Pehle waha ka Owner use hataye, tab yaha judega.\n\nAgar wo tumhari hi dusri dukaan me hai toh Add mat karo, uske naam ke saamne 🔄 Transfer dabao.`
+    return ''
+  }
+
   async function addStaff() {
     if (!staffShop) return alert('Pehle Dukaan Chuno')
     if (!staffEmail.trim()) return alert('Staff ka Email daalo')
     setStaffMsg('Dhoondh raha hu...')
+    const rok = await judSaktaHai(staffEmail)
+    if (rok) { setStaffMsg(''); return alert(rok) }
     const prof = await findUser(staffEmail)
     if (!prof) { setStaffMsg(''); return alert(`❌ ${staffEmail} se koi Account nahi mila! Pehle usko bolo - Signup kare`) }
     const { error } = await supabase.from('shop_members').insert([{ shop_id: staffShop, user_id: prof.id, role: staffRole }])
-    if (error) { setStaffMsg(''); return alert(error.message.includes('duplicate') ? 'Ye Staff pehle se is dukaan me hai!' : error.message) }
+    if (error) { setStaffMsg(''); return alert(error.message.includes('duplicate') || error.message.includes('shop_members_one_user') ? '⚠️ Ye aadmi pehle se kisi dukaan me hai. Ek aadmi sirf ek dukaan ka ho sakta hai.' : error.message) }
     setStaffMsg(''); setStaffEmail('')
     alert(`✅ ${prof.full_name || prof.email} ko ${shops.find((s: any) => s.id === staffShop)?.shop_name} ka ${staffRole === 'manager' ? 'Manager 👔' : 'Staff 👷'} bana diya!`)
     load()
@@ -189,15 +209,23 @@ export default function ShopSetup() {
     if (!staffShop) return alert('Pehle Dukaan Chuno')
     if (!staffEmail.trim()) return alert('Staff ka Email daalo')
     if (isOwner) { addStaff(); return }
+    // ⭐ NAYA - Request bhejne se pehle hi check kar lo
+    const rok = await judSaktaHai(staffEmail)
+    if (rok) return alert(rok + '\n\nIsliye request nahi bheji.')
+    const prof = await findUser(staffEmail)
+    if (!prof) return alert(`❌ ${staffEmail} se koi Account nahi mila! Pehle usko bolo - Signup kare, phir request bhejo.`)
     const { data: { user } } = await supabase.auth.getUser()
     const { error } = await supabase.from('staff_requests').insert([{ shop_id: staffShop, requested_by: user?.id, requested_email: staffEmail.trim().toLowerCase(), requested_role: staffRole, status: 'pending' }])
     if (error) return alert(error.message)
     setStaffEmail('')
-    alert('✅ Request Owner ko bhej di - Owner Approve karega tabhi Staff add hoga')
+    alert('✅ Request Owner ko bhej di - Owner Approve karega tabhi Staff banega')
     load()
   }
 
   async function approveStaff(req: any) {
+    // ⭐ NAYA - Approve karte time phir check karo, beech me kahi jud toh nahi gaya
+    const rok = await judSaktaHai(req.requested_email)
+    if (rok) return alert(rok + '\n\nIsliye approve nahi hua. Request yahi padi rahegi, chaaho toh Reject kar do.')
     const prof = await findUser(req.requested_email)
     if (!prof) return alert('Pehle usko Signup karne bolo - ' + req.requested_email)
     const { error } = await supabase.from('shop_members').insert([{ shop_id: req.shop_id, user_id: prof.id, role: req.requested_role }])
@@ -244,9 +272,40 @@ export default function ShopSetup() {
       load()
       return
     }
-    if (!confirm(`Are you sure? ${staffName} ko is dukaan se hatana hai?`)) return
+    if (!confirm(`Are you sure? ${staffName} ko is dukaan se hatana hai?\n\nHat-te hi wo is dukaan ka data nahi dekh payega. Uska purana kaam record me rahega.`)) return
     await supabase.from('shop_members').delete().eq('id', memberId)
     alert('✅ Staff hat gaya')
+    load()
+  }
+
+  // ⭐ NAYA - Owner apne Manager/Staff ko apni dusri dukaan me bheje
+  async function transferMember(p: any, fromShop: any) {
+    if (!isOwner) return alert('❌ Transfer sirf Owner kar sakta hai')
+    const dusri = shops.filter((s: any) => s.id !== fromShop.id)
+    if (dusri.length === 0) return alert('⚠️ Tumhari sirf ek dukaan hai. Transfer ke liye dusri dukaan banao.')
+    const list = dusri.map((s: any, i: number) => `${i + 1}. ${s.shop_name}`).join('\n')
+    const chuna = prompt(`${p.full_name || p.email} ko ${fromShop.shop_name} se kis dukaan me bhejna hai?\n\n${list}\n\nNumber likho:`, '1')
+    if (chuna === null) return
+    const target = dusri[Number(chuna) - 1]
+    if (!target) return alert('⚠️ Sahi number likho.')
+    const roleChuna = prompt(`${target.shop_name} me wo kya rahega?\n\n1. Manager 👔\n2. Staff 👷\n\nNumber likho:`, p.role === 'manager' ? '1' : '2')
+    if (roleChuna === null) return
+    const nayaRole = roleChuna.trim() === '2' ? 'staff' : 'manager'
+    if (!confirm(`${p.full_name || p.email} ko bheju?\n\n${fromShop.shop_name} (${p.role}) ➡️ ${target.shop_name} (${nayaRole})\n\nWo ${fromShop.shop_name} se hat jayega aur sirf ${target.shop_name} ka rahega.`)) return
+    const { error } = await supabase.from('shop_members').update({ shop_id: target.id, role: nayaRole }).eq('id', p.member_id)
+    if (error) return alert('Transfer nahi hua: ' + error.message)
+    alert(`✅ Transfer ho gaya!\n${p.full_name || p.email} ab ${target.shop_name} ka ${nayaRole === 'manager' ? 'Manager 👔' : 'Staff 👷'} hai.`)
+    load()
+  }
+
+  // ⭐ NAYA - Owner role badle, Manager ko Staff aur Staff ko Manager
+  async function changeMemberRole(p: any, shop: any) {
+    if (!isOwner) return alert('❌ Role sirf Owner badal sakta hai')
+    const nayaRole = p.role === 'manager' ? 'staff' : 'manager'
+    if (!confirm(`${p.full_name || p.email} ko ${shop.shop_name} me ${p.role === 'manager' ? 'Manager 👔 se Staff 👷' : 'Staff 👷 se Manager 👔'} kar du?`)) return
+    const { error } = await supabase.from('shop_members').update({ role: nayaRole }).eq('id', p.member_id)
+    if (error) return alert('Role nahi badla: ' + error.message)
+    alert(`✅ Role badal gaya! Ab wo ${nayaRole === 'manager' ? 'Manager 👔' : 'Staff 👷'} hai.`)
     load()
   }
 
@@ -317,6 +376,8 @@ export default function ShopSetup() {
         .guide-step:hover .guide-num.upi-num { background: #5b21b6; }
         .guide-num.tr-num { background: #f59e0b; }
         .guide-step:hover .guide-num.tr-num { background: #d97706; }
+        .guide-num.ppl-num { background: #0284c7; }
+        .guide-step:hover .guide-num.ppl-num { background: #0369a1; }
         .guide-head { font-size: 15px; font-weight: bold; margin: 18px 0 2px; color: #0f172a; }
 
         @media (max-width: 480px) {
@@ -420,6 +481,7 @@ export default function ShopSetup() {
           <div className="anim anim-3 shop-card" style={{ background: '#fef3c7', padding: 16, borderRadius: 14, marginTop: 12, border: '1px solid #f59e0b' }}>
             <h3 style={{ margin: '0 0 4px' }}>{isOwner ? '👔 Staff / Manager Add Karo' : '👔 Staff Recruit Karo - Owner Approval ke liye'}</h3>
             <p style={{ margin: '0 0 12px', fontSize: 12, color: '#92400e' }}>{isOwner ? 'Step 1: Staff ko bolo - Signup kare • Step 2: Email daal ke Dukaan chuno • Step 3: Add dabao' : 'Tum Staff ka Email daalo - Request Owner ke paas jayegi - Owner Approve karega tabhi Staff banega'}</p>
+            <p style={{ margin: '0 0 12px', fontSize: 12, color: '#92400e', lineHeight: 1.6 }}>👑 Owner kisi ke neeche nahi hota, use Manager/Staff nahi bana sakte. Ek aadmi sirf <b>ek dukaan</b> ka ho sakta hai.</p>
             <select className="shop-input" value={staffShop} onChange={e => setStaffShop(e.target.value)}>
               <option value="">-- Kis Dukaan ka Manager banana hai? --</option>
               {shops.map((s: any) => <option key={s.id} value={s.id}>{s.shop_name}</option>)}
@@ -531,17 +593,20 @@ export default function ShopSetup() {
                     if (sorted.length === 0) return <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>Jaankari load ho rahi hai...</div>
                     return sorted.map((p: any, i: number) => (
                       <div key={(p.member_id || p.user_id || i) + p.role} className="member-row" style={{
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap',
                         background: p.role === 'owner' ? '#fffbeb' : p.role === 'manager' ? '#eff6ff' : '#f8fafc',
                         border: '1px solid ' + (p.role === 'owner' ? '#fde68a' : p.role === 'manager' ? '#bfdbfe' : '#e2e8f0'),
                         padding: '7px 10px', borderRadius: 8, marginTop: 5
                       }}>
-                        <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 0, lineHeight: 1.55 }}>
+                        <div className="break-text" style={{ fontSize: 13, lineHeight: 1.55 }}>
                           <b>{p.role === 'owner' ? '👑 Owner:' : p.role === 'manager' ? '👔 Manager:' : '👷 Staff:'}</b>{' '}
                           {p.full_name ? <>{p.full_name} <small style={{ color: '#64748b' }}>({p.email || 'Email nahi mila'})</small></> : (p.email || 'Email nahi mila')}
-                        </span>
+                        </div>
                         {p.role !== 'owner' && p.member_id && (
-                          <button onClick={() => removeStaff(p.member_id, p.full_name || p.email || 'Staff', s.id)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '4px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }}>{isOwner ? 'Remove ❌' : 'Remove Request 📩'}</button>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7 }}>
+                            {isOwner && <button onClick={() => transferMember(p, s)} className="shop-btn" style={{ background: '#7c3aed', color: '#fff', padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 'bold', whiteSpace: 'nowrap' }}>🔄 Dusri Dukaan Bhejo</button>}
+                            {isOwner && <button onClick={() => changeMemberRole(p, s)} className="shop-btn" style={{ background: '#0284c7', color: '#fff', padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{p.role === 'manager' ? '👔➡️👷 Staff Banao' : '👷➡️👔 Manager Banao'}</button>}
+                            <button onClick={() => removeStaff(p.member_id, p.full_name || p.email || 'Staff', s.id)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }}>{isOwner ? 'Remove ❌' : 'Remove Request 📩'}</button>
+                          </div>
                         )}
                       </div>
                     ))
@@ -589,25 +654,35 @@ export default function ShopSetup() {
             <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar tum khud <b>Manager</b> ho aur naya Staff lana hai, toh button par <b>📩 Request Bhejo</b> likha aayega. Request Owner ke paas jayegi. Owner approve karega tabhi wo Staff banega.</div></div>
             <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔔 Staff Request</b> wala peela dabba tab dikhta hai jab koi request pending ho. Owner ko <b>✅ Approve</b> aur <b>❌ Reject</b> ke button dikhenge. Manager ko sirf ye dikhega ki Owner ke jawab ka intezaar karo.</div></div>
             <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan delete karne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo.</div></div>
-            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Kisi ko hatana ho toh uski line par <b>Remove ❌</b> dabao. Hatate hi wo us dukaan ka data nahi dekh payega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
+            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai, email ke saath. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi.</div></div>
             <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
 
+            <div className="guide-head">👑 Kaun Kis Dukaan Ka Hoga - Pakke Niyam</div>
+            <div className="guide-step"><div className="guide-num ppl-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Owner kisi ke neeche nahi hota.</b> Koi Owner, Manager ya Staff kisi Owner ko apni dukaan ka Manager ya Staff nahi bana sakta. Email daalte hi app rok dega aur likha aayega ki ye khud kis dukaan ka Owner hai. Ek Owner ki kai dukaan ho sakti hai, wo alag baat hai.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek aadmi sirf ek dukaan ka Manager ya Staff hoga.</b> Wo pehle se kisi dukaan me hai toh dusri dukaan me nahi judega, chahe wahi Owner ki dukaan ho ya kisi aur ki. App bata dega ki wo kis dukaan ka hai. Ye rok database me lagi hai, galti se bhi nahi judega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔄 Dusri Dukaan Bhejo</b> (sirf Owner). Apne Manager ya Staff ko apni dusri dukaan me bhejna ho toh ye dabao. Pehle dukaan chuno, phir chuno waha wo Manager rahega ya Staff. Wo pehli dukaan se <b>hat jayega</b> aur sirf dusri dukaan ka rahega. Dono dukaan me ek saath nahi rahega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👔➡️👷 Staff Banao</b> aur <b>👷➡️👔 Manager Banao</b> (sirf Owner). Ek tap me role badal jayega, dukaan wahi rahegi. Manager khud apna ya kisi aur ka role nahi badal sakta.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Remove ❌</b> dabane se aadmi dukaan se hat jayega aur us dukaan ka data nahi dekh payega. Uska purana kaam, jaise kaate hue bill aur bheji hui request, record me uske email ke saath rahega. Manager hatana chahe toh <b>Remove Request 📩</b> jayegi aur reason likhna padega.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">25</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jo aadmi kisi dukaan ka Manager ya Staff hai, wo khud <b>dukaan bana ke Owner nahi ban sakta</b>. Use pehle waha se hatna padega. Aur kisi dukaan ka <b>Owner badla nahi ja sakta</b>, dukaan kisi aur ke naam nahi hogi.</div></div>
+            <div className="guide-step"><div className="guide-num ppl-num">26</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager Staff recruit kar sakta hai, par <b>Owner ke approval ke baad</b> hi wo Staff banega. Request bhejte time bhi check ho jata hai, isliye agar aadmi pehle se kahi hai toh request jayegi hi nahi aur wajah likhi aa jayegi.</div></div>
+
             <div className="guide-head">🚚 Stock Transfer Wala Hissa</div>
-            <div className="guide-step"><div className="guide-num tr-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager ne ek dukaan se dusri dukaan maal bhejne ki request bheji ho toh yaha upar <b>🔔 🚚 Stock Transfer Request</b> wala dabba aa jayega. Usme likha hoga maal <b>kaha se kaha</b> jayega, <b>kisne bheja</b>, kab bheja, aur kaun kaun sa saaman kitna manga hai.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan delete ki ho, ya maal bhejne ki.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Approve yaha se nahi hoga</b>, baingani button <b>🚚 Stock Page Par Approve Karo</b> dabao, Stock page khul jayega. Waha har saaman ki quantity dekh sakte ho. Stock kam ho gaya hai toh quantity <b>ghata ke</b> approve kar sakte ho, kisi saaman me <b>0</b> likh diya toh wo nahi jayega.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jab tak Owner approve nahi karega, <b>maal nahi hilega</b>. Dono dukaan ka stock waisa ka waisa rahega. Manager ko bhi yahi dabba dikhega, usme likha hoga ki Owner ke approve ka intezaar hai.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">27</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager ne ek dukaan se dusri dukaan maal bhejne ki request bheji ho toh yaha upar <b>🔔 🚚 Stock Transfer Request</b> wala dabba aa jayega. Usme likha hoga maal <b>kaha se kaha</b> jayega, <b>kisne bheja</b>, kab bheja, aur kaun kaun sa saaman kitna manga hai.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">28</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan delete ki ho, ya maal bhejne ki.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Approve yaha se nahi hoga</b>, baingani button <b>🚚 Stock Page Par Approve Karo</b> dabao, Stock page khul jayega. Waha har saaman ki quantity dekh sakte ho. Stock kam ho gaya hai toh quantity <b>ghata ke</b> approve kar sakte ho, kisi saaman me <b>0</b> likh diya toh wo nahi jayega.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jab tak Owner approve nahi karega, <b>maal nahi hilega</b>. Dono dukaan ka stock waisa ka waisa rahega. Manager ko bhi yahi dabba dikhega, usme likha hoga ki Owner ke approve ka intezaar hai.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Chhe baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Saat baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Manager ko sirf <b>ek dukaan</b> dikhegi, chahe Owner ki kitni bhi ho. Wo dukaan badal bhi nahi sakta.<br />
                 2. Staff add karne se pehle uska <b>Signup</b> hona zaroori hai, aur email bilkul wahi hona chahiye.<br />
                 3. Dukaan delete karna sabse khatarnak kaam hai. Galti se ho gaya toh data wapas nahi aayega.<br />
                 4. UPI ID daalne ke baad <b>apne phone se QR scan karke naam zaroor dekh lo</b>. Galat UPI matlab paise kisi aur ke khaate me.<br />
                 5. Bill kaatne se pehle dekh lo <b>ACTIVE dukaan</b> kaunsi hai, warna bill galat dukaan me chala jayega.<br />
-                6. <b>🔔 bell</b> par number dikhe toh use chhodo mat, koi request atki hai aur Manager intezaar kar raha hai.
+                6. <b>🔔 bell</b> par number dikhe toh use chhodo mat, koi request atki hai aur Manager intezaar kar raha hai.<br />
+                7. <b>Owner kisi ke neeche nahi hota</b> aur ek aadmi sirf ek dukaan ka hota hai. Dusri dukaan bhejna hai toh Add mat karo, <b>🔄 Transfer</b> dabao.
               </div>
             </div>
           </div>
