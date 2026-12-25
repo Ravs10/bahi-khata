@@ -246,14 +246,15 @@ export default function Home() {
           {!isManager && (
             <a href="/shop-setup" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '14px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8, fontSize: 15 }}>🏪 + Meri Dukaan Banao →</a>
           )}
+          {/* ⭐ NAYA - Dukaan nahi hai tab bhi Profile bhar sakte hai */}
+          <a href="/profile" style={{ display: 'block', background: '#fff', color: '#0f172a', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8 }}>👤 My Profile - Number Aur Address Bharo</a>
           <button onClick={() => window.location.reload()} style={{ background: '#fff', color: '#0f172a', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginBottom: 8 }}>🔄 Dobara Check Karo</button>
           <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%' }}>🚪 Logout</button>
         </div>
       </div>
     )
   }
-
-  return (
+    return (
     <div className="page-wrap">
       <style>{`
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; overflow-x:hidden; }
@@ -377,6 +378,14 @@ export default function Home() {
         </a>
       )}
 
+      {/* ⭐ NAYA - Number khaali hai toh Profile bharne ko bolo */}
+      {planInfo && !isImp && !planInfo.phone && (
+        <a href="/profile" className="shop-btn blink" style={{ display: 'block', background: '#dc2626', color: '#fff', padding: '13px', borderRadius: 10, marginTop: 12, fontSize: 14, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none', lineHeight: 1.6 }}>
+          📱 Apna Phone Number Bharo - Tap Karo →<br />
+          <small style={{ fontWeight: 'normal' }}>Number ke bina Profile adhoora hai. Ek minute lagega.</small>
+        </a>
+      )}
+
       {/* ⭐ Hara dabba: sirf aakhri 30 din me, 7 din me ek baar, aakhri 3 din laal dabba lega */}
       {haraDabbaDikhe && (
         <div className="plan-reminder" style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
@@ -455,8 +464,7 @@ export default function Home() {
           </div>
         </a>
       )}
-
-      <div className="btn-grid">
+            <div className="btn-grid">
         <a href="/products" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.02s' }}>📦<br />Add Stock</a>
         <a href="/products" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.05s' }}>📋<br />View Stock {lowCount > 0 ? `(${lowCount} Low)` : ''}</a>
         <a href="/customers" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.08s' }}>👥<br />Add Customer</a>
@@ -475,6 +483,8 @@ export default function Home() {
         {features.reports && <a href="/all-shops" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.35s' }}>📊<br />All Shops Report</a>}
         {features.profit && <a href="/shop-profit-graph" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.38s' }}>📈<br />Shop Profit Graph</a>}
         <a href="/pay" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.41s' }}>💰<br />Pay / Renew</a>
+        {/* ⭐ NAYA - My Profile ka button, number khaali hai toh ⚠️ lagega */}
+        {!isImp && <a href="/profile" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.44s' }}>👤<br />My Profile{planInfo && !planInfo.phone ? ' ⚠️' : ''}</a>}
       </div>
 
       {(!features.billing || !features.reminder || !features.profit || !features.reports || !features.download) && (
@@ -489,7 +499,7 @@ export default function Home() {
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
-        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done</p>
+        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done</p>
         <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.cashSales + stats.creditSales} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
       </div>
 
@@ -515,35 +525,38 @@ export default function Home() {
             <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Hara ya peela dabba plan ka hai. <b>🎉 FREE TRIAL</b> me kitne din bache hai wo likha aayega, <b>✅ PAID PLAN</b> me kitne din bache hai aur khatam hone ki tareekh. Ye dabba <b>aakhri 30 din</b> me hi dikhta hai. Upar kone me <b>✕</b> dabaa ke band kar do toh <b>7 din baad</b> phir yaad dilayega. Usse pehle nahi aayega, taaki pareshan na ho.</div></div>
             <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>⚠️ PLAN KHATAM HONE WALA HAI</b> aaye toh samjho <b>3 din ya kam</b> bache hai. Ghadi chalti hui dikhegi ki kitna time bacha hai. Ye dabba <b>band nahi hota</b>, teeno din lagataar dikhega. <b>💰 Abhi Renew Karo</b> dabaa ke plan le lo, warna app band ho jayegi aur data nahi dikhega.</div></div>
             <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>📢</b> wala notice hai jo admin ne bheja hai, koi offer ya khabar. Usme bhi time chalta dikhega ki kab tak hai.</div></div>
+            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal patti <b>📱 Apna Phone Number Bharo</b> dikhe toh samjho tumhara number Profile me khaali hai. Tap karte hi Profile khul jayega. Number bharte hi patti gayab ho jayegi.</div></div>
 
             <div className="guide-head">📊 Beech Wale Number Ke Dabbe</div>
-            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dabbe par <b>tap</b> kar sakte ho, wahi page khul jayega. <b>📦 Stock Items</b> matlab kul kitne saaman hai, <b>👥 Customers</b> matlab kul kitne graahak hai.</div></div>
-            <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔴 Pending To Collect</b> sabse kaam ka number hai, graahako se kul kitna lena hai. <b>🟢 Old Collection</b> matlab purana udhaar jo ab tak vasool ho chuka hai.</div></div>
-            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Sales</b> aur <b>🔴 Credit Sales</b> shuru se ab tak ka hai. Dono jod ke <b>📈 Total Sales</b> banta hai. <b>📅 Today Sales</b> sirf aaj ka hai.</div></div>
-            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek baat samajh lo: <b>purana udhaar vasool hona bikri nahi hai.</b> Wo paisa pehle hi bikri me gin liya gaya tha jab udhaar diya tha. Isliye Old Collection alag dikhaya hai, Total Sales me nahi joda.</div></div>
+            <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dabbe par <b>tap</b> kar sakte ho, wahi page khul jayega. <b>📦 Stock Items</b> matlab kul kitne saaman hai, <b>👥 Customers</b> matlab kul kitne graahak hai.</div></div>
+            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔴 Pending To Collect</b> sabse kaam ka number hai, graahako se kul kitna lena hai. <b>🟢 Old Collection</b> matlab purana udhaar jo ab tak vasool ho chuka hai.</div></div>
+            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Sales</b> aur <b>🔴 Credit Sales</b> shuru se ab tak ka hai. Dono jod ke <b>📈 Total Sales</b> banta hai. <b>📅 Today Sales</b> sirf aaj ka hai.</div></div>
+            <div className="guide-step"><div className="guide-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek baat samajh lo: <b>purana udhaar vasool hona bikri nahi hai.</b> Wo paisa pehle hi bikri me gin liya gaya tha jab udhaar diya tha. Isliye Old Collection alag dikhaya hai, Total Sales me nahi joda.</div></div>
 
             <div className="guide-head">⚠️ Chetaavni Wale Dabbe</div>
-            <div className="guide-step"><div className="guide-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>🔴 LOW STOCK ALERT</b> aaye toh samjho kuch saaman 5 ya usse kam bacha hai. Naam bhi likhe aayenge. Tap karke stock kholo aur maal mangao. Hara dabba <b>✅ All Stock OK</b> matlab sab theek hai.</div></div>
-            <div className="guide-step"><div className="guide-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Peela dabba <b>🔔 Reminder</b> batata hai kitne graahak se kitna lena hai. Tap karke WhatsApp par yaad dila sakte ho. Paise maangne me sharam aati hai, ye dabba wahi kaam aasan karta hai.</div></div>
+            <div className="guide-step"><div className="guide-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Laal dabba <b>🔴 LOW STOCK ALERT</b> aaye toh samjho kuch saaman 5 ya usse kam bacha hai. Naam bhi likhe aayenge. Tap karke stock kholo aur maal mangao. Hara dabba <b>✅ All Stock OK</b> matlab sab theek hai.</div></div>
+            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Peela dabba <b>🔔 Reminder</b> batata hai kitne graahak se kitna lena hai. Tap karke WhatsApp par yaad dila sakte ho. Paise maangne me sharam aati hai, ye dabba wahi kaam aasan karta hai.</div></div>
 
             <div className="guide-head">🔘 Neeche Wale Button</div>
-            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Add Stock</b> aur <b>📋 View Stock</b> se saaman jodo aur dekho. View Stock par laal me likha aayega kitna saaman kam hai. <b>👥 Add Customer</b> se graahak jodo.</div></div>
-            <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🧾 Billing</b> roz ka sabse zyada use hone wala hai. Cash, UPI QR aur udhaar, teeno ka bill yahi katega. Maal wapas aaye toh bhi yahi se hoga.</div></div>
-            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📒 Credit Ledger</b> me har graahak ka udhaar aur jama dikhega. Kisi ne paise diye toh yahi jama karo, baki ghat jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚚 Supplier / Purchase</b> me likho maal kaha se aaya aur kis ko kitna dena hai. <b>💸 Kharcha</b> me kiraya, bijli, tankhwah likho. Ye dono likhoge tabhi <b>💰 Monthly Profit</b> sach dikhayega.</div></div>
-            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Milan</b> raat ko dukaan band karte time kholo. App batayega galle me kitna hona chahiye, tum gin ke likho kitna nikla. Fark aaya toh wahi pakda jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📊 Daily Report</b> din ka hisaab, <b>📦 Stock Report</b> saaman ka hisaab, <b>📥 Download Report</b> file me utaarne ke liye, <b>📊 All Shops Report</b> saari dukaan ek saath, <b>📈 Shop Profit Graph</b> munafa tasveer me.</div></div>
-            <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏪 My Shops</b> me dukaan banao, badlo, UPI ID daalo aur Manager Staff jodo. <b>💰 Pay / Renew</b> se plan lo.</div></div>
-            <div className="guide-step"><div className="guide-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Koi button <b>dikh hi nahi raha</b> toh wo tumhare plan me band hai. Neeche peela dabba bata dega kaun kaun se band hai. Paid plan lene par sab khul jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Add Stock</b> aur <b>📋 View Stock</b> se saaman jodo aur dekho. View Stock par laal me likha aayega kitna saaman kam hai. <b>👥 Add Customer</b> se graahak jodo.</div></div>
+            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🧾 Billing</b> roz ka sabse zyada use hone wala hai. Cash, UPI QR aur udhaar, teeno ka bill yahi katega. Maal wapas aaye toh bhi yahi se hoga.</div></div>
+            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📒 Credit Ledger</b> me har graahak ka udhaar aur jama dikhega. Kisi ne paise diye toh yahi jama karo, baki ghat jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚚 Supplier / Purchase</b> me likho maal kaha se aaya aur kis ko kitna dena hai. <b>💸 Kharcha</b> me kiraya, bijli, tankhwah likho. Ye dono likhoge tabhi <b>💰 Monthly Profit</b> sach dikhayega.</div></div>
+            <div className="guide-step"><div className="guide-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Milan</b> raat ko dukaan band karte time kholo. App batayega galle me kitna hona chahiye, tum gin ke likho kitna nikla. Fark aaya toh wahi pakda jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📊 Daily Report</b> din ka hisaab, <b>📦 Stock Report</b> saaman ka hisaab, <b>📥 Download Report</b> file me utaarne ke liye, <b>📊 All Shops Report</b> saari dukaan ek saath, <b>📈 Shop Profit Graph</b> munafa tasveer me.</div></div>
+            <div className="guide-step"><div className="guide-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏪 My Shops</b> me dukaan banao, badlo, UPI ID daalo aur Manager Staff jodo. <b>💰 Pay / Renew</b> se plan lo.</div></div>
+            <div className="guide-step"><div className="guide-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👤 My Profile</b> me apna naam, phone number aur address bharo, aur password badlo. Number khaali hai toh Dashboard par laal patti dikhegi aur button par ⚠️ lagega. Owner ko apne Manager aur Staff ka number, email aur address dikhega, isliye sahi bharna.</div></div>
+            <div className="guide-step"><div className="guide-num">24</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Koi button <b>dikh hi nahi raha</b> toh wo tumhare plan me band hai. Neeche peela dabba bata dega kaun kaun se band hai. Paid plan lene par sab khul jayega.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Chhe baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Kaam shuru karne se pehle upar <b>dukaan ka naam</b> dekh lo, sahi dukaan me ho ya nahi.<br />
                 2. Roz subah do number dekho: <b>Today Sales</b> aur <b>Pending</b>. Bas itne se pata chal jayega dukaan kaisi chal rahi hai.<br />
                 3. <b>LOW STOCK</b> wala laal dabba dikhe toh usi din maal mangao, khatam hone ka intezaar mat karo.<br />
                 4. Raat ko <b>💵 Cash Milan</b> zaroor karo. Ek din chhoda toh fark kaha se aaya pata nahi chalega.<br />
-                5. Plan khatam hone wala laal dabba aaye toh usi din renew karo, app band hone par data nahi dikhega.
+                5. Plan khatam hone wala laal dabba aaye toh usi din renew karo, app band hone par data nahi dikhega.<br />
+                6. <b>👤 My Profile</b> me number aur address bhar do, taaki Owner ko tumse sampark karne me dikkat na ho.
               </div>
             </div>
           </div>
