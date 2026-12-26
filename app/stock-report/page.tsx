@@ -7,16 +7,18 @@ export default function StockReport() {
   const [ledger, setLedger] = useState<any[]>([])
   const [products, setProducts] = useState<any[]>([])
   const [mode, setMode] = useState<'today' | 'yesterday' | 'custom' | 'all'>('today')
-  const [customDate, setCustomDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [customDate, setCustomDate] = useState(() => istDate(new Date()))
   const [search, setSearch] = useState('')
   const [shopName, setShopName] = useState('Rav Kirana Store')
-  // ⭐ NAYA - Band Screen ke liye
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
 
+  // ⭐ BADLA - Tareekh Bharat ke time par, UTC par nahi
+  function istDate(d: Date) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+  }
+
   async function load() {
-    // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
-    // ⭐ Band hai toh sirf Band wali screen, page nahi dikhega
     const chk: any = await checkFeature('reports')
     if (!chk.allowed) {
       if (chk.reason === 'maintenance') { setBlocked({ title: '🛠️ Maintenance Mode', msg: chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }); setChecking(false); return }
@@ -36,12 +38,17 @@ export default function StockReport() {
 
   function getDateStr(offset: number) {
     const d = new Date(); d.setDate(d.getDate() + offset)
-    return d.toISOString().slice(0, 10)
+    return istDate(d)
   }
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
-  const dayRows = mode === 'all' ? ledger : ledger.filter((x: any) => (x.created_at || '').slice(0, 10) === targetDate)
+  const dayRows = mode === 'all' ? ledger : ledger.filter((x: any) => x.created_at && istDate(new Date(x.created_at)) === targetDate)
 
-  function isBill(r: any) { return (r.note || '').toLowerCase().includes('bill') }
+  // ⭐ BADLA - Cancel aur Return bikri nahi hai
+  function isUlta(r: any) {
+    const n = (r.note || '').trim().toLowerCase()
+    return n.startsWith('cancel') || n.startsWith('return')
+  }
+  function isBill(r: any) { return !isUlta(r) && (r.note || '').toLowerCase().includes('bill') }
   function isCashBill(r: any) { return r.type === 'jama' && isBill(r) }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
 
@@ -58,11 +65,10 @@ export default function StockReport() {
 
     dayRows.forEach((row: any) => {
       if (!isBill(row)) return
-      let note = row.note || ''
-      const idx = note.toLowerCase().indexOf('bill')
-      let after = note.slice(idx + 4)
-      after = after.replace(/^\s*-\s*/, '')
-      after = after.split('(Discount')[0]
+      let after = row.note || ''
+      // ⭐ BADLA - "Cash Bill (Partial) - " aur "Credit Bill (UPI Pending) - " dono katega
+      after = after.replace(/^.*?bill(?:\s*\([^)]*\))?\s*-\s*/i, '')
+      after = after.split('(Total')[0].split('(Discount')[0].trim()
 
       let rest = after
       let matchedAny = false
@@ -72,7 +78,8 @@ export default function StockReport() {
         let found: any = null
         for (const pname of prodNames) {
           const esc = pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-          const re = new RegExp(`(^|,\\s*)${esc}\\s+x(\\d+)`, 'i')
+          // ⭐ BADLA - Aadha kilo bhi chalega, badla hua daam bhi
+          const re = new RegExp(`(^|,\\s*)${esc}\\s+x([\\d.]+)(?:\\s*@₹[\\d.]+(?:\\s*\\(asli ₹[\\d.]+\\))?)?`, 'i')
           const m = rest.match(re)
           if (m) { found = { pname, qty: Number(m[2]), match: m[0] }; break }
         }
@@ -84,7 +91,7 @@ export default function StockReport() {
       if (matchedAny) {
         const leftover = rest.split(',').map((s: string) => s.trim()).filter(Boolean)
         leftover.forEach((part: string) => {
-          const m = part.match(/^(.*)\s+x(\d+)$/)
+          const m = part.match(/^(.*)\s+x([\d.]+)(?:\s*@₹[\d.]+(?:\s*\(asli ₹[\d.]+\))?)?$/)
           if (m && !prodNames.includes(m[1].trim())) {
             addToMap(m[1].trim(), Number(m[2]), row)
           }
@@ -94,7 +101,7 @@ export default function StockReport() {
 
       const parts = after.split(',').map((s: string) => s.trim()).filter(Boolean)
       parts.forEach((part: string) => {
-        const m = part.match(/^(.*)\s+x(\d+)$/)
+        const m = part.match(/^(.*)\s+x([\d.]+)(?:\s*@₹[\d.]+(?:\s*\(asli ₹[\d.]+\))?)?$/)
         if (m) {
           const name = m[1].trim(); const qty = Number(m[2])
           addToMap(name, qty, row)
@@ -109,7 +116,7 @@ export default function StockReport() {
   const totalRevenue = dayRows.filter((x: any) => isBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const cashRevenue = dayRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditRevenue = dayRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const oldCollection = dayRows.filter((x: any) => x.type === 'jama' && !isBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const oldCollection = dayRows.filter((x: any) => x.type === 'jama' && !isBill(x) && !isUlta(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const filteredSold = soldItems.filter((x: any) => x.name.toLowerCase().includes(search.toLowerCase()))
 
   const lowItems = products.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
@@ -117,7 +124,6 @@ export default function StockReport() {
 
   const fmtDate = mode === 'all' ? 'All Time' : new Date(targetDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
-  // ⭐ Check pura hone tak page mat dikhao
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
@@ -126,7 +132,6 @@ export default function StockReport() {
     )
   }
 
-  // ⭐ Band hai toh sirf ye screen, page bilkul nahi
   if (blocked) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -157,7 +162,7 @@ export default function StockReport() {
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Report - {shopName}</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Which Item Sold How Much - Cash + Credit Bill se - Old Collection nahi gina</p>
+      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Which Item Sold How Much - Cash + Credit Bill se - Old Collection, Cancel aur Return nahi gina</p>
 
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <button onClick={() => setMode('today')} className={`tab ${mode === 'today' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📅 Today</button>
@@ -180,7 +185,7 @@ export default function StockReport() {
 
       <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 10px' }}>🔥 Sold Items - {mode === 'all' ? 'All Time' : mode === 'today' ? 'Today' : mode === 'yesterday' ? 'Yesterday' : customDate}</h3>
-        {filteredSold.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No sale on this date. Cash Bill / Credit Bill wali Entry hi yaha dikhegi, Payment Received wali nahi.</p>}
+        {filteredSold.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No sale on this date. Cash Bill / Credit Bill wali Entry hi yaha dikhegi, Payment Received, Cancel aur Return wali nahi.</p>}
         {filteredSold.map((x: any, i: number) => {
           const prod = products.find((p: any) => p.name === x.name)
           return (
