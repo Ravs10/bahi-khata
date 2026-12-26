@@ -111,10 +111,17 @@ export default function Customers() {
     alert('✅ Customer ban gaya')
   }
 
+  // ⭐ CHANGED - Delete protection: jiske naam par hisaab hai wo delete nahi hoga
   async function del(id: string, cname: string) {
-    if (!confirm(`Delete ${cname}? His ledger will remain.`)) return
-    await supabase.from('customers').delete().eq('id', id).eq('shop_id', getCurrentShopId())
+    const b = balance(id)
+    if (b.total > 0) {
+      return alert(`🚫 ${cname} delete nahi hoga.\n\nUske naam par ${b.total} hisaab ki entry hai${b.baki > 0 ? ` aur ₹${b.baki.toLocaleString('en-IN')} baki hai` : ''}.\n\nGraahak hataya toh uska purana hisaab bhi ud jayega, isliye app rok raha hai. Hisaab saaf ho jaye tab bhi purani entry rehti hai, isliye aise graahak ko hatane ki jagah list me rehne do.`)
+    }
+    if (!confirm(`Delete ${cname}? Uska koi hisaab nahi hai.`)) return
+    const { error } = await supabase.from('customers').delete().eq('id', id).eq('shop_id', getCurrentShopId())
+    if (error) return alert(error.message.includes('foreign key') ? `🚫 ${cname} delete nahi hoga, uske naam par hisaab ya bill hai.` : error.message)
     load()
+    alert(`✅ ${cname} hat gaya`)
   }
 
   function startEdit(c: any) {
@@ -628,7 +635,7 @@ export default function Customers() {
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>✏️ Naam-Number Badalna aur Hatana</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Naam ya number galat hai toh <b>✏️ Edit Name / Phone</b> dabao, theek karke <b>✅ Save</b> dabao. Number badal ke kisi dusre graahak wala number doge toh app rok dega aur bata dega wo number kiska hai. Number poora 10 ank ka hona chahiye, khaali bhi chhod sakte ho.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Customer hatana hai toh <b>🗑️ Remove</b> dabao.<br /><small style={{ color: '#dc2626' }}>⚠️ Uska purana hisaab ledger me reh jayega, lekin naam list se hat jayega. Baki wala grahak mat hatao.</small></div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Customer hatana hai toh <b>🗑️ Remove</b> dabao.<br /><small style={{ color: '#dc2626' }}>⚠️ Jiske naam par hisaab ya bill hai, wo delete hi nahi hoga. App bata dega kyu roka. Sirf wahi graahak hatega jiska koi hisaab kabhi hua hi nahi, jaise galti se ban gaya ho.</small></div></div>
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🙈 Show / Hide Button</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har hisse ke upar <b>🙈 Hide</b> aur <b>👁️ Show</b> wala button hai. Mobile par screen chhoti hoti hai, jo hissa kaam ka nahi use chhupa do, list jaldi dikhegi.</div></div>
