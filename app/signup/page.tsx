@@ -76,28 +76,25 @@ export default function Signup() {
     // 🔒 FIX: Pehle purane Owner ka shop_id hatao - Nahi toh naye Owner ko purani dukaan dikhegi
     localStorage.removeItem('current_shop_id')
     localStorage.removeItem('current_shop_name')
+    localStorage.removeItem('impersonate_shop_id')
+    localStorage.removeItem('impersonate_shop_name')
+    localStorage.removeItem('impersonate_owner')
     const { data, error } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(), password,
-      options: { data: { full_name: name.trim(), phone: cleanPhone, role: 'owner' } }
+      options: { data: { full_name: name.trim(), phone: cleanPhone } }
     })
     if (error) { setLoading(false); return alert(error.message) }
     if (data.user) {
-      // 👑 SUPER ADMIN - Signup ke baad - Profile banao - 7 Din Trial
-      const { error: profileError } = await supabase.from('profiles').insert({
-        id: data.user.id,
-        email: data.user.email,
-        full_name: name.trim(),
-        phone: cleanPhone,
-        role: 'owner',
-        status: 'trial',
-        plan: 'trial',
-        plan_expiry: new Date(Date.now() + 7*24*60*60*1000).toISOString().slice(0,10)
-      })
+      // ⭐ Profile database khud banata hai - Yaha sirf naam aur number pakka kar do
+      // Role, plan aur expiry page se nahi jayegi
+      const { error: profileError } = await supabase.from('profiles')
+        .update({ full_name: name.trim(), phone: cleanPhone })
+        .eq('id', data.user.id)
       setLoading(false)
       if (profileError) {
         return alert(profileError.message.includes('profiles_one_phone')
-          ? '⚠️ Ye number pehle se kisi aadmi ka hai. Account ban gaya hai par profile nahi bana. Login karke dekho, dikkat aaye toh Admin se baat karo.'
-          : 'Account ban gaya par profile nahi bana: ' + profileError.message + '\n\nLogin karke dekho, dikkat aaye toh Admin se baat karo.')
+          ? '⚠️ Ye number pehle se kisi aadmi ka hai. Account ban gaya hai par number nahi laga. Login karke Profile me dusra number daalo.'
+          : 'Account ban gaya par naam number nahi laga: ' + profileError.message + '\n\nLogin karke Profile me bhar do.')
       }
       alert(`✅ Account ban gaya ${name.trim()}! 7 Din Free Trial mil gaya - Ab Login karo`)
       window.location.href = '/login'
