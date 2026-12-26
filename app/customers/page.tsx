@@ -42,29 +42,37 @@ export default function Customers() {
   }
   useEffect(() => { load() }, [])
 
+  // ⭐ CHANGED - UPI bill alag, Cash bill alag
+  function isUpiBill(r: any) {
+    const n = (r.note || '').toLowerCase()
+    return r.type === 'jama' && n.includes('bill') && n.includes('upi')
+  }
   function isCashBill(r: any) {
     const n = (r.note || '').toLowerCase()
-    return r.type === 'jama' && n.includes('bill')
+    return r.type === 'jama' && n.includes('bill') && !n.includes('upi')
   }
   function isCreditBill(r: any) {
     const n = (r.note || '').toLowerCase()
     return r.type === 'udhaar' && n.includes('bill')
   }
-  function isBill(r: any) { return isCashBill(r) || isCreditBill(r) }
+  function isBill(r: any) { return isCashBill(r) || isUpiBill(r) || isCreditBill(r) }
 
   function balance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    // ⭐ CHANGED - UPI bill ko jama me nahi ginte
+    const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const bills = rows.filter((x: any) => isBill(x))
     const shopping = bills.reduce((a: number, b: any) => a + Number(b.amount), 0)
     const cashShopping = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    // ⭐ NAYA - UPI kharid alag
+    const upiShopping = rows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const creditShopping = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const lastBill = bills[0]?.created_at
     const daysSince = lastBill ? Math.floor((Date.now() - new Date(lastBill).getTime()) / 86400000) : null
     return {
       udhaar, jama, baki: udhaar - jama, total: rows.length, last: rows[0]?.created_at,
-      shopping, cashShopping, creditShopping, billCount: bills.length, lastBill, daysSince,
+      shopping, cashShopping, upiShopping, creditShopping, billCount: bills.length, lastBill, daysSince,
     }
   }
 
@@ -427,7 +435,8 @@ export default function Customers() {
         </div>
         {showTop && (
           <div className="slide-up" style={{ marginTop: 12 }}>
-            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#92400e' }}>{periodLabel} me sabse zyada kharidne wale. Cash aur Udhaar dono gina hai. Walk-in wale bill isme nahi aayenge.</p>
+            {/* ⭐ CHANGED - UPI bhi mention */}
+            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#92400e' }}>{periodLabel} me sabse zyada kharidne wale. Cash, UPI aur Udhaar teeno gina hai. Walk-in wale bill isme nahi aayenge.</p>
             {topList.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13, margin: 0 }}>Is samay me kisi naam wale customer ne kharid nahi ki.</p>}
             {topList.map((c: any, i: number) => (
               <div key={c.id} className="row-hover" style={{ marginBottom: 10, borderRadius: 8, padding: '4px 6px' }}>
@@ -538,8 +547,9 @@ export default function Customers() {
                         <div style={{ display: 'flex', gap: 8, fontSize: 12, color: '#64748b', marginTop: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, flexWrap: 'wrap' }}>
                           <span>Credit <b style={{ color: '#dc2626' }}>₹{c.udhaar.toLocaleString('en-IN')}</b></span><span>|</span><span>Received <b style={{ color: '#16a34a' }}>₹{c.jama.toLocaleString('en-IN')}</b></span><span>|</span><span>Balance <b style={{ color: s.text }}>₹{c.baki.toLocaleString('en-IN')}</b></span>
                         </div>
+                        {/* ⭐ CHANGED - UPI bhi dikhata hai */}
                         <div style={{ fontSize: 12, color: '#92400e', marginTop: 6, background: '#fffbeb', padding: '8px 10px', borderRadius: 8 }}>
-                          🛒 Kul Kharid <b>₹{c.shopping.toLocaleString('en-IN')}</b> • {c.billCount} bill • Cash ₹{c.cashShopping.toLocaleString('en-IN')} • Udhaar ₹{c.creditShopping.toLocaleString('en-IN')}
+                          🛒 Kul Kharid <b>₹{c.shopping.toLocaleString('en-IN')}</b> • {c.billCount} bill • Cash ₹{c.cashShopping.toLocaleString('en-IN')} • UPI ₹{(c.upiShopping || 0).toLocaleString('en-IN')} • Udhaar ₹{c.creditShopping.toLocaleString('en-IN')}
                         </div>
                         {isPayOpen ? (
                           <div className="slide-up" style={{ background: '#fff', padding: 10, borderRadius: 10, marginTop: 8, display: 'grid', gap: 8, border: '1px solid #e2e8f0' }}>
@@ -607,7 +617,8 @@ export default function Customers() {
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>📜 Kisi Customer ka Poora Record Dekhna</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uske dabbe me <b>📜 Poora Record</b> dabao.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar dikhega: <b>kul kharid, dena baki, pichhle 30 din ki kharid, cash kharid, udhaar kharid, ek bill ka ausat</b>.</div></div>
+            {/* ⭐ CHANGED - UPI kharid bhi list me */}
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar dikhega: <b>kul kharid, dena baki, pichhle 30 din ki kharid, cash kharid, UPI kharid, udhaar kharid, ek bill ka ausat</b>.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche uski <b>saari history</b> tareekh ke saath: kab bill kata, kab udhaar liya, kab jama diya.</div></div>
             <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Wahi se <b>💬 WhatsApp par Hisaab Bhejo</b> ya <b>📞 Call</b> bhi kar sakte ho. Band karne ke liye <b>← Wapas Jao</b> dabao.</div></div>
 
@@ -626,7 +637,7 @@ export default function Customers() {
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>🏆 Top Shopping Customer Dekhna</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏆 Top Shopping Customer</b> wale dabbe me <b>Mahina</b>, <b>3 Mahina</b> ya <b>Saal</b> chuno.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Sabse zyada kharidne wala sabse upar, 🥇🥈🥉 ke saath. Cash aur udhaar dono gina hai.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Sabse zyada kharidne wala sabse upar, 🥇🥈🥉 ke saath. Cash, UPI aur Udhaar teeno gina hai.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>In grahako ko sambhal ke rakho. Tyohar par inko pehle offer bhejo.<br /><small style={{ color: '#64748b' }}>💡 Walk-in wale bill is list me nahi aate, kyunki unka naam nahi hota. Isliye billing ke time naam-number lo.</small></div></div>
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>😴 Jo Grahak Aana Band Kar Gaya</h3>
@@ -690,6 +701,12 @@ export default function Customers() {
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#16a34a' }}>₹{recordBal.cashShopping.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>Nakad diya</small>
               </div>
+              {/* ⭐ NAYA - UPI Kharid dabba */}
+              <div className="stat-card" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 12, borderRadius: 12 }}>
+                <small style={{ color: '#64748b' }}>📱 UPI Kharid</small>
+                <div style={{ fontSize: 20, fontWeight: 'bold', color: '#0284c7' }}>₹{(recordBal.upiShopping || 0).toLocaleString('en-IN')}</div>
+                <small style={{ color: '#64748b' }}>UPI se diya</small>
+              </div>
               <div className="stat-card" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>🔴 Udhaar Kharid</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#dc2626' }}>₹{recordBal.creditShopping.toLocaleString('en-IN')}</div>
@@ -712,12 +729,13 @@ export default function Customers() {
             <div style={{ display: 'grid', gap: 6 }}>
               {recordRows.map((h: any) => {
                 const cash = isCashBill(h)
+                const upi = isUpiBill(h)
                 const cred = isCreditBill(h)
                 return (
-                  <div key={h.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderRadius: 10, background: cash ? '#f0fdf4' : cred ? '#fef2f2' : '#f8fafc' }}>
+                  <div key={h.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderRadius: 10, background: cash ? '#f0fdf4' : upi ? '#f0f9ff' : cred ? '#fef2f2' : '#f8fafc' }}>
                     <div style={{ minWidth: 0 }}>
                       <b style={{ fontSize: 13, color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>
-                        {cash ? '💵 Cash Bill' : cred ? '🔴 Udhaar Bill' : h.type === 'udhaar' ? '🔴 Udhaar Diya' : '🟢 Jama Mila'}
+                        {cash ? '💵 Cash Bill' : upi ? '📱 UPI Bill' : cred ? '🔴 Udhaar Bill' : h.type === 'udhaar' ? '🔴 Udhaar Diya' : '🟢 Jama Mila'}
                       </b>
                       <br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>
                       {h.note && <><br /><small style={{ wordBreak: 'break-word' }}>{h.note}</small></>}
