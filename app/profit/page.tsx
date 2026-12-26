@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
-// ⭐ Saare Kharcha Category - Purchase alag hai, wo Kharcha NAHI hai
 const CATEGORIES = [
   'Purchase - Stock (Maal Kharida)',
   'Rent - Dukaan Kiraya',
@@ -39,15 +38,18 @@ export default function Profit() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
-  // ⭐ Stock ki keemat
   const [openingStock, setOpeningStock] = useState('')
   const [closingStock, setClosingStock] = useState('')
+  // ⭐ NAYA - Database me jo save hai wo alag rakho, taaki pata chale badlaav save hua ya nahi
+  const [savedOpening, setSavedOpening] = useState('')
+  const [savedClosing, setSavedClosing] = useState('')
+  const [stockSaving, setStockSaving] = useState(false)
   const [autoStock, setAutoStock] = useState<number | null>(null)
   const [binaBuyPrice, setBinaBuyPrice] = useState(0)
   const [valuations, setValuations] = useState<any[]>([])
   const [stockSaved, setStockSaved] = useState(false)
-  const [supplierPaid, setSupplierPaid] = useState<any[]>([])   // ⭐ Supplier ko asal me kitna diya
-  const [purchaseRows, setPurchaseRows] = useState<any[]>([])   // ⭐ Supplier page wala Purchase
+  const [supplierPaid, setSupplierPaid] = useState<any[]>([])
+  const [purchaseRows, setPurchaseRows] = useState<any[]>([])
 
   async function load() {
     const chk: any = await checkFeature('profit')
@@ -65,11 +67,9 @@ export default function Profit() {
     const { data: e } = await supabase.from('expenses').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setLedger(l || []); setExpenses(e || [])
 
-    // ⭐ Database se stock ki keemat uthao
     const { data: v } = await supabase.from('stock_valuations').select('*').eq('shop_id', shopId)
     setValuations(v || [])
 
-    // ⭐ Supplier ko asal me kitna paisa gaya - Galla sahi karne ke liye
     try {
       const { data: pur } = await supabase.from('purchases').select('*').eq('shop_id', shopId)
       const { data: spay } = await supabase.from('supplier_payments').select('*').eq('shop_id', shopId)
@@ -77,8 +77,6 @@ export default function Profit() {
       setSupplierPaid(spay || [])
     } catch (e) { }
 
-    // ⭐ Abhi dukaan me kitne ka maal pada hai - sirf kharid daam par
-    // ⭐ BADLA - Bechne wala daam ab kabhi nahi uthega
     try {
       const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId)
       if (p && p.length) {
@@ -100,35 +98,49 @@ export default function Profit() {
   // ⭐ Database se is mahine ki stock keemat dabbe me bhar do
   useEffect(() => {
     const found = valuations.find((x: any) => x.month === month)
-    setOpeningStock(found ? String(found.opening_stock ?? '') : '')
-    setClosingStock(found ? String(found.closing_stock ?? '') : '')
+    const op = found ? String(found.opening_stock ?? '') : ''
+    const cl = found ? String(found.closing_stock ?? '') : ''
+    setOpeningStock(op); setClosingStock(cl)
+    setSavedOpening(op); setSavedClosing(cl)
   }, [month, valuations])
 
-  // ⭐ Database me save karo - ek dukaan, ek mahina, ek hi line
-  async function saveStock(opening: string, closing: string) {
-    setOpeningStock(opening); setClosingStock(closing)
+  // ⭐ BADLA - Ab har akshar par save nahi hoga, button dabane par hoga
+  // ⭐ Dono khane khaali karke save kiya toh line hi hat jayegi
+  async function saveStock() {
+    if (stockSaving) return
     const shopId = getCurrentShopId()
     if (!shopId) return
-    const { data: { user } } = await supabase.auth.getUser()
-    const row = {
-      shop_id: shopId,
-      owner_id: user?.id,
-      month,
-      opening_stock: Number(opening) || 0,
-      closing_stock: Number(closing) || 0,
-      updated_at: new Date().toISOString(),
+    setStockSaving(true)
+    try {
+      if (openingStock.trim() === '' && closingStock.trim() === '') {
+        const { error } = await supabase.from('stock_valuations').delete().eq('shop_id', shopId).eq('month', month)
+        if (error) { alert('Stock saaf nahi hua: ' + error.message); return }
+        setValuations(prev => prev.filter((x: any) => x.month !== month))
+        setSavedOpening(''); setSavedClosing('')
+      } else {
+        const { data: { user } } = await supabase.auth.getUser()
+        const row = {
+          shop_id: shopId,
+          owner_id: user?.id,
+          month,
+          opening_stock: Number(openingStock) || 0,
+          closing_stock: Number(closingStock) || 0,
+          updated_at: new Date().toISOString(),
+        }
+        const { error } = await supabase.from('stock_valuations').upsert(row, { onConflict: 'shop_id,month' })
+        if (error) { alert('Stock save nahi hua: ' + error.message); return }
+        setValuations(prev => [...prev.filter((x: any) => x.month !== month), row])
+        setSavedOpening(String(row.opening_stock)); setSavedClosing(String(row.closing_stock))
+        setOpeningStock(String(row.opening_stock)); setClosingStock(String(row.closing_stock))
+      }
+      setStockSaved(true)
+      setTimeout(() => setStockSaved(false), 2500)
+    } finally {
+      setStockSaving(false)
     }
-    const { error } = await supabase
-      .from('stock_valuations')
-      .upsert(row, { onConflict: 'shop_id,month' })
-    if (error) { alert('Stock save nahi hua: ' + error.message); return }
-    setValuations(prev => {
-      const rest = prev.filter((x: any) => x.month !== month)
-      return [...rest, row]
-    })
-    setStockSaved(true)
-    setTimeout(() => setStockSaved(false), 2000)
   }
+
+  const stockBadlaHai = openingStock !== savedOpening || closingStock !== savedClosing
 
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
@@ -142,17 +154,11 @@ export default function Profit() {
   const oldCollection = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const cashInHand = cashSales + oldCollection
 
-  // ⭐ SAHI HISAAB - Teen hisse alag alag
   const purchase = monthExp.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const drawing = monthExp.filter((e: any) => isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const operatingExp = monthExp.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const totalPaidOut = purchase + operatingExp + drawing
 
-  // ⭐ Galla me sirf utna katega jitna asal me diya
-  // Supplier page se liya maal: jitna diya utna
-  // Haath se dala Purchase: poora diya mana jayega
   const monthPurchaseRows = purchaseRows.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
-  // ⭐ BADLA - Rakam do khano me hai, jo bhara ho wo uthao
   const supplierPurchaseAmt = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.amount || b.total_amount || 0), 0)
   const paidAtPurchase = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.paid || b.paid_amount || 0), 0)
   const paidLater = supplierPaid
@@ -167,13 +173,11 @@ export default function Profit() {
   const closing = closingStock === '' ? 0 : Number(closingStock) || 0
   const stockFilled = openingStock !== '' || closingStock !== ''
 
-  // Beche hue maal ki laagat
   const cogs = opening + purchase - closing
   const grossProfit = totalSales - cogs
   const profit = grossProfit - operatingExp
   const margin = totalSales > 0 ? Math.round((profit / totalSales) * 100) : 0
   const grossMargin = totalSales > 0 ? Math.round((grossProfit / totalSales) * 100) : 0
-  // Galla me asal me kitna bacha
   const netCash = cashInHand - asalPaidOut
 
   const byCat: any = {}
@@ -276,7 +280,9 @@ export default function Profit() {
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
+        @keyframes pulseBtn { 0%,100% { box-shadow:0 0 0 0 rgba(22,163,74,0.45); } 50% { box-shadow:0 0 0 8px rgba(22,163,74,0); } }
         .anim { animation: fadeUp 0.4s ease; }
+        .save-pulse { animation: pulseBtn 1.6s ease-in-out infinite; }
         .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
         .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:14px; }
@@ -302,6 +308,7 @@ export default function Profit() {
           <p style={{ margin: 0, opacity: 0.92, fontSize: 13 }}>{profit >= 0 ? '✅ In Profit' : '⚠️ In Loss'} • Margin {margin}% • Gross Profit ₹{grossProfit.toLocaleString('en-IN')} ({grossMargin}%)</p>
           <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.88 }}>Sale ₹{totalSales.toLocaleString('en-IN')} - Laagat ₹{cogs.toLocaleString('en-IN')} - Kharcha ₹{operatingExp.toLocaleString('en-IN')}</p>
           {!stockFilled && <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>⚠️ Neeche Stock ki keemat bhar do, tabhi profit ekdam sahi hoga. Bina bhare saara kharida maal becha hua maan liya gaya hai.</p>}
+          {stockBadlaHai && <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>✏️ Stock keemat badli hai par save nahi hui hai. Neeche 💾 Save dabao, warna refresh par purani wapas aa jayegi.</p>}
         </div>
 
         <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
@@ -314,22 +321,30 @@ export default function Profit() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <small style={{ color: '#92400e', fontWeight: 'bold' }}>Shuruaat ka Stock ₹</small>
-              <input className="input" type="number" placeholder="Ex: 80000" value={openingStock} onChange={e => saveStock(e.target.value, closingStock)} style={{ marginTop: 4 }} />
+              <input className="input" type="number" placeholder="Ex: 80000" value={openingStock} onChange={e => setOpeningStock(e.target.value)} style={{ marginTop: 4, borderColor: openingStock !== savedOpening ? '#f59e0b' : '#ddd' }} />
             </div>
             <div>
               <small style={{ color: '#92400e', fontWeight: 'bold' }}>Aakhir ka Bacha Stock ₹</small>
-              <input className="input" type="number" placeholder="Ex: 65000" value={closingStock} onChange={e => saveStock(openingStock, e.target.value)} style={{ marginTop: 4 }} />
+              <input className="input" type="number" placeholder="Ex: 65000" value={closingStock} onChange={e => setClosingStock(e.target.value)} style={{ marginTop: 4, borderColor: closingStock !== savedClosing ? '#f59e0b' : '#ddd' }} />
             </div>
           </div>
+
           {autoStock !== null && (
-            <button onClick={() => saveStock(openingStock, String(autoStock))} style={{ width: '100%', marginTop: 10, background: '#f59e0b', color: '#fff', padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>
-              ⚡ Aakhir ka Stock apne aap bhar do - ₹{autoStock.toLocaleString('en-IN')}
+            <button onClick={() => setClosingStock(String(autoStock))} style={{ width: '100%', marginTop: 10, background: '#f59e0b', color: '#fff', padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>
+              ⚡ Aakhir ka Stock khane me bhar do - ₹{autoStock.toLocaleString('en-IN')}
             </button>
           )}
           {autoStock === null && binaBuyPrice > 0 && (
             <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Kisi saaman ka kharid daam bhara hi nahi hai, isliye apne aap keemat nahi nikal sakti. Upar haath se likh do, ya Stock page se kharid daam bhar do.</p>
           )}
-          {stockSaved && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#16a34a', fontWeight: 'bold' }}>✅ Database me save ho gaya</p>}
+
+          <button onClick={saveStock} disabled={stockSaving || !stockBadlaHai} className={stockBadlaHai && !stockSaving ? 'save-pulse' : ''} style={{ width: '100%', marginTop: 10, background: stockBadlaHai ? '#16a34a' : '#e2e8f0', color: stockBadlaHai ? '#fff' : '#64748b', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: stockBadlaHai ? 'pointer' : 'default', fontSize: 14, opacity: stockSaving ? 0.6 : 1 }}>
+            {stockSaving ? '⏳ Save ho raha hai...' : stockBadlaHai ? '💾 Stock Keemat Save Karo' : '✅ Stock Keemat Save Hai'}
+          </button>
+          {stockBadlaHai && !stockSaving && (
+            <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Badlaav abhi save nahi hua hai. Save dabaye bina page band ya refresh kiya toh purani keemat wapas aa jayegi. Dono khane khaali karke save karoge toh is mahine ki keemat saaf ho jayegi.</p>
+          )}
+          {stockSaved && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#16a34a', fontWeight: 'bold' }}>✅ Database me save ho gaya, ab refresh par bhi yahi rahega</p>}
           <p style={{ margin: '10px 0 0', fontSize: 12, color: '#92400e' }}>Laagat = {opening.toLocaleString('en-IN')} + {purchase.toLocaleString('en-IN')} - {closing.toLocaleString('en-IN')} = <b>₹{cogs.toLocaleString('en-IN')}</b></p>
         </div>
 
