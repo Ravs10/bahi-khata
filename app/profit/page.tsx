@@ -43,6 +43,7 @@ export default function Profit() {
   const [openingStock, setOpeningStock] = useState('')
   const [closingStock, setClosingStock] = useState('')
   const [autoStock, setAutoStock] = useState<number | null>(null)
+  const [binaBuyPrice, setBinaBuyPrice] = useState(0)
   const [valuations, setValuations] = useState<any[]>([])
   const [stockSaved, setStockSaved] = useState(false)
   const [supplierPaid, setSupplierPaid] = useState<any[]>([])   // ⭐ Supplier ko asal me kitna diya
@@ -76,16 +77,21 @@ export default function Profit() {
       setSupplierPaid(spay || [])
     } catch (e) { }
 
-    // ⭐ Abhi dukaan me kitne ka maal pada hai - apne aap gin lo
+    // ⭐ Abhi dukaan me kitne ka maal pada hai - sirf kharid daam par
+    // ⭐ BADLA - Bechne wala daam ab kabhi nahi uthega
     try {
       const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId)
       if (p && p.length) {
+        let binaDaam = 0
         const total = p.reduce((sum: number, x: any) => {
-          const qty = Number(x.stock ?? x.quantity ?? x.qty ?? x.current_stock ?? 0)
-          const cost = Number(x.cost_price ?? x.purchase_price ?? x.buy_price ?? x.cost ?? x.price ?? 0)
+          const qty = Number(x.stock || 0)
+          const cost = Number(x.buy_price || 0)
+          if (qty > 0 && cost <= 0) binaDaam++
           return sum + qty * cost
         }, 0)
+        setBinaBuyPrice(binaDaam)
         if (total > 0) setAutoStock(Math.round(total))
+        else setAutoStock(null)
       }
     } catch (err) { }
   }
@@ -146,8 +152,9 @@ export default function Profit() {
   // Supplier page se liya maal: jitna diya utna
   // Haath se dala Purchase: poora diya mana jayega
   const monthPurchaseRows = purchaseRows.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
-  const supplierPurchaseAmt = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const paidAtPurchase = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.paid || 0), 0)
+  // ⭐ BADLA - Rakam do khano me hai, jo bhara ho wo uthao
+  const supplierPurchaseAmt = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.amount || b.total_amount || 0), 0)
+  const paidAtPurchase = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.paid || b.paid_amount || 0), 0)
   const paidLater = supplierPaid
     .filter((x: any) => (x.created_at || '').slice(0, 7) === month)
     .reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -301,7 +308,8 @@ export default function Profit() {
           <b style={{ fontSize: 15 }}>📦 Stock ki Keemat - Sahi Profit ke liye jaruri</b>
           <p style={{ margin: '5px 0 12px', fontSize: 12.5, color: '#92400e', lineHeight: 1.55 }}>
             Mahine ki <b>shuruaat</b> me dukaan me kitne ka maal tha, aur mahine ke <b>aakhir</b> me kitne ka bacha. Keemat kharid wale daam par ginna, bechne wale par nahi.
-            {autoStock !== null && <> Abhi app ke hisaab se dukaan me lagbhag <b>₹{autoStock.toLocaleString('en-IN')}</b> ka maal hai.</>}
+            {autoStock !== null && <> Abhi app ke hisaab se dukaan me lagbhag <b>₹{autoStock.toLocaleString('en-IN')}</b> ka maal hai, kharid daam par gina hua.</>}
+            {binaBuyPrice > 0 && <> ⚠️ <b>{binaBuyPrice} saaman ka kharid daam (buy_price) bhara hi nahi hai</b>, wo is keemat me gina nahi gaya hai. Asli keemat isse zyada hogi. Stock page se kharid daam bhar do.</>}
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
@@ -317,6 +325,9 @@ export default function Profit() {
             <button onClick={() => saveStock(openingStock, String(autoStock))} style={{ width: '100%', marginTop: 10, background: '#f59e0b', color: '#fff', padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>
               ⚡ Aakhir ka Stock apne aap bhar do - ₹{autoStock.toLocaleString('en-IN')}
             </button>
+          )}
+          {autoStock === null && binaBuyPrice > 0 && (
+            <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Kisi saaman ka kharid daam bhara hi nahi hai, isliye apne aap keemat nahi nikal sakti. Upar haath se likh do, ya Stock page se kharid daam bhar do.</p>
           )}
           {stockSaved && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#16a34a', fontWeight: 'bold' }}>✅ Database me save ho gaya</p>}
           <p style={{ margin: '10px 0 0', fontSize: 12, color: '#92400e' }}>Laagat = {opening.toLocaleString('en-IN')} + {purchase.toLocaleString('en-IN')} - {closing.toLocaleString('en-IN')} = <b>₹{cogs.toLocaleString('en-IN')}</b></p>
