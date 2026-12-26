@@ -26,14 +26,10 @@ export default function PayPage() {
   const [plans, setPlans] = useState<any[]>(PLANS)
   const [payLoading, setPayLoading] = useState(true)
 
-  // 👇👇👇 YAHAN APNA UPI ID AUR NAAM DAAL DE 👇👇👇
-  // Jab chaaho bas ye 2 line badal dena, QR apne aap nayi UPI ka ban jayega
-  // ⭐ NAYA - Ab ye sirf tab kaam aayega jab Super Admin me UPI na ho
-  const FALLBACK_UPI = '9823456789@paytm'
-  const FALLBACK_NAME = 'BAHI KHATA'
-  const [MY_UPI, setMyUpi] = useState(FALLBACK_UPI)
-  const [MY_NAME, setMyName] = useState(FALLBACK_NAME)
-  // 👆👆👆 BAS YAHI BADALNA HAI, AUR KAHIN NAHI 👆👆👆
+  // ⭐ UPI sirf Super Admin se aayegi - Yaha koi nakli UPI nahi hai
+  // UPI na mile toh QR banna hi nahi chahiye, warna paisa kisi aur ko jayega
+  const [MY_UPI, setMyUpi] = useState('')
+  const [MY_NAME, setMyName] = useState('BAHI KHATA')
 
   const UPLOAD_SITE = 'https://imgbazar.pages.dev/'
 
@@ -97,21 +93,18 @@ export default function PayPage() {
       if (hasPhoto) parts.push(`Photo: ${receiptUrl.trim()}`)
       proof = parts.join(' | ')
     } else {
+      if (!MY_UPI.includes('@')) return alert('⚠️ UPI abhi set nahi hai! Admin se baat karo, bina UPI ke paise mat bhejo.')
       if (!utr.trim()) return alert('⚠️ UTR / Transaction ID daalo! Bina UTR ke Verify nahi hoga!')
       if (utr.trim().length < 6) return alert('⚠️ UTR galat lag raha hai - Poora 12 Digit wala daalo!')
       proof = utr.trim()
     }
     if (!confirm(`₹${selected.price} - ${selected.name} - ${method === 'Cash' ? proof : 'UTR: ' + proof} - Bheju?`)) return
     setLoading(true)
-    const { error } = await supabase.from('payments').insert({
-      owner_id: user.id,
-      owner_email: user.email,
-      amount: selected.price,
-      method,
-      utr: proof,
-      plan: 'paid',
-      days: selected.days,
-      status: 'pending'
+    // ⭐ Rakam aur din database se aayenge, yaha se sirf plan ka naam jayega
+    const { error } = await supabase.rpc('submit_payment', {
+      p_plan: selected.id,
+      p_method: method,
+      p_proof: proof,
     })
     setLoading(false)
     if (error) return alert(error.message)
@@ -138,6 +131,7 @@ export default function PayPage() {
   const bacheDin = profile?.plan_expiry ? Math.ceil((new Date(profile.plan_expiry).getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : 0
 
   // ⭐ NAYA - Billing wala hi QR system, rakam plan ke hisaab se
+  const upiSahiHai = MY_UPI.includes('@')
   const payNote = `${MY_NAME} ${selected.name.replace('📅 ', '')} Plan ${user?.email || ''}`.trim()
   const upiLink = `upi://pay?pa=${encodeURIComponent(MY_UPI)}&pn=${encodeURIComponent(MY_NAME)}&am=${Number(selected.price).toFixed(2)}&cu=INR&tn=${encodeURIComponent(payNote)}`
   const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(upiLink)}`
@@ -221,6 +215,14 @@ export default function PayPage() {
         <h3 style={{ margin: '0 0 8px' }}>2️⃣ Payment Karo:</h3>
         <p style={{ margin: '0 0 10px', fontSize: 13 }}>Kisi bhi UPI App se - Google Pay / PhonePe / Paytm se <b>QR scan karo</b>, rakam pehle se bhari milegi:</p>
 
+        {!payLoading && !upiSahiHai && (
+          <div style={{ background: '#fee2e2', border: '2px solid #dc2626', padding: 16, borderRadius: 14, textAlign: 'center' }}>
+            <b style={{ color: '#dc2626' }}>⚠️ UPI abhi set nahi hai!</b>
+            <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.6 }}>Admin ne UPI daali hi nahi hai, isliye QR nahi banega.<br />Paise kahi mat bhejo, pehle Admin se baat karo.<br />Cash diya hai toh neeche Cash wala button dabake Receipt ka Proof do.</p>
+          </div>
+        )}
+
+        {upiSahiHai && (
         <div key={selected.id + MY_UPI} className="qr-pop" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 16, borderRadius: 14, textAlign: 'center' }}>
           <div style={{ fontSize: 15, fontWeight: 'bold' }}>📷 Scan karke ₹{selected.price} do</div>
           <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>{selected.name} - {selected.days} Din</div>
@@ -234,6 +236,7 @@ export default function PayPage() {
           </div>
           <button onClick={() => copyText(String(selected.price), 'amt')} className="btn" style={{ background: '#fff', color: '#5b21b6', border: '1px solid #ddd6fe', padding: 11, borderRadius: 10, width: '100%', marginTop: 8, fontSize: 13 }}>{copied === 'amt' ? '✅ Rakam Copy Ho Gayi' : `📋 Rakam Copy Karo - ₹${selected.price}`}</button>
         </div>
+        )}
 
         <p style={{ fontSize: 12, color: '#64748b', margin: '10px 0 0', lineHeight: 1.65 }}>
           <b>Isi phone se pay karna hai</b> toh baingani button dabao, UPI app khul jayega.<br />
