@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate } from '../lib/shop'
 
 export default function Home() {
-  const [stats, setStats] = useState({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
+  const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0 })
   const [lowCount, setLowCount] = useState(0)
   const [lowNames, setLowNames] = useState<string[]>([])
   const [shopName, setShopName] = useState('My Shop')
@@ -19,13 +19,9 @@ export default function Home() {
   const [isImp, setIsImp] = useState(false)
   const [maintenance, setMaintenance] = useState<any>(null)
   const [features, setFeatures] = useState<any>({ billing: true, reminder: true, profit: true, reports: true, download: true })
-  // ⭐ Dukaan hai hi nahi toh alag screen dikhao
   const [noShop, setNoShop] = useState<any>(null)
-  // ⭐ Plan wala dabba aakhri 30 din me, 7 din me ek baar yaad dilayega
   const [showPlanReminder, setShowPlanReminder] = useState(false)
-  // ⭐ NAYA - Kis expiry par dabba band kiya tha, expiry badli toh dabba phir dikhega
   const [closedExpiry, setClosedExpiry] = useState('')
-  // ⭐ NAYA - User Guide khula hai ya band
   const [showGuide, setShowGuide] = useState(false)
 
   useEffect(() => {
@@ -44,7 +40,6 @@ export default function Home() {
     }
   }, [])
 
-  // ⭐ Aakhri baar kab band kiya tha, 7 din ho gaye toh dobara dikhao
   useEffect(() => {
     if (typeof window === 'undefined') return
     const lastClosed = Number(localStorage.getItem('plan_reminder_closed_at') || 0)
@@ -55,7 +50,6 @@ export default function Home() {
 
   function closePlanReminder() {
     localStorage.setItem('plan_reminder_closed_at', String(Date.now()))
-    // ⭐ NAYA - Ye expiry yaad rakho, expiry badli toh dabba phir aayega
     localStorage.setItem('plan_reminder_closed_expiry', String(planInfo?.plan_expiry || ''))
     setClosedExpiry(String(planInfo?.plan_expiry || ''))
     setShowPlanReminder(false)
@@ -116,8 +110,6 @@ export default function Home() {
       setMyRole(my.role); setMyEmail(my.email)
       setShopName(getCurrentShopName())
 
-      // ⭐ Dukaan hai hi nahi
-      // Owner hai toh dukaan banani hai, Manager hai toh use hata diya gaya hai
       if (my.role !== 'super_admin' && !impNow && (!my.shopIds || my.shopIds.length === 0)) {
         setNoShop({ role: my.role, email: my.email })
         return
@@ -138,40 +130,56 @@ export default function Home() {
       }
 
       if (my.role === 'owner' && !impShopId) {
-        // ⭐ In tables me owner_id hai hi nahi, shop_id hai
         const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').in('shop_id', my.shopIds)
         const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').in('shop_id', my.shopIds)
         setPendingApprovals((p?.length || 0) + (s?.length || 0))
       }
       const shopId = getCurrentShopId()
       if (!shopId) {
-        setStats({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0 })
+        setStats({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0 })
         setLowCount(0); setLowNames([]); return
       }
-      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
-      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
-      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId).eq('owner_id', effectiveOwnerId)
+
+      // ⭐ CHANGED: shop_id only, no owner_id filter
+      const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId)
+      const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId)
+      const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId)
+
       const ledger = led || []
-      const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill')
+      // ⭐ CHANGED: separate UPI vs Cash bills
+      const isUpiBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill') && (x.note || '').toLowerCase().includes('upi')
+      const isCashBill = (x: any) => x.type === 'jama' && (x.note || '').toLowerCase().includes('bill') && !(x.note || '').toLowerCase().includes('upi')
       const isCreditBill = (x: any) => x.type === 'udhaar' && (x.note || '').toLowerCase().includes('bill')
+
       const cashSales = ledger.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+      const upiSales = ledger.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const creditSales = ledger.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-      const oldCollection = ledger.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+      // ⭐ CHANGED: old collection excludes both cash and UPI bills
+      const oldCollection = ledger.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const udhaar = ledger.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
       const jama = oldCollection
+
       let pending = 0, pendingCount = 0
       ;(cus || []).forEach((c: any) => {
         const rows = ledger.filter((x: any) => x.customer_id === c.id)
         const u = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-        const j = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+        // ⭐ CHANGED: exclude UPI bills too
+        const j = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
         const baki = u - j
         if (baki > 0) { pending += baki; pendingCount++ }
       })
-      const today = new Date().toISOString().slice(0, 10)
-      const todayRows = ledger.filter((x: any) => (x.created_at || '').slice(0, 10) === today)
-      const todaySales = todayRows.filter((x: any) => isCashBill(x) || isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+
+      // ⭐ CHANGED: IST date for "today"
+      const istDate = (d: any) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d))
+      const today = istDate(new Date())
+      const todayRows = ledger.filter((x: any) => x.created_at && istDate(x.created_at) === today)
+      // ⭐ CHANGED: todaySales includes UPI, plus todayUpi
+      const todaySales = todayRows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const todayCash = todayRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-      setStats({ products: pro?.length || 0, customers: cus?.length || 0, udhaar, jama, cashSales, creditSales, oldCollection, pending, pendingCount, todaySales, todayCash })
+      const todayUpi = todayRows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+
+      // ⭐ CHANGED: include upiSales and todayUpi
+      setStats({ products: pro?.length || 0, customers: cus?.length || 0, udhaar, jama, cashSales, upiSales, creditSales, oldCollection, pending, pendingCount, todaySales, todayCash, todayUpi })
       const lows = (pro || []).filter((p: any) => Number(p.stock) <= 5)
       setLowCount(lows.length)
       setLowNames(lows.map((p: any) => `${p.name} (${p.stock})`))
@@ -195,13 +203,10 @@ export default function Home() {
     stopImpersonate()
   }
 
-  // ⭐ NAYA - Plan ke bache din, ek hi jagah hisaab
   const planDiff = planInfo?.plan_expiry ? new Date(planInfo.plan_expiry).getTime() - now : 0
   const planDaysLeft = planInfo?.plan_expiry ? Math.ceil(planDiff / (1000 * 60 * 60 * 24)) : 0
   const planExpiryText = planInfo?.plan_expiry ? new Date(planInfo.plan_expiry).toLocaleString('en-IN') : ''
-  // ⭐ NAYA - Grace wala shabd dukaan wale ko nahi dikhega
   const dikhneWalaPlan = planInfo?.plan === 'grace' ? 'trial' : planInfo?.plan
-  // ⭐ NAYA - Expiry badal gayi toh band kiya hua dabba phir dikhega
   const expiryBadalGayi = !!planInfo?.plan_expiry && !!closedExpiry && closedExpiry !== String(planInfo.plan_expiry)
   const haraDabbaDikhe = !!planInfo && planInfo.role !== 'super_admin' && (
     planInfo.status === 'blocked' ||
@@ -227,7 +232,6 @@ export default function Home() {
     )
   }
 
-  // ⭐ Dukaan nahi hai wali screen
   if (noShop) {
     const isManager = noShop.role === 'manager' || noShop.role === 'staff'
     return (
@@ -246,7 +250,6 @@ export default function Home() {
           {!isManager && (
             <a href="/shop-setup" style={{ display: 'block', background: '#16a34a', color: '#fff', padding: '14px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8, fontSize: 15 }}>🏪 + Meri Dukaan Banao →</a>
           )}
-          {/* ⭐ NAYA - Dukaan nahi hai tab bhi Profile bhar sakte hai */}
           <a href="/profile" style={{ display: 'block', background: '#fff', color: '#0f172a', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', marginBottom: 8 }}>👤 My Profile - Number Aur Address Bharo</a>
           <button onClick={() => window.location.reload()} style={{ background: '#fff', color: '#0f172a', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%', marginBottom: 8 }}>🔄 Dobara Check Karo</button>
           <button onClick={handleLogout} style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '12px 20px', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', width: '100%' }}>🚪 Logout</button>
@@ -254,7 +257,8 @@ export default function Home() {
       </div>
     )
   }
-    return (
+
+  return (
     <div className="page-wrap">
       <style>{`
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; overflow-x:hidden; }
@@ -335,20 +339,16 @@ export default function Home() {
         </div>
       )}
 
-      {/* ⭐ Kaala dabba - sahi order me */}
       <div className="header" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b,#0f172a)', color: '#fff', padding: 18, borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
 
-        {/* Line 1 - Dukaan ka naam aur Switch Shop ek line me */}
         <div className="head-row1">
           <span className="head-shop">🏪 {shopName}</span>
           {!isImp && <a href="/shop-setup" className="head-switch">🏪 Switch Shop →</a>}
         </div>
 
-        {/* Line 2 - App ka naam */}
         <h1 style={{ margin: '16px 0 0', fontSize: 27, lineHeight: 1.15 }}>📒 Bahi-Khata ERP</h1>
         <p className="break-text" style={{ margin: '5px 0 0', opacity: 0.85, fontSize: 14.5 }}>{shopName} - Complete Shop ERP</p>
 
-        {/* Line 3 - Peeli patti: Owner ka email aur dukaan */}
         <div className="head-strip" style={{ background: myRole === 'super_admin' ? '#0f172a' : myRole === 'owner' ? '#f59e0b' : '#0284c7', border: myRole === 'super_admin' ? '1px solid rgba(255,255,255,0.35)' : 'none' }}>
           <span className="break-text" style={{ flex: 1, minWidth: 0 }}>{myRole === 'super_admin' ? '👑 SUPER ADMIN' : myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span style={{ whiteSpace: 'nowrap' }}>🏪 {shopName}</span>
@@ -365,9 +365,9 @@ export default function Home() {
           </div>
         )}
 
-        {/* Line 4 - Hara aur laal dabba ek line me, barabar chaude */}
+        {/* ⭐ CHANGED: todayUpi added */}
         <div className="head-pills">
-          <span className="head-pill" style={{ background: '#16a34a' }}>📅 Today Sales ₹{stats.todaySales}<br /><small style={{ opacity: 0.92 }}>Cash ₹{stats.todayCash}</small></span>
+          <span className="head-pill" style={{ background: '#16a34a' }}>📅 Today Sales ₹{stats.todaySales}<br /><small style={{ opacity: 0.92 }}>Cash ₹{stats.todayCash} • UPI ₹{(stats as any).todayUpi || 0}</small></span>
           <span className="head-pill" style={{ background: '#dc2626' }}>🔴 Pending ₹{stats.pending}<br /><small style={{ opacity: 0.92 }}>{stats.pendingCount} Customers</small></span>
         </div>
       </div>
@@ -378,7 +378,6 @@ export default function Home() {
         </a>
       )}
 
-      {/* ⭐ NAYA - Number khaali hai toh Profile bharne ko bolo */}
       {planInfo && !isImp && !planInfo.phone && (
         <a href="/profile" className="shop-btn blink" style={{ display: 'block', background: '#dc2626', color: '#fff', padding: '13px', borderRadius: 10, marginTop: 12, fontSize: 14, fontWeight: 'bold', textAlign: 'center', textDecoration: 'none', lineHeight: 1.6 }}>
           📱 Apna Phone Number Bharo - Tap Karo →<br />
@@ -386,7 +385,6 @@ export default function Home() {
         </a>
       )}
 
-      {/* ⭐ Hara dabba: sirf aakhri 30 din me, 7 din me ek baar, aakhri 3 din laal dabba lega */}
       {haraDabbaDikhe && (
         <div className="plan-reminder" style={{ background: planInfo.status === 'trial' ? '#fef9c3' : planInfo.status === 'active' ? '#dcfce7' : '#fee2e2', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 12, fontSize: 13, fontWeight: 'bold', textAlign: 'center' }}>
           {planInfo.status !== 'blocked' && planInfo.plan_expiry && (
@@ -406,7 +404,6 @@ export default function Home() {
         </div>
       )}
 
-      {/* ⭐ Laal dabba: aakhri 3 din lagataar, band nahi hoga */}
       {laalDabbaDikhe && (
         <div className="plan-laal" style={{ background: '#dc2626', color: '#fff', padding: '14px', borderRadius: 12, marginTop: 12, textAlign: 'center' }}>
           <div style={{ fontWeight: 'bold', fontSize: 15 }}>⚠️ PLAN KHATAM HONE WALA HAI!</div>
@@ -439,9 +436,11 @@ export default function Home() {
         <a href="/ledger" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12, animationDelay: '0.12s' }}><small>🔴 Pending To Collect</small><h2 style={{ color: 'red', margin: '4px 0 0' }}>₹{stats.pending}</h2><small style={{ color: '#dc2626', fontWeight: 'bold' }}>{stats.pendingCount} Customers • Tap →</small></div></a>
         <a href="/ledger" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12, animationDelay: '0.17s' }}><small>🟢 Old Collection</small><h2 style={{ color: 'green', margin: '4px 0 0' }}>₹{stats.jama}</h2><small style={{ color: '#16a34a', fontWeight: 'bold' }}>Purana Udhaar Wasool</small></div></a>
         {features.billing && <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.22s' }}><small>💵 Cash Sales (All Time)</small><h2 style={{ color: '#16a34a', margin: '4px 0 0' }}>₹{stats.cashSales}</h2><small style={{ color: '#64748b' }}>Cash me Maal becha</small></div></a>}
+        {/* ⭐ NAYA: UPI Sales card */}
+        {features.billing && <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.24s' }}><small>📱 UPI Sales (All Time)</small><h2 style={{ color: '#0284c7', margin: '4px 0 0' }}>₹{(stats as any).upiSales || 0}</h2><small style={{ color: '#64748b' }}>UPI me Maal becha</small></div></a>}
         {features.billing && <a href="/billing" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.27s' }}><small>🔴 Credit Sales (All Time)</small><h2 style={{ color: '#dc2626', margin: '4px 0 0' }}>₹{stats.creditSales}</h2><small style={{ color: '#64748b' }}>Udhaar me Maal becha</small></div></a>}
-        {features.profit && <a href="/profit" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.32s' }}><small>📈 Total Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.cashSales + stats.creditSales}</h2><small style={{ color: '#64748b' }}>Cash + Credit Sale</small></div></a>}
-        {features.reports && <a href="/reports" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.37s' }}><small style={{ opacity: 0.8 }}>📅 Today Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.todaySales}</h2><small style={{ opacity: 0.8 }}>Cash ₹{stats.todayCash} • Tap →</small></div></a>}
+        {features.profit && <a href="/profit" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.32s' }}><small>📈 Total Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.cashSales + ((stats as any).upiSales || 0) + stats.creditSales}</h2><small style={{ color: '#64748b' }}>Cash + UPI + Credit Sale</small></div></a>}
+        {features.reports && <a href="/reports" style={{ textDecoration: 'none', color: 'inherit' }}><div className="card" style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, animationDelay: '0.37s' }}><small style={{ opacity: 0.8 }}>📅 Today Sales</small><h2 style={{ margin: '4px 0 0' }}>₹{stats.todaySales}</h2><small style={{ opacity: 0.8 }}>Cash ₹{stats.todayCash} • UPI ₹{(stats as any).todayUpi || 0} • Tap →</small></div></a>}
       </div>
 
       {lowCount > 0 ? (
@@ -464,7 +463,8 @@ export default function Home() {
           </div>
         </a>
       )}
-            <div className="btn-grid">
+
+      <div className="btn-grid">
         <a href="/products" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.02s' }}>📦<br />Add Stock</a>
         <a href="/products" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.05s' }}>📋<br />View Stock {lowCount > 0 ? `(${lowCount} Low)` : ''}</a>
         <a href="/customers" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.08s' }}>👥<br />Add Customer</a>
@@ -475,7 +475,6 @@ export default function Home() {
         {features.reminder && <a href="/reminders" className="btn" style={{ background: '#f59e0b', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.23s' }}>🔔<br />Reminder {stats.pendingCount > 0 ? `(${stats.pendingCount})` : ''}</a>}
         {features.download && <a href="/download-report" className="btn" style={{ background: '#0284c7', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.26s' }}>📥<br />Download Report</a>}
         {features.profit && <a href="/profit" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.29s' }}>💰<br />Monthly Profit</a>}
-        {/* ⭐ NAYA - Supplier, Kharcha, Cash Milan ke button */}
         {features.profit && <a href="/suppliers" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.30s' }}>🚚<br />Supplier / Purchase</a>}
         {features.profit && <a href="/kharcha" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.31s' }}>💸<br />Kharcha</a>}
         {features.profit && <a href="/cash-milan" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.315s' }}>💵<br />Cash Milan</a>}
@@ -483,7 +482,6 @@ export default function Home() {
         {features.reports && <a href="/all-shops" className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.35s' }}>📊<br />All Shops Report</a>}
         {features.profit && <a href="/shop-profit-graph" className="btn" style={{ background: '#ea580c', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.38s' }}>📈<br />Shop Profit Graph</a>}
         <a href="/pay" className="btn" style={{ background: '#16a34a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.41s' }}>💰<br />Pay / Renew</a>
-        {/* ⭐ NAYA - My Profile ka button, number khaali hai toh ⚠️ lagega */}
         {!isImp && <a href="/profile" className="btn" style={{ background: '#0f172a', color: '#fff', padding: '14px 6px', borderRadius: 12, fontWeight: 'bold', fontSize: 13, animationDelay: '0.44s' }}>👤<br />My Profile{planInfo && !planInfo.phone ? ' ⚠️' : ''}</a>}
       </div>
 
@@ -500,10 +498,9 @@ export default function Home() {
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
         <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done</p>
-        <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.cashSales + stats.creditSales} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
+        <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + UPI Sale ₹{(stats as any).upiSales || 0} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.cashSales + ((stats as any).upiSales || 0) + stats.creditSales} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
       </div>
 
-      {/* ⭐ NAYA - User Guide, poora detail me */}
       <div className="menu-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Dashboard Ka User Guide - Sab Option Samjho</b>
@@ -530,7 +527,7 @@ export default function Home() {
             <div className="guide-head">📊 Beech Wale Number Ke Dabbe</div>
             <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dabbe par <b>tap</b> kar sakte ho, wahi page khul jayega. <b>📦 Stock Items</b> matlab kul kitne saaman hai, <b>👥 Customers</b> matlab kul kitne graahak hai.</div></div>
             <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔴 Pending To Collect</b> sabse kaam ka number hai, graahako se kul kitna lena hai. <b>🟢 Old Collection</b> matlab purana udhaar jo ab tak vasool ho chuka hai.</div></div>
-            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Sales</b> aur <b>🔴 Credit Sales</b> shuru se ab tak ka hai. Dono jod ke <b>📈 Total Sales</b> banta hai. <b>📅 Today Sales</b> sirf aaj ka hai.</div></div>
+            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Sales</b>, <b>📱 UPI Sales</b> aur <b>🔴 Credit Sales</b> shuru se ab tak ka hai. Teeno jod ke <b>📈 Total Sales</b> banta hai. <b>📅 Today Sales</b> sirf aaj ka hai.</div></div>
             <div className="guide-step"><div className="guide-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek baat samajh lo: <b>purana udhaar vasool hona bikri nahi hai.</b> Wo paisa pehle hi bikri me gin liya gaya tha jab udhaar diya tha. Isliye Old Collection alag dikhaya hai, Total Sales me nahi joda.</div></div>
 
             <div className="guide-head">⚠️ Chetaavni Wale Dabbe</div>
