@@ -121,20 +121,24 @@ export default function SuperAdmin() {
   function pooraAddress(u: any) {
     return [u?.address, u?.city, u?.state, u?.pincode].filter(Boolean).join(', ')
   }
-  async function approvePayment(p: any) {
+    async function approvePayment(p: any) {
     if (busy) return
     if (!confirm(`${p.owner_email} ka ₹${p.amount} Approve karna hai? ${p.days} Din Plan On ho jayega!`)) return
     setBusy(true)
-    const ownerProfile = users.find((x: any) => x.id === p.owner_id)
-    const newExpiry = calcNewExpiry(ownerProfile?.plan_expiry, Number(p.days))
-    await supabase.from('payments').update({ status: 'approved' }).eq('id', p.id)
-    await supabase.from('profiles').update({ status: 'active', plan: p.plan || 'paid', plan_expiry: newExpiry }).eq('id', p.owner_id)
-    await logAdmin('Payment Approve', `${p.owner_email} - ₹${p.amount} - ${p.days} Din - New Expiry ${newExpiry.slice(0, 10)}`)
-    setBusy(false); alert('✅ Payment Approve - Plan On ho gaya! Bache hue Din bhi Bach gaye!'); load()
+    // ⭐ Approve database se hoga - Plan aur expiry wahi badhayega
+    const { error } = await supabase.rpc('admin_decide_payment', { p_payment_id: p.id, p_approve: true })
+    setBusy(false)
+    if (error) return alert('Approve nahi hua: ' + error.message)
+    await logAdmin('Payment Approve', `${p.owner_email} - ₹${p.amount} - ${p.days} Din`)
+    alert('✅ Payment Approve - Plan On ho gaya! Bache hue Din bhi Bach gaye!'); load()
   }
   async function rejectPayment(p: any) {
+    if (busy) return
     if (!confirm('Reject karna hai?')) return
-    await supabase.from('payments').update({ status: 'rejected' }).eq('id', p.id)
+    setBusy(true)
+    const { error } = await supabase.rpc('admin_decide_payment', { p_payment_id: p.id, p_approve: false })
+    setBusy(false)
+    if (error) return alert('Reject nahi hua: ' + error.message)
     await logAdmin('Payment Reject', `${p.owner_email} - ₹${p.amount}`); load()
   }
   async function manualPayment() {
