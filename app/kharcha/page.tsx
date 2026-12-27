@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId } from '../../lib/shop'
+// ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
+import { istMonth, istDate, aajIST, mahinaIST, tareekhSave, dikhaoTareekh } from '../../lib/ist'
 
 const CATEGORIES = [
   'Rent - Dukaan Kiraya',
@@ -25,19 +27,25 @@ const CATEGORIES = [
 ]
 const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
 const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
+// Supplier wali line ke peeche chhupa nishan dikhana nahi hai
+const saafTitle = (t: string) => (t || '').replace(/\s*\[P:[^\]]*\]\s*$/, '').trim()
+const supplierSeAayi = (t: string) => /\[P:[^\]]+\]/.test(t || '')
 
 export default function Kharcha() {
   const [expenses, setExpenses] = useState<any[]>([])
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  // ⭐ BADLA - Chal raha mahina India ke time se
+  const [month, setMonth] = useState(() => mahinaIST())
   const [shopName, setShopName] = useState('My Shop')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState(CATEGORIES[0])
   const [amount, setAmount] = useState('')
+  const [kharchaDate, setKharchaDate] = useState(aajIST())
   const [showAdd, setShowAdd] = useState(false)
   const [search, setSearch] = useState('')
   const [showGuide, setShowGuide] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   async function load() {
     const chk: any = await checkFeature('profit')
@@ -55,17 +63,15 @@ export default function Kharcha() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ BADLA - Purchase wali line bhi dikhegi, chhupayenge nahi
-  const monthAll = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
+  // ⭐ BADLA - Mahina India ke time se ginna hai, created_at ko seedha kaatna nahi hai
+  const monthAll = expenses.filter((x: any) => x.created_at && istMonth(x.created_at) === month)
   const monthExp = monthAll.filter((x: any) => !isPurchase(x.category))
   const monthPurchase = monthAll.filter((x: any) => isPurchase(x.category))
   const purchaseTotal = monthPurchase.reduce((a: number, b: any) => a + Number(b.amount), 0)
   const asliKharcha = monthExp.filter((x: any) => !isDrawing(x.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const drawing = monthExp.filter((x: any) => isDrawing(x.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
 
-  // ⭐ BADLA - Aaj ki tareekh India ke time se
-  const istDate = (d: any) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d))
-  const aaj = istDate(new Date())
+  const aaj = aajIST()
   const aajKharcha = expenses.filter((x: any) => x.created_at && istDate(x.created_at) === aaj && !isPurchase(x.category) && !isDrawing(x.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
 
   const byCat: any = {}
@@ -73,33 +79,47 @@ export default function Kharcha() {
   const catList = Object.entries(byCat).sort((a: any, b: any) => b[1] - a[1])
   const maxCat = Math.max(...catList.map((x: any) => Number(x[1])), 1)
 
-  // ⭐ BADLA - List me sab dikhega, Purchase bhi
   const filtered = monthAll.filter((x: any) =>
-    (x.title || '').toLowerCase().includes(search.toLowerCase()) ||
+    saafTitle(x.title).toLowerCase().includes(search.toLowerCase()) ||
     (x.category || '').toLowerCase().includes(search.toLowerCase())
   )
 
   async function addKharcha() {
+    if (busy) return
     if (!title.trim() || !amount) return alert('Kharcha kis ka hai aur kitna hai, dono daalo')
     if (Number(amount) <= 0) return alert('Amount 0 se zyada likho')
-    const ownerId = await getEffectiveOwnerId()
-    const { error } = await supabase.from('expenses').insert([{
-      title: title.trim(), category, amount: Number(amount),
-      shop_id: getCurrentShopId(), owner_id: ownerId,
-    }])
-    if (error) return alert(error.message)
-    setTitle(''); setAmount(''); setShowAdd(false)
-    alert(isDrawing(category) ? '✅ Save ho gaya - Ye Profit me nahi katega' : '✅ Kharcha save ho gaya - Profit me kat jayega')
-    load()
+    if (kharchaDate > aajIST()) return alert('⚠️ Tareekh aane wale din ki hai.')
+    setBusy(true)
+    try {
+      const ownerId = await getEffectiveOwnerId()
+      const { error } = await supabase.from('expenses').insert([{
+        title: title.trim(), category, amount: Number(amount),
+        shop_id: getCurrentShopId(), owner_id: ownerId,
+        created_at: tareekhSave(kharchaDate),
+      }])
+      if (error) return alert(error.message)
+      setTitle(''); setAmount(''); setKharchaDate(aajIST()); setShowAdd(false)
+      alert(isDrawing(category) ? '✅ Save ho gaya - Ye Profit me nahi katega' : '✅ Kharcha save ho gaya - Profit me kat jayega')
+      load()
+    } finally { setBusy(false) }
   }
 
-  async function delKharcha(id: string, naam: string) {
-    if (!confirm(`"${naam}" delete kar de?\nProfit ka hisaab bhi badal jayega.`)) return
-    await supabase.from('expenses').delete().eq('id', id).eq('shop_id', getCurrentShopId())
-    load()
+  // ⭐ BADLA - Supplier se aayi Purchase yaha se delete nahi hogi
+  async function delKharcha(e: any) {
+    if (busy) return
+    if (supplierSeAayi(e.title)) {
+      return alert(`⚠️ "${saafTitle(e.title)}" Supplier page se aayi hai, yaha se delete nahi hogi.\n\nYaha se hataya toh Profit se hat jayegi par Supplier ka dena pada rahega aur stock bhi nahi ghatega. Supplier page par jaake wahi Purchase delete karo, teeno jagah se hat jayegi.`)
+    }
+    if (!confirm(`"${saafTitle(e.title)}" delete kar de?\nProfit ka hisaab bhi badal jayega.`)) return
+    setBusy(true)
+    try {
+      const { error } = await supabase.from('expenses').delete().eq('id', e.id).eq('shop_id', getCurrentShopId())
+      if (error) return alert(error.message)
+      load()
+    } finally { setBusy(false) }
   }
 
-  const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthLabel = new Date(month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
   if (checking) return <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div></div>
 
@@ -151,9 +171,8 @@ export default function Kharcha() {
         <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
           <small style={{ color: '#64748b' }}>📅 Aaj ka Kharcha</small>
           <h2 style={{ margin: '4px 0 0' }}>₹{aajKharcha.toLocaleString('en-IN')}</h2>
-          <small style={{ color: '#64748b' }}>Aaj jo gaya</small>
+          <small style={{ color: '#64748b' }}>Aaj jo gaya, India ke time se</small>
         </div>
-        {/* ⭐ NAYA - Maal kharida alag dabbe me */}
         <div className="anim" style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: 16, borderRadius: 14 }}>
           <small style={{ color: '#64748b' }}>📦 Maal Kharida (Purchase)</small>
           <h2 style={{ margin: '4px 0 0', color: '#7c3aed' }}>₹{purchaseTotal.toLocaleString('en-IN')}</h2>
@@ -168,7 +187,7 @@ export default function Kharcha() {
 
       {purchaseTotal > 0 && (
         <div className="anim" style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: 13, borderRadius: 12, marginTop: 12, fontSize: 12.5, color: '#5b21b6', lineHeight: 1.65 }}>
-          📦 Neeche list me <b>baingani rang</b> wali line maal kharidne ki hai. Ye Profit page ya Supplier page se aayi hogi. Ye kharche ke jod me nahi gini gayi hai, kyunki maal jab bikega tab laagat me katega. Galti se kharcha Purchase me daal diya tha toh use delete karke sahi category me dobara daal do.
+          📦 Neeche list me <b>baingani rang</b> wali line maal kharidne ki hai, Supplier page se aayi hai. Ye kharche ke jod me nahi gini gayi hai, kyunki maal jab bikega tab laagat me katega. Galat hai toh Supplier page se delete karo, yaha se nahi hogi.
         </div>
       )}
 
@@ -186,7 +205,12 @@ export default function Kharcha() {
             <input className="k-input" placeholder="Kharcha kis ka hai? Ex: Dukaan Kiraya" value={title} onChange={e => setTitle(e.target.value)} />
             <input className="k-input" type="number" placeholder="Amount ₹" value={amount} onChange={e => setAmount(e.target.value)} />
           </div>
-          <button onClick={addKharcha} style={{ background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Save Karo</button>
+          <div>
+            <small style={{ color: '#64748b', fontWeight: 'bold' }}>📅 Kharcha kis din ka hai</small>
+            <input className="k-input" type="date" value={kharchaDate} max={aajIST()} onChange={e => setKharchaDate(e.target.value)} style={{ marginTop: 4 }} />
+            <small style={{ color: '#94a3b8' }}>Purana kharcha aaj daal rahe ho toh usi din ki tareekh chuno, warna is mahine ka munafa bigdega.</small>
+          </div>
+          <button onClick={addKharcha} disabled={busy} style={{ background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Save ho raha hai...' : '✅ Save Karo'}</button>
           <p style={{ margin: 0, fontSize: 11.5, color: '#94a3b8' }}>📦 Maal kharidna yaha mat daalo. Wo Supplier page se daalo, waha kis ko kitna dena hai wo bhi dikhega.</p>
         </div>
       )}
@@ -219,12 +243,12 @@ export default function Kharcha() {
             return (
               <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '11px 8px', borderBottom: '1px solid #f1f5f9', background: pur ? '#f5f3ff' : 'transparent', borderRadius: pur ? 8 : 0 }}>
                 <div style={{ minWidth: 0 }}>
-                  <b>{pur ? '📦 ' : ''}{e.title}</b>
-                  <br /><small style={{ color: pur ? '#7c3aed' : '#64748b' }}>{e.category} • {new Date(e.created_at).toLocaleDateString('en-IN')}{pur ? ' • Laagat me katega' : ''}</small>
+                  <b>{pur ? '📦 ' : ''}{saafTitle(e.title)}</b>
+                  <br /><small style={{ color: pur ? '#7c3aed' : '#64748b' }}>{e.category} • {dikhaoTareekh(e.created_at)}{pur ? ' • Laagat me katega' : ''}</small>
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
                   <b style={{ color: pur ? '#7c3aed' : isDrawing(e.category) ? '#92400e' : '#dc2626' }}>-₹{Number(e.amount).toLocaleString('en-IN')}</b>
-                  <button onClick={() => delKharcha(e.id, e.title)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>🗑️</button>
+                  <button onClick={() => delKharcha(e)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>🗑️</button>
                 </div>
               </div>
             )
@@ -232,7 +256,6 @@ export default function Kharcha() {
         </div>
       </div>
 
-      {/* ⭐ NAYA - User Guide */}
       <button onClick={() => setShowGuide(!showGuide)} style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>
         {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Kharcha Aur Profit Ka Rishta ▼'}
       </button>
@@ -242,20 +265,20 @@ export default function Kharcha() {
           <h2 style={{ margin: '0 0 4px' }}>📖 Kharcha - Complete User Guide</h2>
           <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Dukaan chalane me jo paisa gaya, wo yaha likho.</p>
 
-          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Kharcha Daalo</b> dabao, category chuno, kis ka hai likho aur kitna hai likho. Save karte hi Profit page par munafa utna kam ho jayega.</div></div>
-          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Profit page wala Add Kharcha aur ye page ek hi hai.</b> Dono ek hi jagah likhte hai. Profit se daala toh yaha dikhega, yaha se daala toh Profit me katega. Ek hi kharcha dono jagah mat daalna, warna do baar kat jayega.</div></div>
-          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek fark hai:</b> Profit page par pehli category <b>Purchase</b> chuni hoti hai. Waha kharcha daalte waqt category badalna mat bhoolna, warna wo maal kharidna ban jayega. Yaha pehli category Rent hai aur Purchase hai hi nahi.</div></div>
-          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Baingani line</b> maal kharidne ki hai. Wo list me dikhegi par kharche ke jod me nahi gini jayegi, kyunki maal jab bikega tab laagat me katega. Upar uska alag dabba hai.</div></div>
-          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏠 Ghar ke liye nikala</b> paisa kharcha nahi hai. Wo Profit me nahi katega, sirf galla kam dikhega. Ghar ka kharcha dukaan ke munafe me mat ghusao.</div></div>
+          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Kharcha Daalo</b> dabao, category chuno, kis ka hai likho, kitna hai likho aur <b>tareekh</b> dekho. Save karte hi Profit page par munafa utna kam ho jayega.</div></div>
+          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Profit page wala Add Kharcha aur ye page ek hi hai.</b> Dono ek hi jagah likhte hai aur dono ki category bhi ek jaisi hai. Profit se daala toh yaha dikhega, yaha se daala toh Profit me katega. Ek hi kharcha dono jagah mat daalna.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📅 Tareekh</b> aaj ki apne aap aayegi. Purana kharcha aaj daal rahe ho toh usi din ki tareekh chuno, warna is mahine ka munafa kam aur purane mahine ka zyada dikhega. Saara hisaab India ke time se hota hai.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Baingani line</b> maal kharidne ki hai, Supplier page se aayi hai. Wo list me dikhegi par kharche ke jod me nahi gini jayegi, kyunki maal jab bikega tab laagat me katega.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏠 Ghar ke liye nikala</b> paisa kharcha nahi hai. Wo Profit me nahi katega, sirf galla kam dikhega.</div></div>
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar chaar dabbe hai: <b>mahine ka kharcha</b>, <b>aaj ka kharcha</b>, <b>maal kharida</b> aur <b>ghar ke liye nikala</b>. Neeche graph batata hai paisa sabse zyada kaha gaya.</div></div>
-          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>mahina badal ke</b> purana kharcha dekh sakte ho. List ke upar dhoondh bhi sakte ho, jaise Kiraya likho toh sirf kiraya dikhega.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat daal diya toh 🗑️ se delete kar do, Profit ka hisaab bhi theek ho jayega. Category galat chuni thi toh delete karke sahi me dobara daalo.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>mahina badal ke</b> purana kharcha dekh sakte ho. List ke upar dhoondh bhi sakte ho.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat kharcha dal diya toh 🗑️ se delete kar do. <b>Baingani Purchase line yaha se delete nahi hogi</b>, app rok dega. Use Supplier page se delete karo, waha se stock aur dena bhi theek hoga.</div></div>
 
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
             <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
               1. Ek kharcha <b>ek hi jagah</b> daalo, Profit par ya yaha.<br />
-              2. Profit page par category <b>Purchase</b> se badalna mat bhoolna.<br />
+              2. Purana kharcha hai toh <b>tareekh</b> usi din ki daalo.<br />
               3. Maal kharidna <b>Supplier page</b> se daalo, yaha nahi.
             </div>
           </div>
