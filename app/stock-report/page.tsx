@@ -2,21 +2,19 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
+// ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
+import { istDate, aajIST } from '../../lib/ist'
 
 export default function StockReport() {
   const [ledger, setLedger] = useState<any[]>([])
   const [products, setProducts] = useState<any[]>([])
   const [mode, setMode] = useState<'today' | 'yesterday' | 'custom' | 'all'>('today')
-  const [customDate, setCustomDate] = useState(() => istDate(new Date()))
+  const [customDate, setCustomDate] = useState(() => aajIST())
   const [search, setSearch] = useState('')
   const [shopName, setShopName] = useState('Rav Kirana Store')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
-
-  // ⭐ BADLA - Tareekh Bharat ke time par, UTC par nahi
-  function istDate(d: Date) {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-  }
+  const [showGuide, setShowGuide] = useState(false)
 
   async function load() {
     const chk: any = await checkFeature('reports')
@@ -37,37 +35,50 @@ export default function StockReport() {
   useEffect(() => { load() }, [])
 
   function getDateStr(offset: number) {
-    const d = new Date(); d.setDate(d.getDate() + offset)
+    const d = new Date(aajIST() + 'T12:00:00+05:30')
+    d.setDate(d.getDate() + offset)
     return istDate(d)
   }
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
-  const dayRows = mode === 'all' ? ledger : ledger.filter((x: any) => x.created_at && istDate(new Date(x.created_at)) === targetDate)
+  const dayRows = mode === 'all' ? ledger : ledger.filter((x: any) => x.created_at && istDate(x.created_at) === targetDate)
 
-  // ⭐ BADLA - Cancel aur Return bikri nahi hai
+  // ⭐ BADLA - Cancel aur Return bikri nahi hai, wo bikri se ghatengi
+  const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
   function isUlta(r: any) {
-    const n = (r.note || '').trim().toLowerCase()
+    const n = noteOf(r)
     return n.startsWith('cancel') || n.startsWith('return')
   }
-  function isBill(r: any) { return !isUlta(r) && (r.note || '').toLowerCase().includes('bill') }
-  function isCashBill(r: any) { return r.type === 'jama' && isBill(r) }
+  function isBill(r: any) { return !isUlta(r) && noteOf(r).includes('bill') }
+  // ⭐ BADLA - UPI bikri alag, pehle Cash me gin jaati thi
+  function isUpiBill(r: any) { return r.type === 'jama' && isBill(r) && noteOf(r).includes('upi') }
+  function isCashBill(r: any) { return r.type === 'jama' && isBill(r) && !noteOf(r).includes('upi') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
 
   function parseItems() {
     const map: any = {}
-    const addToMap = (name: string, qty: number, row: any) => {
+    const addToMap = (name: string, qty: number, row: any, sign = 1) => {
       if (!name || !qty) return
-      if (!map[name]) map[name] = { name, qty: 0, bills: 0, cashQty: 0, creditQty: 0, revenue: 0 }
-      map[name].qty += qty; map[name].bills += 1
-      if (isCashBill(row)) map[name].cashQty += qty
-      if (isCreditBill(row)) map[name].creditQty += qty
+      if (!map[name]) map[name] = { name, qty: 0, bills: 0, cashQty: 0, upiQty: 0, creditQty: 0, wapasQty: 0, revenue: 0 }
+      map[name].qty += qty * sign
+      if (sign > 0) map[name].bills += 1
+      if (sign < 0) map[name].wapasQty += qty
+      if (sign > 0 && isCashBill(row)) map[name].cashQty += qty
+      if (sign > 0 && isUpiBill(row)) map[name].upiQty += qty
+      if (sign > 0 && isCreditBill(row)) map[name].creditQty += qty
     }
     const prodNames = [...products].map((p: any) => p.name).filter(Boolean).sort((a: string, b: string) => b.length - a.length)
 
     dayRows.forEach((row: any) => {
-      if (!isBill(row)) return
+      const ulta = isUlta(row)
+      if (!isBill(row) && !ulta) return
+      // ⭐ NAYA - Aadha paisa wale bill me saaman dono hisso me likha hota hai.
+      // Cash wale hisse se ginti mat lo, warna dugni ho jayegi. Udhaar wale se lo.
+      if (isCashBill(row) && noteOf(row).includes('(partial)')) return
+      const sign = ulta ? -1 : 1
       let after = row.note || ''
       // ⭐ BADLA - "Cash Bill (Partial) - " aur "Credit Bill (UPI Pending) - " dono katega
       after = after.replace(/^.*?bill(?:\s*\([^)]*\))?\s*-\s*/i, '')
+      after = after.replace(/^(cancel|return)[^-]*-\s*/i, '')
       after = after.split('(Total')[0].split('(Discount')[0].trim()
 
       let rest = after
@@ -84,7 +95,7 @@ export default function StockReport() {
           if (m) { found = { pname, qty: Number(m[2]), match: m[0] }; break }
         }
         if (!found) break
-        addToMap(found.pname, found.qty, row)
+        addToMap(found.pname, found.qty, row, sign)
         matchedAny = true
         rest = rest.replace(found.match, ',')
       }
@@ -93,7 +104,7 @@ export default function StockReport() {
         leftover.forEach((part: string) => {
           const m = part.match(/^(.*)\s+x([\d.]+)(?:\s*@₹[\d.]+(?:\s*\(asli ₹[\d.]+\))?)?$/)
           if (m && !prodNames.includes(m[1].trim())) {
-            addToMap(m[1].trim(), Number(m[2]), row)
+            addToMap(m[1].trim(), Number(m[2]), row, sign)
           }
         })
         return
@@ -104,25 +115,30 @@ export default function StockReport() {
         const m = part.match(/^(.*)\s+x([\d.]+)(?:\s*@₹[\d.]+(?:\s*\(asli ₹[\d.]+\))?)?$/)
         if (m) {
           const name = m[1].trim(); const qty = Number(m[2])
-          addToMap(name, qty, row)
+          addToMap(name, qty, row, sign)
         }
       })
     })
-    return Object.values(map) as any[]
+    return (Object.values(map) as any[]).filter((x: any) => x.qty !== 0 || x.wapasQty > 0)
   }
 
   const soldItems = parseItems().sort((a: any, b: any) => b.qty - a.qty)
-  const totalQtySold = soldItems.reduce((a: number, b: any) => a + b.qty, 0)
-  const totalRevenue = dayRows.filter((x: any) => isBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const totalQtySold = Math.round(soldItems.reduce((a: number, b: any) => a + b.qty, 0) * 100) / 100
   const cashRevenue = dayRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const upiRevenue = dayRows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditRevenue = dayRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // ⭐ NAYA - Cancel aur Return bikri se ghatenge, Profit jaisa hi niyam
+  const cancelCredit = dayRows.filter((x: any) => noteOf(x).startsWith('cancel jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const returnCredit = dayRows.filter((x: any) => noteOf(x).startsWith('return jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const ultaCash = dayRows.filter((x: any) => isUlta(x) && Number(x.amount) < 0).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const totalRevenue = cashRevenue + upiRevenue + creditRevenue - cancelCredit - returnCredit + ultaCash
   const oldCollection = dayRows.filter((x: any) => x.type === 'jama' && !isBill(x) && !isUlta(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const filteredSold = soldItems.filter((x: any) => x.name.toLowerCase().includes(search.toLowerCase()))
 
   const lowItems = products.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   const outItems = products.filter((p: any) => Number(p.stock) <= 0)
 
-  const fmtDate = mode === 'all' ? 'All Time' : new Date(targetDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const fmtDate = mode === 'all' ? 'All Time' : new Date(targetDate + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   if (checking) {
     return (
@@ -156,28 +172,30 @@ export default function StockReport() {
         .tab { cursor:pointer; } .tab.active { background:#0f172a !important; color:#fff !important; }
         .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
         .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+        .guide-step { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #f1f5f9; }
+        .guide-num { background:#0f172a; color:#fff; width:26px; height:26px; min-width:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:bold; }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .top-stats { grid-template-columns: repeat(4,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; } }
       `}</style>
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Report - {shopName}</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Which Item Sold How Much - Cash + Credit Bill se - Old Collection, Cancel aur Return nahi gina</p>
+      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Kaunsa saaman kitna bika - Cash, UPI aur Udhaar bill se - Purana wasool bikri nahi hai, Cancel aur Return ghat jayega</p>
 
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <button onClick={() => setMode('today')} className={`tab ${mode === 'today' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>📅 Today</button>
         <button onClick={() => setMode('yesterday')} className={`tab ${mode === 'yesterday' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>⏪ Yesterday</button>
         <button onClick={() => setMode('custom')} className={`tab ${mode === 'custom' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>🗓️ Pick Date</button>
         <button onClick={() => setMode('all')} className={`tab ${mode === 'all' ? 'active' : ''}`} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>♾️ All Time</button>
-        {mode === 'custom' && <input type="date" value={customDate} onChange={e => setCustomDate(e.target.value)} className="input" style={{ width: 'auto' }} />}
+        {mode === 'custom' && <input type="date" value={customDate} max={aajIST()} onChange={e => setCustomDate(e.target.value)} className="input" style={{ width: 'auto' }} />}
       </div>
 
       <h2 style={{ margin: '16px 0 0', fontSize: 18 }}>🗓️ {fmtDate}</h2>
 
       <div className="top-stats">
-        <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Qty Sold</small><h2 style={{ margin: '4px 0 0' }}>{totalQtySold} pcs</h2><small style={{ color: '#64748b' }}>Cash + Credit Bill se</small></div>
-        <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Sale Revenue</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalRevenue}</h2><small style={{ color: '#64748b' }}>Cash ₹{cashRevenue} + Credit ₹{creditRevenue}</small></div>
-        <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Items Sold</small><h2 style={{ margin: '4px 0 0' }}>{soldItems.length} types</h2><small style={{ color: '#64748b' }}>Old Collection ₹{oldCollection} alag hai</small></div>
+        <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Qty Sold</small><h2 style={{ margin: '4px 0 0' }}>{totalQtySold}</h2><small style={{ color: '#64748b' }}>Cash + UPI + Udhaar, wapas aaya ghata ke</small></div>
+        <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Total Sale Revenue</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalRevenue.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash ₹{cashRevenue.toLocaleString('en-IN')} + UPI ₹{upiRevenue.toLocaleString('en-IN')} + Credit ₹{creditRevenue.toLocaleString('en-IN')}{cancelCredit + returnCredit - ultaCash > 0 ? ` - Cancel/Return ₹${(cancelCredit + returnCredit - ultaCash).toLocaleString('en-IN')}` : ''}</small></div>
+        <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Items Sold</small><h2 style={{ margin: '4px 0 0' }}>{soldItems.length} types</h2><small style={{ color: '#64748b' }}>Old Collection ₹{oldCollection.toLocaleString('en-IN')} alag hai</small></div>
         <a href="/products" style={{ textDecoration: 'none', background: lowItems.length + outItems.length > 0 ? '#dc2626' : '#0f172a', color: '#fff', padding: 16, borderRadius: 14, display: 'block' }}><small style={{ opacity: 0.9 }}>⚠️ Low / Out of Stock</small><h2 style={{ margin: '4px 0 0', color: '#fff' }}>{lowItems.length + outItems.length} Items → Manage →</h2></a>
       </div>
 
@@ -185,18 +203,46 @@ export default function StockReport() {
 
       <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 10px' }}>🔥 Sold Items - {mode === 'all' ? 'All Time' : mode === 'today' ? 'Today' : mode === 'yesterday' ? 'Yesterday' : customDate}</h3>
-        {filteredSold.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No sale on this date. Cash Bill / Credit Bill wali Entry hi yaha dikhegi, Payment Received, Cancel aur Return wali nahi.</p>}
+        {filteredSold.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Is din koi bikri nahi. Bill wali entry hi yaha dikhegi, purana wasool nahi. Cancel aur Return bikri se ghat jayega.</p>}
         {filteredSold.map((x: any, i: number) => {
           const prod = products.find((p: any) => p.name === x.name)
+          const unit = prod?.unit || 'pcs'
           return (
-            <div key={x.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <div><b>#{i + 1} {x.name}</b><br /><small style={{ color: '#64748b' }}>{x.bills} bills • Price ₹{prod?.price || '-'} • Cash {x.cashQty} pcs • Credit {x.creditQty} pcs</small></div>
-              <div style={{ textAlign: 'right' }}><b style={{ fontSize: 18, color: '#dc2626' }}>{x.qty} pcs sold</b><div style={{ fontSize: 11, color: '#64748b' }}>Remaining: {prod?.stock ?? '-'}</div></div>
+            <div key={x.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
+              <div><b>#{i + 1} {x.name}</b><br /><small style={{ color: '#64748b' }}>{x.bills} bills • Price ₹{prod?.price || '-'} • Cash {x.cashQty} {unit} • UPI {x.upiQty} {unit} • Credit {x.creditQty} {unit}{x.wapasQty > 0 ? ` • Wapas ${x.wapasQty} ${unit}` : ''}</small></div>
+              <div style={{ textAlign: 'right', flexShrink: 0 }}><b style={{ fontSize: 18, color: '#dc2626' }}>{Math.round(x.qty * 100) / 100} {unit} sold</b><div style={{ fontSize: 11, color: '#64748b' }}>Remaining: {prod?.stock ?? '-'} {prod ? unit : ''}</div></div>
             </div>
           )
         })}
       </div>
       <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 12, textAlign: 'center' }}>Stock List is managed in Add Stock Page. This page shows only Sales (Bill wali Entry).</p>
+
+      <button onClick={() => setShowGuide(!showGuide)} style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>
+        {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Report Kaise Padhe ▼'}
+      </button>
+
+      {showGuide && (
+        <div className="anim" style={{ background: '#fff', padding: 18, borderRadius: 14, marginTop: 12, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
+          <h2 style={{ margin: '0 0 4px' }}>📖 Stock Report - Complete User Guide</h2>
+          <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Kaunsa saaman kitna bika, ye yaha dikhta hai.</p>
+
+          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar se din chuno: <b>Today</b>, <b>Yesterday</b>, <b>Pick Date</b> se koi bhi tareekh, ya <b>All Time</b> se ab tak ka kul. Din India ke time se gina jata hai.</div></div>
+          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche list me sabse zyada bikne wala sabse upar hoga. Har saaman ke neeche likha hoga kitne bill me gaya, Cash kitna, UPI kitna, Udhaar kitna, aur ab kitna bacha hai.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Aadha paisa wala bill ek hi baar gina jayega.</b> Cash wala hissa aur udhaar wala hissa, dono me saaman likha hota hai, par ginti ek baar hogi.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Maal <b>wapas</b> aaya ya bill <b>cancel</b> hua toh ginti aur bikri dono ghat jayegi. Saaman ke neeche <b>Wapas</b> likha aayega.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purana udhaar wasool</b> bikri nahi hai, isliye is report me nahi gina jata. Upar alag se likha aayega kitna wasool hua.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar laal dabba batata hai kitna saaman <b>kam ya khatam</b> hai. Use dabane se Stock page khul jayega.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Saaman ka naam badal diya hai toh purane bill me purana naam hi dikhega, kyunki bill par wahi likha tha.</div></div>
+
+          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
+            <b style={{ fontSize: 14 }}>⚠️ Do baat yaad rakho</b>
+            <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
+              1. Ye report <b>bill par likhe naam</b> se banti hai. Bina bill becha maal yaha nahi dikhega.<br />
+              2. Stock badalna hai toh <b>Stock page</b> se karo, ye page sirf dikhata hai.
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
