@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
 
@@ -27,6 +27,13 @@ const CATEGORIES = [
 const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
 const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
 
+// ⭐ NAYA - Pichhla mahina nikaalne ke liye
+function prevMonthOf(m: string) {
+  const d = new Date(m + '-01')
+  d.setMonth(d.getMonth() - 1)
+  return d.toISOString().slice(0, 7)
+}
+
 export default function Profit() {
   const [ledger, setLedger] = useState<any[]>([])
   const [expenses, setExpenses] = useState<any[]>([])
@@ -38,18 +45,13 @@ export default function Profit() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
-  const [openingStock, setOpeningStock] = useState('')
-  const [closingStock, setClosingStock] = useState('')
-  // ⭐ NAYA - Database me jo save hai wo alag rakho, taaki pata chale badlaav save hua ya nahi
-  const [savedOpening, setSavedOpening] = useState('')
-  const [savedClosing, setSavedClosing] = useState('')
-  const [stockSaving, setStockSaving] = useState(false)
   const [autoStock, setAutoStock] = useState<number | null>(null)
   const [binaBuyPrice, setBinaBuyPrice] = useState(0)
   const [valuations, setValuations] = useState<any[]>([])
-  const [stockSaved, setStockSaved] = useState(false)
   const [supplierPaid, setSupplierPaid] = useState<any[]>([])
   const [purchaseRows, setPurchaseRows] = useState<any[]>([])
+  const [showGuide, setShowGuide] = useState(false)
+  const lastAutoSaved = useRef('')
 
   async function load() {
     const chk: any = await checkFeature('profit')
@@ -79,7 +81,7 @@ export default function Profit() {
 
     try {
       const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId)
-      if (p && p.length) {
+      if (p) {
         let binaDaam = 0
         const total = p.reduce((sum: number, x: any) => {
           const qty = Number(x.stock || 0)
@@ -88,59 +90,43 @@ export default function Profit() {
           return sum + qty * cost
         }, 0)
         setBinaBuyPrice(binaDaam)
-        if (total > 0) setAutoStock(Math.round(total))
-        else setAutoStock(null)
+        setAutoStock(Math.round(total))
       }
     } catch (err) { }
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ Database se is mahine ki stock keemat dabbe me bhar do
+  // ⭐ NAYA - Pada maal apne aap save hota rahega
+  // Mahina badalne par pichhle mahine wali line waisi hi reh jayegi, wahi uska bacha maal hai
   useEffect(() => {
-    const found = valuations.find((x: any) => x.month === month)
-    const op = found ? String(found.opening_stock ?? '') : ''
-    const cl = found ? String(found.closing_stock ?? '') : ''
-    setOpeningStock(op); setClosingStock(cl)
-    setSavedOpening(op); setSavedClosing(cl)
-  }, [month, valuations])
-
-  // ⭐ BADLA - Ab har akshar par save nahi hoga, button dabane par hoga
-  // ⭐ Dono khane khaali karke save kiya toh line hi hat jayegi
-  async function saveStock() {
-    if (stockSaving) return
+    if (autoStock === null) return
     const shopId = getCurrentShopId()
     if (!shopId) return
-    setStockSaving(true)
-    try {
-      if (openingStock.trim() === '' && closingStock.trim() === '') {
-        const { error } = await supabase.from('stock_valuations').delete().eq('shop_id', shopId).eq('month', month)
-        if (error) { alert('Stock saaf nahi hua: ' + error.message); return }
-        setValuations(prev => prev.filter((x: any) => x.month !== month))
-        setSavedOpening(''); setSavedClosing('')
-      } else {
-        const { data: { user } } = await supabase.auth.getUser()
-        const row = {
-          shop_id: shopId,
-          owner_id: user?.id,
-          month,
-          opening_stock: Number(openingStock) || 0,
-          closing_stock: Number(closingStock) || 0,
-          updated_at: new Date().toISOString(),
-        }
-        const { error } = await supabase.from('stock_valuations').upsert(row, { onConflict: 'shop_id,month' })
-        if (error) { alert('Stock save nahi hua: ' + error.message); return }
-        setValuations(prev => [...prev.filter((x: any) => x.month !== month), row])
-        setSavedOpening(String(row.opening_stock)); setSavedClosing(String(row.closing_stock))
-        setOpeningStock(String(row.opening_stock)); setClosingStock(String(row.closing_stock))
-      }
-      setStockSaved(true)
-      setTimeout(() => setStockSaved(false), 2500)
-    } finally {
-      setStockSaving(false)
+    const curMonth = new Date().toISOString().slice(0, 7)
+    const prevRow = valuations.find((x: any) => x.month === prevMonthOf(curMonth))
+    const openingNow = prevRow ? Number(prevRow.closing_stock) || 0 : 0
+    const key = `${curMonth}-${openingNow}-${autoStock}`
+    if (lastAutoSaved.current === key) return
+    const existing = valuations.find((x: any) => x.month === curMonth)
+    if (existing && Number(existing.closing_stock) === autoStock && Number(existing.opening_stock) === openingNow) {
+      lastAutoSaved.current = key
+      return
     }
-  }
-
-  const stockBadlaHai = openingStock !== savedOpening || closingStock !== savedClosing
+    lastAutoSaved.current = key
+    ;(async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      const row = {
+        shop_id: shopId,
+        owner_id: user?.id,
+        month: curMonth,
+        opening_stock: openingNow,
+        closing_stock: autoStock,
+        updated_at: new Date().toISOString(),
+      }
+      const { error } = await supabase.from('stock_valuations').upsert(row, { onConflict: 'shop_id,month' })
+      if (!error) setValuations(prev => [...prev.filter((x: any) => x.month !== curMonth), row])
+    })()
+  }, [autoStock, valuations])
 
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
@@ -169,9 +155,16 @@ export default function Profit() {
   const supplierDue = Math.max(supplierPurchaseAmt - paidAtPurchase - paidLater, 0)
   const asalPaidOut = purchasePaidOut + operatingExp + drawing
 
-  const opening = Number(openingStock) || 0
-  const closing = closingStock === '' ? 0 : Number(closingStock) || 0
-  const stockFilled = openingStock !== '' || closingStock !== ''
+  // ⭐ BADLA - Sab automatic, haath se kuch nahi bharna
+  const currentMonth = new Date().toISOString().slice(0, 7)
+  const isCurrentMonth = month === currentMonth
+  const prevVal = valuations.find((x: any) => x.month === prevMonthOf(month))
+  const thisVal = valuations.find((x: any) => x.month === month)
+  // Shuruaat ka maal = pichhle mahine ka bacha maal, apne aap
+  const opening = prevVal ? Number(prevVal.closing_stock) || 0 : (Number(thisVal?.opening_stock) || 0)
+  // Chal raha mahina hai toh abhi ke stock se apne aap, purana mahina hai toh save wala
+  const closing = isCurrentMonth && autoStock !== null ? autoStock : (Number(thisVal?.closing_stock) || 0)
+  const stockAuto = isCurrentMonth && autoStock !== null
 
   const cogs = opening + purchase - closing
   const grossProfit = totalSales - cogs
@@ -191,8 +184,9 @@ export default function Profit() {
     const pur = exps.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const ope = exps.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const found = valuations.find((x: any) => x.month === m)
-    const op = Number(found?.opening_stock) || 0
-    const cl = Number(found?.closing_stock) || 0
+    const prevFound = valuations.find((x: any) => x.month === prevMonthOf(m))
+    const op = prevFound ? Number(prevFound.closing_stock) || 0 : (Number(found?.opening_stock) || 0)
+    const cl = m === currentMonth && autoStock !== null ? autoStock : (Number(found?.closing_stock) || 0)
     return { sales, pur, ope, profit: sales - (op + pur - cl) - ope }
   }
 
@@ -234,7 +228,7 @@ export default function Profit() {
       return [new Date(r.created_at).toLocaleDateString('en-IN'), type, `"${(r.note || '').replace(/"/g, '')}"`, r.amount].join(',')
     })
     const expLines = monthExp.map((e: any) => [new Date(e.created_at).toLocaleDateString('en-IN'), isPurchase(e.category) ? 'Purchase' : `Expense - ${e.category}`, `"${e.title.replace(/"/g, '')}"`, -Number(e.amount)].join(','))
-    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `Credit Sales,${creditSales}`, `Total Sales,${totalSales}`, `Opening Stock,${opening}`, `Purchase,${purchase}`, `Closing Stock,${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Owner Drawing,${drawing}`, `Supplier Paid,${purchasePaidOut}`, `Supplier Due,${supplierDue}`, `Net Cash,${netCash}`]
+    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `Credit Sales,${creditSales}`, `Total Sales,${totalSales}`, `Opening Stock (Automatic),${opening}`, `Purchase,${purchase}`, `Closing Stock (Automatic),${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Owner Drawing,${drawing}`, `Supplier Paid,${purchasePaidOut}`, `Supplier Due,${supplierDue}`, `Net Cash,${netCash}`]
     const csv = [header.join(','), ...bizLines, ...expLines, '', ...summary].join('\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -245,7 +239,7 @@ export default function Profit() {
   }
 
   async function shareProfit() {
-    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + Credit ₹${creditSales})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPurana Udhaar Wasool: ₹${oldCollection}\nSupplier ko Dena Bacha: ₹${supplierDue}\nGalla me Bacha: ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
+    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + Credit ₹${creditSales})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPada Maal: ₹${closing}\nPurana Udhaar Wasool: ₹${oldCollection}\nSupplier ko Dena Bacha: ₹${supplierDue}\nGalla me Bacha: ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
     if (navigator.share) { try { await navigator.share({ title: 'Monthly Profit Report', text: msg }); return } catch (e) { } }
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -280,13 +274,13 @@ export default function Profit() {
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; font-family:system-ui; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
-        @keyframes pulseBtn { 0%,100% { box-shadow:0 0 0 0 rgba(22,163,74,0.45); } 50% { box-shadow:0 0 0 8px rgba(22,163,74,0); } }
         .anim { animation: fadeUp 0.4s ease; }
-        .save-pulse { animation: pulseBtn 1.6s ease-in-out infinite; }
         .input { width:100%; padding:12px; border-radius:10px; border:1px solid #ddd; outline:none; font-size:14px; background:#fff; }
         .top-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
         .layout { display:grid; grid-template-columns:1fr; gap:14px; margin-top:14px; }
         .action-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+        .guide-step { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #f1f5f9; }
+        .guide-num { background:#16a34a; color:#fff; width:26px; height:26px; min-width:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:bold; }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .top-stats { grid-template-columns: repeat(4,1fr); } .action-grid { grid-template-columns: repeat(4,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1fr; align-items:start; } }
         @media print { body * { visibility: hidden; } .print-area, .print-area * { visibility: visible; } .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; background: #fff; } .no-print { display: none !important; } }
@@ -297,7 +291,7 @@ export default function Profit() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>💰 Monthly Profit - {shopName}</h1>
-            <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Asli Profit = Sale - Beche Maal ki Laagat - Kharcha</p>
+            <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Sab automatic hai, kuch bharna nahi hai</p>
           </div>
           <input type="month" value={month} onChange={e => setMonth(e.target.value)} className="input" style={{ width: 'auto' }} />
         </div>
@@ -307,45 +301,34 @@ export default function Profit() {
           <h1 style={{ margin: '6px 0 2px', fontSize: 42 }}>₹{profit.toLocaleString('en-IN')}</h1>
           <p style={{ margin: 0, opacity: 0.92, fontSize: 13 }}>{profit >= 0 ? '✅ In Profit' : '⚠️ In Loss'} • Margin {margin}% • Gross Profit ₹{grossProfit.toLocaleString('en-IN')} ({grossMargin}%)</p>
           <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.88 }}>Sale ₹{totalSales.toLocaleString('en-IN')} - Laagat ₹{cogs.toLocaleString('en-IN')} - Kharcha ₹{operatingExp.toLocaleString('en-IN')}</p>
-          {!stockFilled && <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>⚠️ Neeche Stock ki keemat bhar do, tabhi profit ekdam sahi hoga. Bina bhare saara kharida maal becha hua maan liya gaya hai.</p>}
-          {stockBadlaHai && <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>✏️ Stock keemat badli hai par save nahi hui hai. Neeche 💾 Save dabao, warna refresh par purani wapas aa jayegi.</p>}
+          <p style={{ margin: '10px 0 0', fontSize: 12.5, background: 'rgba(0,0,0,0.25)', padding: '8px 10px', borderRadius: 9 }}>
+            {stockAuto ? `⚡ Pada maal ₹${closing.toLocaleString('en-IN')} app ne khud nikala hai, kuch bharna nahi hai` : '📅 Ye purana mahina hai, iska bacha maal save wale hisaab se liya gaya hai'}
+          </p>
         </div>
 
-        <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
-          <b style={{ fontSize: 15 }}>📦 Stock ki Keemat - Sahi Profit ke liye jaruri</b>
-          <p style={{ margin: '5px 0 12px', fontSize: 12.5, color: '#92400e', lineHeight: 1.55 }}>
-            Mahine ki <b>shuruaat</b> me dukaan me kitne ka maal tha, aur mahine ke <b>aakhir</b> me kitne ka bacha. Keemat kharid wale daam par ginna, bechne wale par nahi.
-            {autoStock !== null && <> Abhi app ke hisaab se dukaan me lagbhag <b>₹{autoStock.toLocaleString('en-IN')}</b> ka maal hai, kharid daam par gina hua.</>}
-            {binaBuyPrice > 0 && <> ⚠️ <b>{binaBuyPrice} saaman ka kharid daam (buy_price) bhara hi nahi hai</b>, wo is keemat me gina nahi gaya hai. Asli keemat isse zyada hogi. Stock page se kharid daam bhar do.</>}
+        {/* ⭐ BADLA - Peela manual dabba gaya, hara automatic dabba aaya */}
+        <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14, marginTop: 12 }}>
+          <b style={{ fontSize: 15 }}>⚡ Stock ki Keemat - Apne Aap</b>
+          <p style={{ margin: '5px 0 10px', fontSize: 12.5, color: '#166534', lineHeight: 1.6 }}>
+            Kuch bharna nahi hai. App stock aur kharid daam se khud nikaal raha hai, aur khud save bhi kar raha hai taaki mahina badalne par purana hisaab bach jaye.
+            {binaBuyPrice > 0 && <> ⚠️ <b>{binaBuyPrice} saaman ka kharid daam bhara nahi hai</b>, wo keemat me gina nahi gaya. Stock page se bhar do, munafa aur sahi ho jayega.</>}
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div>
-              <small style={{ color: '#92400e', fontWeight: 'bold' }}>Shuruaat ka Stock ₹</small>
-              <input className="input" type="number" placeholder="Ex: 80000" value={openingStock} onChange={e => setOpeningStock(e.target.value)} style={{ marginTop: 4, borderColor: openingStock !== savedOpening ? '#f59e0b' : '#ddd' }} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, textAlign: 'center' }}>
+            <div style={{ background: '#fff', padding: 12, borderRadius: 10 }}>
+              <small style={{ color: '#64748b' }}>Shuruaat ka Stock</small>
+              <div style={{ fontSize: 20, fontWeight: 'bold' }}>₹{opening.toLocaleString('en-IN')}</div>
+              <small style={{ color: '#94a3b8' }}>{prevVal ? 'Pichhle mahine se apne aap' : 'Pehla mahina, isliye 0'}</small>
             </div>
-            <div>
-              <small style={{ color: '#92400e', fontWeight: 'bold' }}>Aakhir ka Bacha Stock ₹</small>
-              <input className="input" type="number" placeholder="Ex: 65000" value={closingStock} onChange={e => setClosingStock(e.target.value)} style={{ marginTop: 4, borderColor: closingStock !== savedClosing ? '#f59e0b' : '#ddd' }} />
+            <div style={{ background: '#fff', padding: 12, borderRadius: 10 }}>
+              <small style={{ color: '#64748b' }}>{isCurrentMonth ? 'Abhi Pada Maal' : 'Mahine ke Aakhir ka Maal'}</small>
+              <div style={{ fontSize: 20, fontWeight: 'bold', color: '#16a34a' }}>₹{closing.toLocaleString('en-IN')}</div>
+              <small style={{ color: '#94a3b8' }}>{stockAuto ? 'Stock se apne aap nikala' : 'Save wale hisaab se'}</small>
             </div>
           </div>
-
-          {autoStock !== null && (
-            <button onClick={() => setClosingStock(String(autoStock))} style={{ width: '100%', marginTop: 10, background: '#f59e0b', color: '#fff', padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>
-              ⚡ Aakhir ka Stock khane me bhar do - ₹{autoStock.toLocaleString('en-IN')}
-            </button>
-          )}
-          {autoStock === null && binaBuyPrice > 0 && (
-            <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Kisi saaman ka kharid daam bhara hi nahi hai, isliye apne aap keemat nahi nikal sakti. Upar haath se likh do, ya Stock page se kharid daam bhar do.</p>
-          )}
-
-          <button onClick={saveStock} disabled={stockSaving || !stockBadlaHai} className={stockBadlaHai && !stockSaving ? 'save-pulse' : ''} style={{ width: '100%', marginTop: 10, background: stockBadlaHai ? '#16a34a' : '#e2e8f0', color: stockBadlaHai ? '#fff' : '#64748b', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: stockBadlaHai ? 'pointer' : 'default', fontSize: 14, opacity: stockSaving ? 0.6 : 1 }}>
-            {stockSaving ? '⏳ Save ho raha hai...' : stockBadlaHai ? '💾 Stock Keemat Save Karo' : '✅ Stock Keemat Save Hai'}
-          </button>
-          {stockBadlaHai && !stockSaving && (
-            <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Badlaav abhi save nahi hua hai. Save dabaye bina page band ya refresh kiya toh purani keemat wapas aa jayegi. Dono khane khaali karke save karoge toh is mahine ki keemat saaf ho jayegi.</p>
-          )}
-          {stockSaved && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#16a34a', fontWeight: 'bold' }}>✅ Database me save ho gaya, ab refresh par bhi yahi rahega</p>}
-          <p style={{ margin: '10px 0 0', fontSize: 12, color: '#92400e' }}>Laagat = {opening.toLocaleString('en-IN')} + {purchase.toLocaleString('en-IN')} - {closing.toLocaleString('en-IN')} = <b>₹{cogs.toLocaleString('en-IN')}</b></p>
+          <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#166534', lineHeight: 1.7 }}>
+            Laagat = {opening.toLocaleString('en-IN')} + {purchase.toLocaleString('en-IN')} - {closing.toLocaleString('en-IN')} = <b>₹{cogs.toLocaleString('en-IN')}</b>
+            <br />Munafa = Bikri {totalSales.toLocaleString('en-IN')} - Laagat {cogs.toLocaleString('en-IN')} - Kharcha {operatingExp.toLocaleString('en-IN')} = <b>₹{profit.toLocaleString('en-IN')}</b>
+          </p>
         </div>
 
         <div className="top-stats">
@@ -386,9 +369,9 @@ export default function Profit() {
           {row('💵 Cash Sales', cashSales)}
           {row('🔴 Credit Sales (Udhaar)', creditSales)}
           {row('🧾 Total Sales', totalSales, '#16a34a', true)}
-          {row('📦 Shuruaat ka Stock', opening)}
+          {row('📦 Shuruaat ka Stock (Automatic)', opening)}
           {row('➕ Maal Kharida (Purchase)', purchase)}
-          {row('➖ Aakhir ka Bacha Stock', -closing)}
+          {row('➖ Bacha Maal (Automatic)', -closing)}
           {row('🏷️ Beche Maal ki Laagat', cogs, '#7c3aed', true)}
           {row(`📈 Gross Profit (${grossMargin}%)`, grossProfit, grossProfit >= 0 ? '#16a34a' : '#dc2626', true)}
           {row('💸 Asli Kharcha', -operatingExp, '#ea580c')}
@@ -426,10 +409,42 @@ export default function Profit() {
                 <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>🟢 Sale ₹{m.sales.toLocaleString('en-IN')} • 🟠 Purchase+Kharcha ₹{(m.pur + m.ope).toLocaleString('en-IN')}</div>
               </div>
             ))}
-            <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.6 }}>Profit = Sale - (Shuruaat Stock + Purchase - Aakhir Stock) - Kharcha. Purana udhaar wasool aur ghar ke liye nikala paisa profit me nahi gina jata. Galla me Supplier ko sirf utna katega jitna asal me diya hai.</p>
+            <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.6 }}>Profit = Sale - (Shuruaat Stock + Purchase - Bacha Maal) - Kharcha. Stock ki keemat app khud nikaalta aur save karta hai. Purana udhaar wasool aur ghar ke liye nikala paisa profit me nahi gina jata.</p>
           </div>
         </div>
       </div>
+
+      {/* ⭐ NAYA - User Guide */}
+      <button onClick={() => setShowGuide(!showGuide)} className="no-print" style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>
+        {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Munafa Kaise Nikalta Hai ▼'}
+      </button>
+
+      {showGuide && (
+        <div className="anim no-print" style={{ background: '#fff', padding: 18, borderRadius: 14, marginTop: 12, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
+          <h2 style={{ margin: '0 0 4px' }}>📖 Profit - Complete User Guide</h2>
+          <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Ye page batata hai dukaan asal me kitna kama rahi hai. Sab automatic hai.</p>
+
+          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kuch bharna nahi hai.</b> Pada maal app stock aur kharid daam se khud nikaalta hai. Bill kat-te hi stock ghat-ta hai aur munafa apne aap badal jata hai. Pehle jo peela dabba haath se bharna padta tha, wo gaya.</div></div>
+          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Formula:</b> Munafa = Bikri - Laagat - Kharcha. Aur Laagat = Shuruaat ka maal + Kharida maal - Bacha maal. Upar hare dabbe me poora hisaab likha dikhega.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Misaal:</b> 10 kilo ₹80 me kharida, 1 kilo ₹100 me becha. Bikri 100, kharid 800, bacha maal 720. Laagat = 0 + 800 - 720 = 80. Munafa = 100 - 80 = <b>₹20</b>. Wahi jo ek kilo par bacha. Matlab per kilo wala hisaab aur dukaan wala hisaab ek hi baat hai.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kharid daam zaroor bharo.</b> Jis saaman ka kharid daam Stock page par nahi bhara, wo pade maal me gina nahi jayega aur munafa kam dikhega. Upar chetaavni aayegi ki kitne saaman ka daam bacha hai.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purchase kharcha nahi hai.</b> Maal kharidna stock me jata hai, jab bikta hai tab laagat me kat-ta hai. Kiraya, bijli, tankhwah asal kharcha hai, wo munafe me se kat-ta hai. Isliye kharcha dalte waqt sahi category chuno.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ghar ke liye nikala paisa</b> munafe me nahi kat-ta, sirf galla kam dikhta hai. <b>Purana udhaar wasool</b> bhi munafa nahi hai, wo pehle ki bikri ka paisa hai, munafa usi mahine me gin liya gaya tha jab bill kata tha.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa aur galla alag hai.</b> Munafa kagaz par bachat hai, galla jeb me paisa. Udhaar becha toh munafa badhega par galla nahi. Supplier ko dena bacha hai toh galla zyada dikhega, par wo paisa tumhara nahi hai.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purane mahine ka hisaab kaise bachta hai:</b> app pada maal khud save karta rehta hai. Mahina badalte hi pichhle mahine wali keemat waisi hi reh jati hai, wahi uska bacha maal hai, aur naye mahine ki shuruaat usi se apne aap aa jati hai. Bas mahine ke aakhir me ek baar ye page khol lena, taaki aakhri wala maal save ho jaye.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Upar mahina badal ke</b> purana hisaab dekh sakte ho. Neeche pichhle 6 mahine ka graph hai, hari patti bikri aur narangi patti kharid aur kharcha.</div></div>
+          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>CSV, Print aur Share</b> se report bhej sakte ho. Usme bhi stock ki keemat automatic wali hi jayegi.</div></div>
+
+          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
+            <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
+            <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
+              1. Har saaman ka <b>kharid daam</b> Stock page par bharo, bina iske munafa andaza hai.<br />
+              2. Kharcha dalte waqt <b>sahi category</b> chuno, Purchase aur kharcha alag hai.<br />
+              3. Mahine ke aakhir me ek baar ye page <b>khol lena</b>, taaki bacha maal save ho jaye.
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
