@@ -193,7 +193,8 @@ export default function Ledger() {
   }
 
   const selBal = selected ? balance(selected.id) : null
-    return (
+
+  return (
     <div className="page-wrap">
       <style>{`
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
