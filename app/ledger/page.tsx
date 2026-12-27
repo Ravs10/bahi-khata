@@ -43,7 +43,6 @@ export default function Ledger() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ BADLA - UPI alag, Cash alag
   function isUpiBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && (r.note || '').toLowerCase().includes('upi') }
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && !(r.note || '').toLowerCase().includes('upi') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
@@ -61,7 +60,6 @@ export default function Ledger() {
     return { udhaar, jama, cashSales, upiSales, paidSales: cashSales + upiSales, baki: udhaar - jama, rows }
   }
 
-  // ⭐ NAYA - Note me "bill" likha toh app use bikri maan lega, isliye roko
   function noteTheekHai(note: string) {
     if ((note || '').toLowerCase().includes('bill')) {
       alert('⚠️ Note me "bill" shabd mat likho.\n\nApp bill wali line ko bikri maan leta hai, isse Profit galat ho jayega. "Maal diya" ya "Paisa mila" jaisa kuch likh do.')
@@ -116,7 +114,6 @@ export default function Ledger() {
     } finally { setBusy(false) }
   }
 
-  // ⭐ BADLA - Bill wali line yaha se delete nahi hogi
   async function delEntry(r: any) {
     if (busy) return
     if (isProtected(r)) return alert('⚠️ Ye bill wali line hai, yaha se delete nahi hogi.\n\nYaha se hataya toh Profit ki bikri badal jayegi par stock wapas nahi hoga. Maal wapas aaya hai ya bill galat kata hai toh Billing page se karo.')
@@ -317,8 +314,8 @@ export default function Ledger() {
                   <button onClick={() => setHistoryFilter('udhaar')} className="small-btn" style={{ background: historyFilter === 'udhaar' ? '#dc2626' : '#f1f5f9', color: historyFilter === 'udhaar' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>Udhaar</button>
                   <button onClick={() => setHistoryFilter('jama')} className="small-btn" style={{ background: historyFilter === 'jama' ? '#16a34a' : '#f1f5f9', color: historyFilter === 'jama' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>Jama</button>
                 </div>
-              </div
-                              {selHistory.map((r: any) => {
+              </div>
+              {selHistory.map((r: any) => {
                 const cash = isCashBill(r)
                 const upi = isUpiBill(r)
                 const cred = isCreditBill(r)
@@ -368,7 +365,6 @@ export default function Ledger() {
         </div>
       </div>
 
-      {/* ⭐ NAYA - User Guide */}
       <button onClick={() => setShowGuide(!showGuide)} style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>
         {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Udhaar Ka Hisaab Samjho ▼'}
       </button>
