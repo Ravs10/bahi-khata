@@ -321,6 +321,8 @@ export default function Products() {
   // ⭐ NAYA - Kharid daam par keemat, aur kitno ka daam nahi bhara
   const buyValue = list.reduce((a: number, b: any) => a + Number(b.buy_price || 0) * Number(b.stock), 0)
   const binaBuyPrice = list.filter((p: any) => Number(p.stock) > 0 && !Number(p.buy_price)).length
+  // ⭐ NAYA - Bache hue poore stock par kul sambhavit munafa
+  const kulStockMunafa = list.reduce((a: number, b: any) => a + (Number(b.buy_price) ? (Number(b.price) - Number(b.buy_price)) * Number(b.stock) : 0), 0)
   const lowList = list.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   const outList = list.filter((p: any) => Number(p.stock) <= 0)
   const okList = list.filter((p: any) => Number(p.stock) > 5)
@@ -404,7 +406,12 @@ export default function Products() {
 
       <div className="top-stats">
         <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Items</small><h2 style={{ margin: '4px 0 0' }}>{list.length}</h2></div>
-        <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Stock Value (Bechne Par)</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalValue}</h2><small style={{ color: '#64748b' }}>Kharid par ₹{buyValue}{binaBuyPrice > 0 ? ` • ⚠️ ${binaBuyPrice} ka kharid daam nahi bhara` : ''}</small></div>
+        <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Stock Value (Bechne Par)</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalValue}</h2><small style={{ color: '#64748b' }}>Kharid par ₹{buyValue}{binaBuyPrice > 0 ? ` • ⚠️ ${binaBuyPrice} ka kharid daam nahi bhara` : ''}</small>
+          {/* ⭐ NAYA - Kul stock munafa */}
+          <div style={{ fontSize: 12.5, fontWeight: 'bold', marginTop: 3, color: kulStockMunafa >= 0 ? '#16a34a' : '#dc2626' }}>
+            💰 Poora stock bikne par munafa ₹{kulStockMunafa}
+          </div>
+        </div>
         <div className="anim" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: 14, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>🔴 Low + Out</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>{lowList.length + outList.length}</h2></div>
         <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 14, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>✅ OK Stock</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>{okList.length}</h2><small style={{ color: '#64748b' }}>🏷️ Barcode wale: {barcodeWale} / {list.length}</small></div>
       </div>
@@ -623,7 +630,9 @@ export default function Products() {
                       </div>
                       {editPrice && editBuyPrice && (
                         <small style={{ color: Number(editPrice) >= Number(editBuyPrice) ? '#16a34a' : '#dc2626', fontWeight: 'bold' }}>
-                          {Number(editPrice) >= Number(editBuyPrice) ? `💰 Ek ${editUnit} par munafa ₹${Number(editPrice) - Number(editBuyPrice)}` : `⚠️ Ek ${editUnit} par ghata ₹${Number(editBuyPrice) - Number(editPrice)}`}
+                          {Number(editPrice) >= Number(editBuyPrice)
+                            ? `💰 Ek ${editUnit} par munafa ₹${Number(editPrice) - Number(editBuyPrice)}${Number(editPrice) > 0 ? ` (${Math.round(((Number(editPrice) - Number(editBuyPrice)) / Number(editPrice)) * 100)}%)` : ''}`
+                            : `⚠️ Ek ${editUnit} par ghata ₹${Number(editBuyPrice) - Number(editPrice)}`}
                         </small>
                       )}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -647,8 +656,11 @@ export default function Products() {
                         <div>
                           <b style={{ fontSize: 16 }}>📦 {p.name}</b>
                           <div style={{ fontSize: 13, color: '#dc2626', fontWeight: 'bold' }}>₹{p.price} / {p.unit || 'pcs'} • Value ₹{Number(p.price) * Number(p.stock)}</div>
+                          {/* ⭐ CHANGED - Percent aur kul stock munafa bhi */}
                           <div style={{ fontSize: 11.5, marginTop: 2, color: munafa === null ? '#d97706' : munafa >= 0 ? '#16a34a' : '#dc2626', fontWeight: 'bold' }}>
-                            {munafa === null ? '⚠️ Kharid daam nahi bhara' : `Kharid ₹${p.buy_price} • Munafa ₹${munafa} / ${p.unit || 'pcs'}`}
+                            {munafa === null
+                              ? '⚠️ Kharid daam nahi bhara, munafa nahi niklega'
+                              : `Kharid ₹${p.buy_price} • Munafa ₹${munafa} / ${p.unit || 'pcs'}${Number(p.price) > 0 ? ` (${Math.round((munafa / Number(p.price)) * 100)}%)` : ''} • Kul stock par ₹${munafa * Number(p.stock)}`}
                           </div>
                           <div style={{ fontSize: 11, color: p.barcode ? '#16a34a' : '#94a3b8', marginTop: 2 }}>{p.barcode ? `🏷️ Barcode: ${p.barcode}` : '🏷️ Barcode nahi hai'}</div>
                         </div>
@@ -693,6 +705,14 @@ export default function Products() {
           <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Stock Qty</b> aur uske bagal me <b>unit</b> chuno: packet wala saaman hai toh <b>packet</b> ya <b>pcs</b>, khula aata daal hai toh <b>kg</b>, tel doodh hai toh <b>litre</b>. Daam hamesha ek unit ka likhna. Unit card par dikhegi, jaise ₹45 / kg aur stock 10 kg.</div></div>
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>+ Add to Stock</b> dabao. Saaman list me aa jayega, card par kharid daam aur munafa bhi dikhega.</div></div>
 
+          {/* ⭐ NAYA - Munafa section */}
+          <div className="guide-head">💰 Munafa Apne Aap Niklega</div>
+          <div className="guide-step"><div className="guide-num buy-num">6A</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Tumhe kuch bharna nahi hai.</b> Bechne ka daam aur kharid daam bhara hai toh munafa app khud nikaal dega. Formula hai: <b>Munafa = Bechne ka daam - Kharid daam</b>. Jaise kharid ₹80 aur bechna ₹100, toh munafa ₹20 per kilo.</div></div>
+          <div className="guide-step"><div className="guide-num buy-num">6B</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Card par teen baat dikhegi: <b>ek unit ka munafa</b>, uska <b>percent</b>, aur <b>poore bache stock par kul munafa</b>. Percent bechne wale daam par nikla hai, ₹100 me ₹20 bacha matlab 20%.</div></div>
+          <div className="guide-step"><div className="guide-num buy-num">6C</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>Stock Value</b> wale dabbe me poori dukaan ke bache maal ka kul munafa dikhega. Ye tab ka hai jab poora stock bik jaye.</div></div>
+          <div className="guide-step"><div className="guide-num buy-num">6D</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek baat samajh lo:</b> yaha wala munafa bina kharche ka hai. Kiraya, bijli, mazdoori jaisa kharcha kisi ek kilo par baanta nahi ja sakta. Wo kharcha <b>Profit page</b> par kul munafe me se katega. Matlab yaha daam sahi hai ya nahi ye dekho, asal bachat Profit page par dekho.</div></div>
+          <div className="guide-step"><div className="guide-num buy-num">6E</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Kharid daam nahi bhara toh card par <b>⚠️ Kharid daam nahi bhara</b> aayega aur wo saaman kul munafe me gina nahi jayega. Munafa laal dikhe toh samjho ghate me bech rahe ho, daam badhao.</div></div>
+
           <div className="guide-head">🏷️ Barcode Bharna</div>
           <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Packet par peeche kaalee dhariyon wala <b>barcode</b> hota hai. <b>📷 Scan</b> dabao, camera khulega, barcode hari line ke saamne rakho, number apne aap bhar jayega.</div></div>
           <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek barcode sirf ek saaman ka hoga.</b> Wahi barcode dusre me bharoge toh app rok dega. Khule saaman ka barcode khaali chhod do.</div></div>
@@ -716,13 +736,15 @@ export default function Products() {
           <div className="guide-step"><div className="guide-num buy-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Profit:</b> kharid daam se stock ki keemat nikalti hai. Kharid daam nahi bhara toh wo saaman keemat me gina hi nahi jayega aur waha chetaavni aayegi.</div></div>
           <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Graahak ke udhaar par koi asar nahi.</b> Stock badalna ya transfer karna kisi ka hisaab nahi chhoota.</div></div>
 
+          {/* ⭐ CHANGED - Paanch baat yaad rakho */}
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-            <b style={{ fontSize: 14 }}>⚠️ Chaar baat yaad rakho</b>
+            <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
               1. <b>Kharid daam</b> har saaman ka bharo, bina iske munafa andaza hai, asal nahi.<br />
               2. Daam hamesha <b>ek unit</b> ka likho, poori bori ka nahi.<br />
               3. Transfer se pehle <b>dukaan ke naam</b> dekh lo, kaha se kaha ja raha hai.<br />
-              4. Manager ki request par maal <b>Owner ke approve</b> par hi hilega.
+              4. Manager ki request par maal <b>Owner ke approve</b> par hi hilega.<br />
+              5. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
             </div>
           </div>
         </div>
