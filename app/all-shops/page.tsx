@@ -117,6 +117,7 @@ export default function AllShops() {
     })
     return {
       ...s, color: colors[si % colors.length], cashSales, upiSales, creditSales, totalSales,
+      ulta: cashSales + upiSales + creditSales - totalSales,
       oldCollection, cashInHand, totalExpense, profit, monthProfit, stockValue, stockBuyValue,
       lowCount, supplierDue, pending, pendingCount,
       productCount: shopProducts.length, customerCount: shopCustomers.length,
@@ -137,6 +138,7 @@ export default function AllShops() {
     bills: add('bills'), low: add('lowCount'),
   }
   const paiseAaye = total.cashSales + total.upiSales + total.oldCollection
+  const ultaTotal = total.cashSales + total.upiSales + total.creditSales - total.sales
   const maxSales = Math.max(...perShop.map((s: any) => s.totalSales), 1)
   const maxProfit = Math.max(...perShop.map((s: any) => Math.abs(s.monthProfit)), 1)
   const splitTotal = Math.max(total.cashSales + total.upiSales + total.creditSales, 1)
@@ -157,7 +159,7 @@ export default function AllShops() {
   const maxTrend = Math.max(...trend.flatMap((m: any) => m.shops.map((x: any) => x.sale)), 1)
 
   function shareAll() {
-    const lines = perShop.map((s: any) => `🏪 ${s.shop_name}\nSale: ${rs(s.totalSales)} (Cash ${rs(s.cashSales)} + UPI ${rs(s.upiSales)} + Credit ${rs(s.creditSales)}) | Pending: ${rs(s.pending)} | Supplier Dena: ${rs(Math.max(s.supplierDue, 0))}${s.profit === null ? '' : ` | Profit: ${rs(s.profit)}`}`).join('\n\n')
+    const lines = perShop.map((s: any) => `🏪 ${s.shop_name}\nSale: ${rs(s.totalSales)} (Cash ${rs(s.cashSales)} + UPI ${rs(s.upiSales)} + Credit ${rs(s.creditSales)}${s.ulta !== 0 ? ` - Cancel/Return ${rs(s.ulta)}` : ''}) | Pending: ${rs(s.pending)} | Supplier Dena: ${rs(Math.max(s.supplierDue, 0))}${s.profit === null ? '' : ` | Profit: ${rs(s.profit)}`}`).join('\n\n')
     const msg = `👑 *${ownerDashboardTitle(ownerName, ownerEmail).toUpperCase()} - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ${rs(total.sales)} | Paise Aaye: ${rs(paiseAaye)} | Kharcha: ${rs(total.expense)} | Pending: ${rs(total.pending)} | Supplier Dena: ${rs(total.supplierDue)}${total.profit === null ? '' : ` | Profit: ${rs(total.profit)}`} | Cash In Hand: ${rs(total.cashInHand)}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -217,10 +219,10 @@ export default function AllShops() {
   )
 
   const cards = [
-    { icon: '💰', label: 'Total Sale', value: total.sales, color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0', sub: `Cash ${rs(total.cashSales)} • UPI ${rs(total.upiSales)} • Udhaar ${rs(total.creditSales)}` },
+    { icon: '💰', label: 'Total Sale', value: total.sales, color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0', sub: `Cash ${rs(total.cashSales)} • UPI ${rs(total.upiSales)} • Udhaar ${rs(total.creditSales)}${ultaTotal !== 0 ? ` • Cancel/Return -${rs(ultaTotal)}` : ''}` },
     { icon: '💵', label: 'Paise Aaye', value: paiseAaye, color: '#0284c7', bg: '#f0f9ff', border: '#bae6fd', sub: `Cash + UPI + Purana Udhaar ${rs(total.oldCollection)}` },
     { icon: '🧾', label: 'Kharcha', value: total.expense, color: '#dc2626', bg: '#fef2f2', border: '#fecaca', sub: 'Kiraya, bijli, tankhwah sab' },
-    { icon: total.profit !== null && total.profit < 0 ? '📉' : '📈', label: 'Profit', value: total.profit, raw: total.profit === null ? 'Mahine par' : undefined, color: total.profit === null ? '#64748b' : total.profit >= 0 ? '#7c3aed' : '#dc2626', bg: total.profit !== null && total.profit < 0 ? '#fef2f2' : '#f5f3ff', border: total.profit !== null && total.profit < 0 ? '#fecaca' : '#ddd6fe', sub: total.profit === null ? '📆 This Month dabao' : 'Bikri - Kharcha + Pada Maal' },
+    { icon: total.profit !== null && total.profit < 0 ? '📉' : '📈', label: 'Profit', value: total.profit, raw: total.profit === null ? 'Mahine par' : undefined, color: total.profit === null ? '#64748b' : total.profit >= 0 ? '#7c3aed' : '#dc2626', bg: total.profit !== null && total.profit < 0 ? '#fef2f2' : '#f5f3ff', border: total.profit !== null && total.profit < 0 ? '#fecaca' : '#ddd6fe', sub: total.profit === null ? '📆 This Month dabao' : total.stockBuyValue === 0 ? '⚠️ Kharid daam nahi bhara, munafa zyada dikh raha hai' : 'Bikri - Kharcha + Pada Maal' },
     { icon: '🔴', label: 'Total Pending', value: total.pending, color: '#dc2626', bg: '#fff7ed', border: '#fed7aa', sub: `${total.pendingCount} graahak se lena hai` },
     { icon: '🚚', label: 'Supplier Ko Dena', value: total.supplierDue, color: '#d97706', bg: '#fffbeb', border: '#fde68a', sub: 'Maal walo ka baki' },
     { icon: '📦', label: 'Stock Value', value: total.stockValue, color: '#0f766e', bg: '#f0fdfa', border: '#99f6e4', sub: `Kharid daam par ${rs(total.stockBuyValue)} • ${total.productCount} product${total.low > 0 ? ` • 🔴 ${total.low} low` : ''}` },
@@ -237,11 +239,11 @@ export default function AllShops() {
       'Khulte hi aaj ka haal dikhega. This Month se mahine ka aur All Time se ab tak ka. Graph bhi usi ke hisaab se badal jayega.',
       'Upar kaale dabbe me sab dukaan ka kul jod hai. Uske neeche aath dabbe hai. Upar ki kataar chune hue time ki hai: 💰 Total Sale, 💵 Paise Aaye, 🧾 Kharcha aur 📈 Profit. Neeche ki kataar kul haal hai jo tareekh se nahi badalta: 🔴 Total Pending, 🚚 Supplier Ko Dena, 📦 Stock Value aur 🧾 Bill Kate.',
       'Har dukaan ka apna rang hai, graph ke upar rang ke saath naam likha hai. Neeche har dukaan ki apni line hai, sabse zyada bikri wali sabse upar.',
-      'Chaar graph hai: bikri kaun aage, is mahine ka munafa, paisa kaha se aaya Cash UPI ya Udhaar, aur pichhle 6 mahine kaun badh raha hai kaun gir raha hai.',
-      'Sale me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. Paise Aaye me wohi paisa hai jo sach me haath me aaya: Cash, UPI aur purana udhaar jo wasoola.',
-      'Munafa sirf mahine par dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Aaj chuna hai toh dabbe me Mahine par likha aayega.',
+      'Chaar graph hai: bikri kaun aage, is mahine ka munafa, paisa kaha se aaya Cash UPI ya Udhaar, aur pichhle 6 mahine kaun badh raha hai kaun gir raha hai. Bar asali hisaab se banta hai, chhoti dukaan ka bar chhota hi dikhega.',
+      'Sale me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. Neeche wali line me Cancel/Return alag se likha hai taaki jod mil jaye. Paise Aaye me wohi paisa hai jo sach me haath me aaya.',
+      'Munafa sirf mahine par dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Kharid daam nahi bhara hai toh dabbe me chetaavni likhi aayegi.',
       'Pending graahako se lena hai aur Supplier Dena supplier ko dena hai. Dono har dukaan ke alag hai, mix nahi hota.',
-      'Cash In Hand me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai. Ye Bill Kate wale dabbe ke neeche likha hai. Stock Value bechne ke daam par hai, neeche kharid daam wala bhi likha hai.',
+      'Cash In Hand me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai. Ye Bill Kate wale dabbe ke neeche likha hai.',
     ]],
     ['💾 Backup, Trash Aur Restore', [
       'Har dukaan ke card par ⋮ dabao. Wahan ⬇️ Backup Lo hai. Poori dukaan ek file me utar jayegi: product, customer, bill, udhaar, kharcha, supplier, sab.',
@@ -332,7 +334,7 @@ export default function AllShops() {
           <div>
             <small style={{ opacity: 0.8 }}>TOTAL - {shops.length} Dukaan Milake - {range.label}</small>
             <h1 style={{ margin: '6px 0 2px', fontSize: 36 }}>{rs(total.sales)} <span style={{ fontSize: 16, opacity: 0.7 }}>Sale</span></h1>
-            <p style={{ margin: 0, fontSize: 13, opacity: 0.85 }}>Cash {rs(total.cashSales)} + UPI {rs(total.upiSales)} + Credit {rs(total.creditSales)} • Old Collection {rs(total.oldCollection)} • Cash In Hand {rs(total.cashInHand)}</p>
+            <p style={{ margin: 0, fontSize: 13, opacity: 0.85 }}>Cash {rs(total.cashSales)} + UPI {rs(total.upiSales)} + Credit {rs(total.creditSales)}{ultaTotal !== 0 ? ` - Cancel/Return ${rs(ultaTotal)}` : ''} • Old Collection {rs(total.oldCollection)} • Cash In Hand {rs(total.cashInHand)}</p>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: 13, opacity: 0.8 }}>{total.profit === null ? 'Munafa mahine par dikhega' : 'Net Profit (Pada Maal Ke Saath)'}</div>
@@ -342,7 +344,6 @@ export default function AllShops() {
         </div>
       </div>
 
-      {/* 📊 AATH DABBE */}
       <div className="stats-grid anim anim-3">
         {cards.map((c: any, i: number) => (
           <div key={c.label} className="stat slide-up" style={{ animationDelay: `${i * 0.05}s`, background: c.bg, border: `1px solid ${c.border}`, padding: 14, borderRadius: 14, minWidth: 0 }}>
@@ -372,7 +373,7 @@ export default function AllShops() {
                 <div key={s.id} style={{ marginBottom: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}><span style={{ fontWeight: 'bold' }}>{s.shop_name}</span><span>{rs(s.totalSales)}</span></div>
                   <div style={{ height: 20, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 4 }}>
-                    <div className="bar-anim" style={{ width: `${Math.max(0, (s.totalSales / maxSales) * 100)}%`, background: s.color, height: '100%', minWidth: s.totalSales > 0 ? 24 : 0 }}></div>
+                    <div className="bar-anim" style={{ width: `${Math.max(0, (s.totalSales / maxSales) * 100)}%`, background: s.color, height: '100%' }}></div>
                   </div>
                 </div>
               ))}
@@ -385,7 +386,7 @@ export default function AllShops() {
                 <div key={s.id} style={{ marginBottom: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}><span style={{ fontWeight: 'bold' }}>{s.shop_name}</span><span style={{ color: s.monthProfit >= 0 ? '#16a34a' : '#dc2626', fontWeight: 'bold' }}>{rs(s.monthProfit)}</span></div>
                   <div style={{ height: 20, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 4 }}>
-                    <div className="bar-anim" style={{ width: `${(Math.abs(s.monthProfit) / maxProfit) * 100}%`, background: s.monthProfit >= 0 ? s.color : '#dc2626', height: '100%', minWidth: s.monthProfit !== 0 ? 24 : 0 }}></div>
+                    <div className="bar-anim" style={{ width: `${(Math.abs(s.monthProfit) / maxProfit) * 100}%`, background: s.monthProfit >= 0 ? s.color : '#dc2626', height: '100%' }}></div>
                   </div>
                 </div>
               ))}
@@ -401,7 +402,7 @@ export default function AllShops() {
               </div>
               <div style={{ display: 'grid', gap: 6, marginTop: 12, fontSize: 13 }}>
                 {([['#16a34a', 'Cash', total.cashSales], ['#0284c7', 'UPI', total.upiSales], ['#dc2626', 'Udhaar', total.creditSales]] as any[]).map(([col, label, v]: any) => (
-                  <span key={label}><span style={{ display: 'inline-block', width: 12, height: 12, background: col, borderRadius: 3, marginRight: 6 }}></span>{label} {rs(v)} ({Math.round((v / splitTotal) * 100)}%)</span>
+                  <span key={label}><span style={{ display: 'inline-block', width: 12, height: 12, background: col, borderRadius: 3, marginRight: 6 }}></span>{label} {rs(v)} ({v > 0 && (v / splitTotal) * 100 < 1 ? '<1' : Math.round((v / splitTotal) * 100)}%)</span>
                 ))}
               </div>
               {perShop.map((s: any) => {
@@ -429,8 +430,9 @@ export default function AllShops() {
                     <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
                       <span style={{ width: 84, fontSize: 11, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.name}</span>
                       <div style={{ flex: 1, height: 16, background: '#f1f5f9', borderRadius: 8, overflow: 'hidden' }}>
-                        <div className="bar-anim" style={{ width: `${Math.max(0, (x.sale / maxTrend) * 100)}%`, background: x.color, height: '100%', minWidth: x.sale > 0 ? 20 : 0, display: 'flex', alignItems: 'center', paddingLeft: x.sale > 0 ? 6 : 0, fontSize: 10, color: '#fff', fontWeight: 'bold', whiteSpace: 'nowrap' }}>{x.sale > 0 ? rs(x.sale) : ''}</div>
+                        <div className="bar-anim" style={{ width: `${Math.max(0, (x.sale / maxTrend) * 100)}%`, background: x.color, height: '100%' }}></div>
                       </div>
+                      <span style={{ fontSize: 11, fontWeight: 'bold', color: x.sale > 0 ? '#0f172a' : '#cbd5e1', minWidth: 58, textAlign: 'right' }}>{x.sale > 0 ? rs(x.sale) : '₹0'}</span>
                     </div>
                   ))}
                 </div>
@@ -471,7 +473,7 @@ export default function AllShops() {
             <div className="bar-anim" style={{ width: `${Math.max(0, (s.totalSales / maxSales) * 100)}%`, background: s.color, height: '100%' }}></div>
           </div>
           <div className="shop-grid">
-            <div className="stat" style={{ background: '#f8fafc', padding: 10, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Sale</small><br /><b>{rs(s.totalSales)}</b><br /><small style={{ color: '#64748b' }}>Cash {rs(s.cashSales)} + UPI {rs(s.upiSales)} + Credit {rs(s.creditSales)}</small></div>
+            <div className="stat" style={{ background: '#f8fafc', padding: 10, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Sale</small><br /><b>{rs(s.totalSales)}</b><br /><small style={{ color: '#64748b' }}>Cash {rs(s.cashSales)} + UPI {rs(s.upiSales)} + Credit {rs(s.creditSales)}{s.ulta !== 0 ? ` - Cancel/Return ${rs(s.ulta)}` : ''}</small></div>
             <div className="stat" style={{ background: '#fef2f2', padding: 10, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>Pending</small><br /><b style={{ color: '#dc2626' }}>{rs(s.pending)}</b><br /><small style={{ color: '#64748b' }}>{s.pendingCount} Customers • Supplier Dena {rs(Math.max(s.supplierDue, 0))}</small></div>
             <div className="stat" style={{ background: '#f0fdf4', padding: 10, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>Profit</small><br /><b style={{ color: s.profit === null ? '#64748b' : s.profit >= 0 ? '#16a34a' : '#dc2626' }}>{s.profit === null ? 'Mahine par' : rs(s.profit)}</b><br /><small style={{ color: '#64748b' }}>Expense {rs(s.totalExpense)}</small></div>
             <div className="stat" style={{ background: '#f0f9ff', padding: 10, borderRadius: 12 }}><small style={{ color: '#0284c7' }}>Cash In Hand</small><br /><b>{rs(s.cashInHand)}</b><br /><small style={{ color: '#64748b' }}>Old Collection {rs(s.oldCollection)}</small></div>
