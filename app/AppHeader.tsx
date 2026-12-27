@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { supabase } from '../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, getMyRole, fixShopForCurrentUser, isImpersonating } from '../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getMyRole, fixShopForCurrentUser, isImpersonating, ownerDisplayName, ownerDashboardTitle, exitToOwnerDashboard } from '../lib/shop'
 
 export default function AppHeader() {
   const path = usePathname()
@@ -13,9 +13,16 @@ export default function AppHeader() {
   const [pending, setPending] = useState(0)
   const [moreOpen, setMoreOpen] = useState(false)
   const [devOpen, setDevOpen] = useState(false)
+  // 👑 Owner Dashboard ke liye
+  const [ownerName, setOwnerName] = useState('')
+  const [shopCount, setShopCount] = useState(0)
+  const [loaded, setLoaded] = useState(false)
 
   // Login / Signup par Header-Menu nahi dikhega
   const hide = path === '/login' || path === '/signup'
+  // 👑 Owner apni jagah par hai, kisi dukaan me nahi
+  const onOwnerHome = path.startsWith('/all-shops')
+  const isMultiOwner = role === 'owner' && shopCount > 1 && !isImpersonating()
 
   useEffect(() => { setMoreOpen(false); setDevOpen(false) }, [path])
 
@@ -23,6 +30,7 @@ export default function AppHeader() {
     if (hide) return
     async function load() {
       // ⭐ Manager ki dukaan pakki kar do, galat dukaan padi ho toh theek ho jaye
+      // 👑 Multi shop owner Owner Dashboard par hai toh ye dukaan saaf kar dega
       try { await fixShopForCurrentUser(supabase) } catch (e) { }
 
       // ⭐ Dukaan ka naam wahi se jaha se poori app leti hai
@@ -34,8 +42,11 @@ export default function AppHeader() {
       const my: any = await getMyRole(supabase)
       if (!my.userId) return
       setEmail(my.email || '')
+      setOwnerName(my.name || '')
+      setShopCount(my.shopIds?.length || 0)
       const r = isImpersonating() ? 'owner' : my.role
       setRole(r)
+      setLoaded(true)
 
       // 🔔 Ghanti ki ginti
       try {
@@ -71,28 +82,43 @@ export default function AppHeader() {
   const roleLabel = role === 'super_admin' ? '👑 Super Admin' : role === 'owner' ? '👑 Owner' : role === 'manager' ? '👔 Manager' : role === 'staff' ? '👷 Staff' : ''
   const bellLink = role === 'super_admin' ? '/super-admin' : '/approvals'
 
-  const bottom = [
-    { href: '/', icon: '🏠', label: 'Dashboard' },
-    { href: '/billing', icon: '🧾', label: 'Billing' },
-    { href: '/products', icon: '📦', label: 'Stock' },
-    { href: '/customers', icon: '👥', label: 'Customer' },
-  ]
+  // 👑 Header ka naam - Owner Dashboard par dukaan ka naam nahi, apna naam
+  const headTitle = onOwnerHome
+    ? (loaded ? `👑 ${ownerDisplayName(ownerName, email)} (Owner)` : '👑 Owner Dashboard')
+    : (hasShop ? `🏪 ${shopName}` : shopName)
+  const headSub = onOwnerHome
+    ? (loaded ? `${shopCount} Shops` : 'Sab dukaan ek jagah')
+    : (hasShop ? email : 'Pehle apni dukaan banao →')
+  const headLink = onOwnerHome ? '/all-shops' : '/shop-setup'
+
+  // 👑 Owner Dashboard par dukaan wala menu nahi, owner wala menu
+  const bottom = onOwnerHome
+    ? [
+        { href: '/all-shops', icon: '👑', label: 'Dashboard' },
+        { href: '/shop-setup', icon: '🏪', label: 'My Shops' },
+      ]
+    : [
+        { href: '/', icon: '🏠', label: 'Dashboard' },
+        { href: '/billing', icon: '🧾', label: 'Billing' },
+        { href: '/products', icon: '📦', label: 'Stock' },
+        { href: '/customers', icon: '👥', label: 'Customer' },
+      ]
 
   const more = [
-    { href: '/ledger', icon: '📒', label: 'Credit Ledger', show: true },
-    { href: '/reports', icon: '📊', label: 'Daily Report', show: true },
-    { href: '/stock-report', icon: '📦', label: 'Stock Report', show: true },
-    { href: '/reminders', icon: '🔔', label: 'Reminder', show: true },
-    { href: '/download-report', icon: '📥', label: 'Download Report', show: true },
-    { href: '/profit', icon: '💰', label: 'Monthly Profit', show: role !== 'staff' },
-    { href: '/shop-setup', icon: '🏪', label: hasShop ? 'My Shops' : 'Dukaan Banao', show: role === 'owner' || role === 'super_admin' },
-    { href: '/all-shops', icon: '🏬', label: 'All Shops Report', show: role === 'owner' || role === 'super_admin' },
+    { href: '/ledger', icon: '📒', label: 'Credit Ledger', show: !onOwnerHome },
+    { href: '/reports', icon: '📊', label: 'Daily Report', show: !onOwnerHome },
+    { href: '/stock-report', icon: '📦', label: 'Stock Report', show: !onOwnerHome },
+    { href: '/reminders', icon: '🔔', label: 'Reminder', show: !onOwnerHome },
+    { href: '/download-report', icon: '📥', label: 'Download Report', show: !onOwnerHome },
+    { href: '/profit', icon: '💰', label: 'Monthly Profit', show: role !== 'staff' && !onOwnerHome },
+    { href: '/shop-setup', icon: '🏪', label: hasShop || onOwnerHome ? 'My Shops' : 'Dukaan Banao', show: role === 'owner' || role === 'super_admin' },
+    { href: '/all-shops', icon: '👑', label: ownerDashboardTitle(ownerName, email), show: role === 'owner' || role === 'super_admin' },
     { href: '/shop-profit-graph', icon: '📈', label: 'Shop Profit Graph', show: role === 'owner' || role === 'super_admin' },
     { href: '/approvals', icon: '✅', label: `Approval${pending > 0 && role === 'owner' ? ` (${pending} Pending)` : ''}`, show: role === 'owner' || role === 'super_admin' },
     { href: '/pay', icon: '💳', label: 'Pay / Renew', show: role === 'owner' },
     { href: '/super-admin', icon: '👑', label: `Super Admin${pending > 0 && role === 'super_admin' ? ` (${pending} Payment Pending)` : ''}`, show: role === 'super_admin' },
-        { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' },
-    { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' },
+    { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' && !onOwnerHome },
+    { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' && !onOwnerHome },
   ].filter(x => x.show)
 
   return (
@@ -115,6 +141,9 @@ export default function AppHeader() {
         .head-bell { transition: transform 0.2s ease; display: inline-block; }
         .head-bell:hover { transform: scale(1.18) rotate(12deg); }
         .head-bell:active { transform: scale(0.9); }
+        .head-exit { transition: all 0.2s ease; font-family: inherit; }
+        .head-exit:hover { background: #f59e0b !important; color: #0f172a !important; }
+        .head-exit:active { transform: scale(0.97); }
         @media (max-width: 380px) {
           .head-role { display: none !important; }
           .head-logout { padding: 7px 9px !important; font-size: 12px !important; }
@@ -123,12 +152,13 @@ export default function AppHeader() {
 
       {/* ⭐ HEADER */}
       <div style={{ position: 'sticky', top: 0, zIndex: 900, background: '#0f172a', color: '#fff', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
-        <a href="/shop-setup" style={{ color: '#fff', textDecoration: 'none', minWidth: 0 }}>
-          <div style={{ fontWeight: 'bold', fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hasShop ? `🏪 ${shopName}` : shopName}</div>
-          <div style={{ fontSize: 11, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hasShop ? email : 'Pehle apni dukaan banao →'}</div>
+        <a href={headLink} style={{ color: '#fff', textDecoration: 'none', minWidth: 0 }}>
+          <div style={{ fontWeight: 'bold', fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{headTitle}</div>
+          <div style={{ fontSize: 11, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{headSub}</div>
         </a>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-          {roleLabel && <span className="head-role" style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
+          {/* 👑 Owner Dashboard par naam me hi Owner likha hai, do baar nahi */}
+          {roleLabel && !onOwnerHome && <span className="head-role" style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
           {(role === 'owner' || role === 'super_admin') && (
             <a href={bellLink} className="head-bell" style={{ position: 'relative', fontSize: 22, textDecoration: 'none', lineHeight: 1 }}>
               🔔
@@ -141,6 +171,16 @@ export default function AppHeader() {
           </button>
         </div>
       </div>
+
+      {/* 👑 DUKAAN KE ANDAR HAI TOH WAPAS NIKALNE KA RAASTA */}
+      {isMultiOwner && hasShop && !onOwnerHome && (
+        <div style={{ background: '#1e293b', padding: '7px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span style={{ color: '#cbd5e1', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>🏪 Tum is dukaan ke andar ho</span>
+          <button onClick={() => exitToOwnerDashboard()} className="head-exit" style={{ background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.55)', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: 1 }}>
+            ⬅️ {ownerDashboardTitle(ownerName, email)}
+          </button>
+        </div>
+      )}
 
       {/* ⭐ MORE MENU */}
       {moreOpen && (
