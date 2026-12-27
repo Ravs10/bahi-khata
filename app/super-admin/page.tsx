@@ -511,7 +511,6 @@ export default function SuperAdmin() {
         @media (min-width: 1024px) { .wrap { padding: 24px; } .stats-grid { grid-template-columns: repeat(3, 1fr); } }
       `}</style>
 
-      <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 className="page-title"><span className="floaty">👑</span> SUPER ADMIN PANEL</h1>
       <p style={{ color: '#64748b', margin: '0 0 12px', fontSize: 13, wordBreak: 'break-word' }}>Tu hai: {me?.full_name ? `${me.full_name} - ` : ''}{me?.email}{me?.phone ? ` - 📱 ${me.phone}` : ''}</p>
 
