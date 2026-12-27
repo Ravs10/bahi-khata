@@ -22,8 +22,6 @@ export default function AppHeader() {
   const impersonating = isImpersonating()
   const isMultiOwner = role === 'owner' && shopCount > 1 && !impersonating
   const ownerArea = onOwnerHome || (isMultiOwner && !hasShop)
-  // 👑 Super admin kisi dukaan me nahi hai toh woh bhi apni jagah par hai,
-  // use Dukaan Banao nahi dikhna chahiye
   const isSuper = role === 'super_admin' && !impersonating
   const superArea = isSuper && !hasShop
   const adminArea = ownerArea || superArea
@@ -74,7 +72,6 @@ export default function AppHeader() {
   const roleLabel = role === 'super_admin' ? '👑 Super Admin' : role === 'owner' ? '👑 Owner' : role === 'manager' ? '👔 Manager' : role === 'staff' ? '👷 Staff' : ''
   const bellLink = role === 'super_admin' ? '/super-admin' : '/approvals'
 
-  // 👑 Naam tabhi dikhao jab role pakka ho jaye, warna ek pal Dukaan Banao jhalakta hai
   const headTitle = !loaded
     ? '🏪 Bahi-Khata'
     : superArea
@@ -178,11 +175,13 @@ export default function AppHeader() {
         </div>
       </div>
 
-      {isMultiOwner && hasShop && !onOwnerHome && (
+      {/* ⬅️ Dukaan ke andar hai toh wapas nikalne ka raasta
+          Multi shop owner apne dashboard par, super admin apne panel par */}
+      {(isMultiOwner || isSuper) && hasShop && !onOwnerHome && !path.startsWith('/super-admin') && (
         <div style={{ background: '#1e293b', padding: '7px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span style={{ color: '#cbd5e1', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>🏪 Tum is dukaan ke andar ho</span>
           <button onClick={() => exitToOwnerDashboard()} className="head-exit" style={{ background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.55)', padding: '6px 12px', borderRadius: 20, fontWeight: 'bold', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: 1 }}>
-            ⬅️ {ownerDashboardTitle(ownerName, email)}
+            ⬅️ {isSuper ? 'Super Admin Panel' : ownerDashboardTitle(ownerName, email)}
           </button>
         </div>
       )}
