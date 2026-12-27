@@ -1,7 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { setCurrentShop, getCurrentShopId } from '../../lib/shop'
+import { setCurrentShop, getCurrentShopId, getMyRole, ownerDashboardTitle, clearCurrentShop } from '../../lib/shop'
+import { downloadShopBackup, trashShop } from '../../lib/backup'
 
 export default function ShopSetup() {
   const [shops, setShops] = useState<any[]>([])
@@ -32,6 +33,10 @@ export default function ShopSetup() {
   const [transferItems, setTransferItems] = useState<any[]>([])
   // ⭐ NAYA - Double click se duplicate dukaan na bane, button par taala
   const [savingShop, setSavingShop] = useState(false)
+  // 👑 Owner Dashboard par wapas jaane ke liye
+  const [ownerName, setOwnerName] = useState('')
+  const [shopCount, setShopCount] = useState(0)
+  const [busyDelete, setBusyDelete] = useState(false)
 
   // ⭐ NAYA - Transfer ki pending request uthao
   async function loadTransfers(shopIds: any[]) {
@@ -51,11 +56,17 @@ export default function ShopSetup() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { window.location.href = '/login'; return }
     setMyEmail(user.email || '')
+    // 👑 Asli role wahi jo poori app maanti hai - Owner hai toh Owner hi rahega,
+    // chahe wo kahi member bhi ho
+    const my: any = await getMyRole(supabase)
+    setOwnerName(my.name || '')
+    setShopCount(my.shopIds?.length || 0)
     const { data: members } = await supabase.from('shop_members').select('shop_id, role').eq('user_id', user.id)
-    const isManager = members && members.length > 0
+    const isManager = my.role !== 'owner' && members && members.length > 0
     if (isManager) {
       const shopIds = members.map((m: any) => m.shop_id)
-      const { data } = await supabase.from('shops').select('*').in('id', shopIds).order('created_at')
+      // 🗑️ Trash wali dukaan Manager ko bhi nahi dikhegi
+      const { data } = await supabase.from('shops').select('*').in('id', shopIds).is('deleted_at', null).order('created_at')
       setShops(data || [])
       setIsOwner(false)
       if (data) {
@@ -75,7 +86,8 @@ export default function ShopSetup() {
       return
     }
     setIsOwner(true)
-    const { data } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
+    // 🗑️ Trash wali dukaan yaha nahi dikhegi, woh Owner Dashboard ke Trash me hai
+    const { data } = await supabase.from('shops').select('*').eq('owner_id', user.id).is('deleted_at', null).order('created_at')
     setShops(data || [])
     if (data) {
       for (const s of data) {
@@ -177,26 +189,33 @@ export default function ShopSetup() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  async function confirmDelete() {
-    if (!deleteTarget) return
+  // 🗑️ Owner ka Delete matlab Trash, seedha udaana nahi
+  async function confirmDelete(withBackup: boolean) {
+    if (!deleteTarget || busyDelete) return
     if (!isOwner) {
-      const reason = prompt('Dukaan Delete karne ka Reason likho - Owner ko yehi dikhega:')
+      const reason = prompt('Dukaan Trash me bhejne ka Reason likho - Owner ko yehi dikhega:')
       if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai - Bina Reason request nahi jayegi')
       const { data: { user } } = await supabase.auth.getUser()
       const { error } = await supabase.from('approval_requests').insert([{ shop_id: deleteTarget.id, requested_by: user?.id, action_type: 'delete_shop', action_data: { shop_name: deleteTarget.shop_name, shop_id: deleteTarget.id, reason: reason.trim() }, status: 'pending' }])
       if (error) return alert(error.message)
-      alert('✅ Delete Request Owner ko bhej di - Owner Approve karega tabhi Delete hogi')
+      alert('✅ Trash Request Owner ko bhej di - Owner Approve karega tabhi Trash me jayegi')
       setDeleteTarget(null)
       load()
       return
     }
-    const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('shops').delete().eq('id', deleteTarget.id).eq('owner_id', user?.id)
-    if (error) return alert(error.message)
-    if (getCurrentShopId() === deleteTarget.id) { localStorage.removeItem('current_shop_id'); localStorage.removeItem('current_shop_name') }
-    alert(`🗑️ ${deleteTarget.shop_name} Delete ho gayi`)
-    setDeleteTarget(null)
-    load()
+    setBusyDelete(true)
+    try {
+      if (withBackup) await downloadShopBackup(deleteTarget.id)
+      await trashShop(deleteTarget.id)
+      // Yehi dukaan chuni hui thi toh chhod do, warna khaali dukaan me baithe rahoge
+      if (getCurrentShopId() === deleteTarget.id) await clearCurrentShop()
+      alert(`🗑️ ${deleteTarget.shop_name} Trash me chali gayi${withBackup ? '\n💾 Backup file bhi utar gayi' : ''}\n\n${ownerDashboardTitle(ownerName, myEmail)} ke neeche Trash wale hisse se wapas la sakte ho.`)
+      setDeleteTarget(null)
+      load()
+    } catch (e: any) {
+      alert('❌ Nahi hua: ' + e.message)
+    }
+    setBusyDelete(false)
   }
 
   // ⭐ RLS ke baad profiles seedha nahi padh sakte
@@ -277,8 +296,9 @@ export default function ShopSetup() {
 
   async function approveAction(req: any) {
     if (req.action_type === 'delete_shop') {
-      await supabase.from('shops').delete().eq('id', req.action_data?.shop_id || req.shop_id)
-      alert('✅ Delete Approve - Dukaan Delete ho gayi')
+      // 🗑️ Approve matlab Trash, seedha udaana nahi
+      await trashShop(req.action_data?.shop_id || req.shop_id)
+      alert('✅ Approve ho gaya - Dukaan Trash me chali gayi\nWapas laani ho toh Owner Dashboard ke Trash se lao')
     }
     if (req.action_type === 'remove_staff') {
       if (req.action_data?.member_id) {
@@ -353,7 +373,7 @@ export default function ShopSetup() {
       <style>{`
         * { box-sizing: border-box; }
         body { margin: 0; background: #eef2f7; overflow-x: hidden; }
-        .shop-page { width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px; font-family: system-ui; }
+        .shop-page { width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px; padding-bottom: 96px; font-family: system-ui; }
         .shop-input { width: 100%; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid #ddd; margin-bottom: 8px; background: #fff; font-family: inherit; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
         .shop-input:hover { border-color: #94a3b8; }
         .shop-input:focus { outline: none; border-color: #16a34a !important; box-shadow: 0 0 0 3px rgba(22,163,74,0.18); transform: translateY(-1px); }
@@ -388,12 +408,13 @@ export default function ShopSetup() {
         @keyframes bellRing { 0%,100%{transform:rotate(0)} 20%{transform:rotate(14deg)} 40%{transform:rotate(-12deg)} 60%{transform:rotate(8deg)} 80%{transform:rotate(-6deg)} }
         @keyframes truckMove { 0%,100%{transform:translateX(0)} 50%{transform:translateX(6px)} }
         @keyframes trGlow { 0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,0.4)} 50%{box-shadow:0 0 0 8px rgba(245,158,11,0)} }
+        @keyframes spin { to { transform: rotate(360deg); } }
 
         .anim { animation: fadeUp 0.4s ease both; }
         .anim-1 { animation-delay: 0.05s; } .anim-2 { animation-delay: 0.12s; }
         .anim-3 { animation-delay: 0.19s; } .anim-4 { animation-delay: 0.26s; }
         .slide-up { animation: slideUp 0.4s ease both; }
-        .pop-in { animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+        .pop-in { animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
         .floaty { display: inline-block; animation: floaty 3s ease-in-out infinite; }
         .bell { display: inline-block; animation: bellRing 1.4s ease-in-out infinite; }
         .truck { display: inline-block; animation: truckMove 1.6s ease-in-out infinite; }
@@ -402,21 +423,24 @@ export default function ShopSetup() {
         .upi-box:hover { transform: translateY(-2px); }
         .active-dot { animation: blinkDot 1.6s ease-in-out infinite; }
         .hero-bar { background-size: 200% 200%; animation: shineMove 6s linear infinite; }
+        .spin { display: inline-block; animation: spin 0.9s linear infinite; }
 
-        .guide-step { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px dashed #e2e8f0; transition: background 0.2s ease, padding-left 0.2s ease; border-radius: 8px; }
-        .guide-step:hover { background: #f8fafc; padding-left: 8px; }
+        .guide-step { display: flex; gap: 12px; padding: 12px 6px; border-bottom: 1px dashed #e2e8f0; transition: background 0.2s ease, padding-left 0.2s ease; border-radius: 10px; }
+        .guide-step:hover { background: #f8fafc; padding-left: 14px; }
         .guide-num { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 14px; transition: transform 0.2s ease, background 0.2s ease; }
-        .guide-step:hover .guide-num { transform: scale(1.15) rotate(-6deg); background: #16a34a; }
+        .guide-step:hover .guide-num { transform: scale(1.18) rotate(-8deg); background: #16a34a; }
         .guide-num.upi-num { background: #7c3aed; }
         .guide-step:hover .guide-num.upi-num { background: #5b21b6; }
         .guide-num.tr-num { background: #f59e0b; }
         .guide-step:hover .guide-num.tr-num { background: #d97706; }
         .guide-num.ppl-num { background: #0284c7; }
         .guide-step:hover .guide-num.ppl-num { background: #0369a1; }
+        .guide-num.trash-num { background: #dc2626; }
+        .guide-step:hover .guide-num.trash-num { background: #991b1b; }
         .guide-head { font-size: 15px; font-weight: bold; margin: 18px 0 2px; color: #0f172a; }
 
         @media (max-width: 480px) {
-          .shop-page { padding: 12px; }
+          .shop-page { padding: 12px; padding-bottom: 96px; }
           .shop-title { font-size: 23px !important; }
         }
         @media (min-width: 600px) {
@@ -426,11 +450,11 @@ export default function ShopSetup() {
           .shop-actions > * { flex: 0 0 auto; }
         }
         @media (min-width: 768px) {
-          .shop-page { padding: 24px; }
+          .shop-page { padding: 24px; padding-bottom: 96px; }
           .shop-grid { grid-template-columns: 1fr 1fr; }
         }
         @media (min-width: 1024px) {
-          .shop-page { padding: 28px 32px; }
+          .shop-page { padding: 28px 32px; padding-bottom: 96px; }
           .shop-layout { grid-template-columns: 420px 1fr; gap: 20px; }
           .shop-left { position: sticky; top: 76px; }
         }
@@ -440,7 +464,12 @@ export default function ShopSetup() {
         }
       `}</style>
 
-      <a href="/" className="back-link" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
+      {/* 👑 Multi shop owner wapas apne dashboard par, baaki dukaan wale par */}
+      {isOwner && shopCount > 1 ? (
+        <a href="/all-shops" className="back-link" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← 👑 {ownerDashboardTitle(ownerName, myEmail)}</a>
+      ) : (
+        <a href="/" className="back-link" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
+      )}
       <h1 className="shop-title anim" style={{ fontSize: 26, margin: '8px 0 4px' }}><span className="floaty">🏪</span> My Shops - Multi Shop</h1>
       <p className="anim anim-1" style={{ color: '#64748b', fontSize: 13, margin: 0 }}>Jitni Dukaan hai, sab yaha se chalao. Ek click me Switch karo. UPI daal do toh bill par QR apne aap banega.</p>
 
@@ -455,13 +484,13 @@ export default function ShopSetup() {
           {transferRequests.length > 0 && <div style={{ fontSize: 12, fontWeight: 'normal', marginTop: 4 }}>🚚 Usme {transferRequests.length} Stock Transfer ki request hai - Neeche dekho ya Stock page par approve karo</div>}
         </a>
       )}
-      {!isOwner && <p className="anim anim-2" style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / UPI / Delete ke liye Owner Approval chahiye.</p>}
+      {!isOwner && <p className="anim anim-2" style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', padding: 10, borderRadius: 10, margin: '8px 0 0' }}>ℹ️ Tum Manager ho - Sirf apni dukaan dikhegi. Nayi Dukaan / Edit / UPI / Trash ke liye Owner Approval chahiye.</p>}
 
       {shops.length === 0 && isOwner && (
         <div className="anim shop-card" style={{ background: '#f0fdf4', padding: 20, borderRadius: 14, marginTop: 12, border: '1px solid #bbf7d0', textAlign: 'center' }}>
           <div className="floaty" style={{ fontSize: 40 }}>🏪</div>
           <h3 style={{ margin: '10px 0 6px' }}>Welcome! Apni Pehli Dukaan Banao</h3>
-          <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Abhi tumhari koi Dukaan nahi hai. Neeche se Apni Pehli Dukaan banao - Sirf tumhari dikhegi.</p>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Abhi tumhari koi Dukaan nahi hai. Neeche se Apni Pehli Dukaan banao - Sirf tumhari dikhegi. Trash me gayi dukaan yaha nahi dikhti, woh Owner Dashboard ke Trash me hai.</p>
         </div>
       )}
 
@@ -584,7 +613,7 @@ export default function ShopSetup() {
               {approvals.map((a: any) => (
                 <div key={a.id} className="member-row" style={{ background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 160 }}><b>{a.action_type === 'delete_shop' ? '🗑️ Dukaan Delete' : a.action_type === 'remove_staff' ? '👔 Staff Hatao' : a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || ''} - {shops.find((s: any) => s.id === a.shop_id)?.shop_name || ''}</span>
+                    <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 160 }}><b>{a.action_type === 'delete_shop' ? '🗑️ Dukaan Trash' : a.action_type === 'remove_staff' ? '👔 Staff Hatao' : a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || ''} - {shops.find((s: any) => s.id === a.shop_id)?.shop_name || ''}</span>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button onClick={() => approveAction(a)} className="shop-btn" style={{ background: '#16a34a', color: '#fff', padding: '6px 10px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Approve</button><button onClick={() => rejectAction(a.id)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>❌ Reject</button></div>
                   </div>
                   <div className="break-text" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 10px', borderRadius: 8, marginTop: 8, fontSize: 13 }}>
@@ -612,7 +641,7 @@ export default function ShopSetup() {
                   </div>
                   <div className="shop-actions">
                     {currentId !== s.id ? (
-                      <button onClick={() => setCurrentShop(s.shop_name, s.id)} className="shop-btn" style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Switch →</button>
+                      <button onClick={() => setCurrentShop(s.shop_name, s.id)} className="shop-btn" style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🚪 Enter →</button>
                     ) : (
                       <span style={{ background: '#dcfce7', color: '#166534', padding: '8px 12px', borderRadius: 8, fontSize: 12, fontWeight: 'bold' }}>✅ Yehi Active Hai</span>
                     )}
@@ -620,7 +649,7 @@ export default function ShopSetup() {
                       <span style={{ background: '#dbeafe', color: '#1e40af', padding: '8px 10px', borderRadius: 8, fontSize: 11, fontWeight: 'bold' }}>🔒 Sirf 1 Dukaan Assigned Hai</span>
                     )}
                     {isOwner && <button onClick={() => startEdit(s)} className="shop-btn" style={{ background: '#fef3c7', color: '#92400e', padding: '8px 12px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✏️ Edit</button>}
-                    <button onClick={() => setDeleteTarget(s)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>{isOwner ? '🗑️ Delete' : '🗑️ Request'}</button>
+                    <button onClick={() => setDeleteTarget(s)} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>{isOwner ? '🗑️ Trash' : '🗑️ Request'}</button>
                   </div>
                 </div>
 
@@ -697,12 +726,12 @@ export default function ShopSetup() {
           <div className="slide-up" style={{ marginTop: 4 }}>
 
             <div className="guide-head">🏪 Dukaan Wala Hissa</div>
-            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala rang wala dabba batata hai tum kaun ho. <b>Peela hai toh tum Owner ho</b>, <b>neela hai toh Manager ho</b>. Saath me tumhara email, kul kitni dukaan hai aur kitni dukaan me UPI daali hai, ye bhi likha hai.</div></div>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala rang wala dabba batata hai tum kaun ho. <b>Peela hai toh tum Owner ho</b>, <b>neela hai toh Manager ho</b>. Saath me tumhara email, kul kitni dukaan hai aur kitni dukaan me UPI daali hai, ye bhi likha hai. Ek se zyada dukaan wale Owner ko upar <b>← 👑 Apna Dashboard</b> milega, wahi se wapas jaoge.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Nayi Dukaan Add Karo</b> (sirf Owner ko dikhega). Dukaan ka naam zaroor daalo, baaki sab baad me bhi bhar sakte ho. Dukaan ka type chuno, jaise Kirana ya Medical. Owner ka naam, phone aur address bhar do, ye teeno bill par chhapte hai. Phir <b>✅ Dukaan Banao</b> dabao. Nayi dukaan neeche list me aa jayegi. <b>Ek Owner ki ek naam ki ek hi dukaan hogi.</b> Usi naam ki dusri banane jaoge toh app rok dega aur kahega naam ke aage 2 ya Branch laga do. Bade chhote akshar se farak nahi padta, Ram Store aur ram store ek hi naam hai. Button dabate hi uspar <b>⏳ Ruko, ho raha hai...</b> likha aayega aur wo band ho jayega, isliye galti se do baar dab jaye toh bhi duplicate dukaan nahi banegi.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📱 Phone number ke niyam.</b> Number daalo toh <b>poora 10 ank</b> ka hona chahiye, aadha number nahi chalega. <b>+91</b> laga ke likho ya bina, app use 10 ank ka karke rakhega, dono ek hi number maana jayega. <b>Ek number poore app me sirf ek aadmi ka hoga.</b> Owner apna wahi number apni <b>saari dukaanon</b> par de sakta hai, 5 dukaan ke liye 5 number nahi chahiye. Par dusra Owner wahi number apni dukaan par nahi de sakta, aur koi Manager ya Staff use apna number nahi bana sakta. Number nahi daalna hai toh khaali chhod do, dukaan ban jayegi.</div></div>
-            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Switch →</b> ka matlab hai ab is dukaan me kaam karna hai. Dabate hi Dashboard khul jayega aur saara hisaab usi dukaan ka dikhega, stock bhi, customer bhi, bill bhi. Jis dukaan par <b>● ACTIVE</b> aur <b>✅ Yehi Active Hai</b> likha hai, tum abhi usi me ho. Bill kaatne se pehle ye zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚪 Enter →</b> ka matlab hai ab is dukaan ke andar jaana hai. Dabate hi us dukaan ka Dashboard khul jayega aur saara hisaab usi dukaan ka dikhega, stock bhi, customer bhi, bill bhi. Jis dukaan par <b>● ACTIVE</b> aur <b>✅ Yehi Active Hai</b> likha hai, tum abhi usi me ho. Bill kaatne se pehle ye zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega. Bahar nikalna ho toh dukaan ke andar upar <b>⬅️ Apna Dashboard</b> wala button milega.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✏️ Edit</b> (sirf Owner). Dabate hi dukaan ki saari jaankari upar wale dabbe me bhar jayegi aur page apne aap upar chala jayega. Naam, phone, address, UPI, jo badalna hai badal ke <b>✅ Save Changes</b> dabao. Mann badal jaye toh <b>❌ Cancel</b> dabao, kuch nahi badlega. Naam badal ke apni hi dusri dukaan jaisa karoge toh app rok dega. Phone badal ke kisi dusre aadmi ya dusre Owner ki dukaan wala number doge toh bhi rok dega.</div></div>
-            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🗑️ Delete</b> (Owner) ya <b>🗑️ Request</b> (Manager). Dhyaan do, dukaan delete hone par uska <b>saara data jayega</b>, stock, customer, bill, udhaar, sab. Wapas nahi aayega. Isliye pehle ek dabba khulega jo puchega pakka delete karna hai ya nahi. Manager delete nahi kar sakta, uski request Owner ke paas jayegi aur use <b>reason likhna padega</b>.</div></div>
+            <div className="guide-step"><div className="guide-num trash-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🗑️ Trash</b> (Owner) ya <b>🗑️ Request</b> (Manager). Trash me bhejne se dukaan <b>kahin nahi dikhegi</b> aur staff bhi nahi ghus payega, par data nahi udega. Dabba puchega backup lekar bheju ya bina. Backup wala dabao toh pehle file utregi, fir dukaan Trash me jayegi. Wapas laani ho toh <b>Owner Dashboard</b> ke neeche Trash wale hisse se <b>↩️ Wapas Lao</b> dabao. Hamesha ke liye delete bhi wahi se hota hai, naam type karke. Manager Trash me nahi bhej sakta, uski request Owner ke paas jayegi aur use <b>reason likhna padega</b>.</div></div>
 
             <div className="guide-head">📷 UPI Aur QR Wala Hissa</div>
             <div className="guide-step"><div className="guide-num upi-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>UPI ID kaha daalni hai?</b> Dukaan banate ya Edit karte time, Phone-Address ke neeche <b>baingani rang ke dabbe</b> me. Apni UPI ID likho, jaise <b>run4ravish@hdfcbank</b> ya <b>9876543210@paytm</b>. UPI ID wahi hai jo GPay, PhonePe ya Paytm me tumhare naam ke neeche likhi hoti hai. Beech me khaali jagah mat chhodo, app khud hata dega.</div></div>
@@ -718,7 +747,7 @@ export default function ShopSetup() {
             <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>👔 Staff / Manager Add Karo.</b> Pehle us aadmi ko bolo app me <b>Signup</b> kare, bina account ke add nahi hoga. Phir yaha dukaan chuno, uska wahi email daalo jisse usne signup kiya tha, aur chuno ki wo <b>Manager</b> hoga ya <b>Staff</b>. Manager dukaan sambhal sakta hai, Staff sirf bill aur roz ka kaam karega. Phir <b>✅ Add Staff</b> dabao.</div></div>
             <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Agar tum khud <b>Manager</b> ho aur naya Staff lana hai, toh button par <b>📩 Request Bhejo</b> likha aayega. Request Owner ke paas jayegi. Owner approve karega tabhi wo Staff banega.</div></div>
             <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🔔 Staff Request</b> wala peela dabba tab dikhta hai jab koi request pending ho. Owner ko <b>✅ Approve</b> aur <b>❌ Reject</b> ke button dikhenge. Manager ko sirf ye dikhega ki Owner ke jawab ka intezaar karo.</div></div>
-            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan delete karne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo.</div></div>
+            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>⚠️ Manager ke Kaam</b> wala laal dabba sirf Owner ko dikhta hai. Manager ne dukaan Trash me bhejne ya Staff hatane ki request bheji ho toh yaha aayegi, saath me uska <b>📝 Reason</b> bhi likha hoga. Padh ke faisla lo, phir Approve ya Reject karo. Approve karne se dukaan <b>Trash me jayegi</b>, udegi nahi.</div></div>
             <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke neeche <b>👥 Is Dukaan Ke Log</b> me sabki list hai. Pehli peeli line me <b>👑 Owner</b>, phir neeli line me <b>👔 Manager</b>, phir safed line me <b>👷 Staff</b>. Jitne log honge utni line banegi. Apne naam ke saamne hara <b>Ye Tum Ho</b> likha aayega.</div></div>
             <div className="guide-step"><div className="guide-num ppl-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📱 Number, 📧 email aur 🏠 address.</b> Har aadmi ke naam ke neeche uska number, email aur poora address dikhega, sheher, rajya aur PIN code ke saath. <b>Owner ko apne saare Manager aur Staff ka dikhega.</b> Manager aur Staff ko sirf apna dikhega, dusre ke neeche likha aayega ki number aur address sirf Owner ko dikhta hai. Number ke neeche <b>📞 Call Karo</b> aur <b>💬 WhatsApp</b> ke button bhi hai, ek tap me baat ho jayegi. Kisi ka number khaali hai toh laal me likha aayega, use bolo <b>👤 My Profile</b> me jaake bhar de.</div></div>
             <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wala <b>✅ Approval</b> ka bada button saari pending request ek jagah dikhata hai. Laal hai matlab kuch pending hai, hara hai matlab sab saaf hai.</div></div>
@@ -734,17 +763,22 @@ export default function ShopSetup() {
 
             <div className="guide-head">🚚 Stock Transfer Wala Hissa</div>
             <div className="guide-step"><div className="guide-num tr-num">29</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Manager ne ek dukaan se dusri dukaan maal bhejne ki request bheji ho toh yaha upar <b>🔔 🚚 Stock Transfer Request</b> wala dabba aa jayega. Usme likha hoga maal <b>kaha se kaha</b> jayega, <b>kisne bheja</b>, kab bheja, aur kaun kaun sa saaman kitna manga hai.</div></div>
-            <div className="guide-step"><div className="guide-num tr-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan delete ki ho, ya maal bhejne ki.</div></div>
+            <div className="guide-step"><div className="guide-num tr-num">30</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar wale <b>Approval</b> button ke number me ye request bhi ginti hai. Matlab bell par number dikhe toh samjho kuch na kuch pending hai, Staff ki request ho, dukaan Trash ki ho, ya maal bhejne ki.</div></div>
             <div className="guide-step"><div className="guide-num tr-num">31</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Approve yaha se nahi hoga</b>, baingani button <b>🚚 Stock Page Par Approve Karo</b> dabao, Stock page khul jayega. Waha har saaman ki quantity dekh sakte ho. Stock kam ho gaya hai toh quantity <b>ghata ke</b> approve kar sakte ho, kisi saaman me <b>0</b> likh diya toh wo nahi jayega.</div></div>
             <div className="guide-step"><div className="guide-num tr-num">32</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Jab tak Owner approve nahi karega, <b>maal nahi hilega</b>. Dono dukaan ka stock waisa ka waisa rahega. Manager ko bhi yahi dabba dikhega, usme likha hoga ki Owner ke approve ka intezaar hai.</div></div>
             <div className="guide-step"><div className="guide-num tr-num">33</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Transfer ka poora record <b>Stock page</b> par <b>📜 Transfer History</b> me rahega: manga kitna, gaya kitna, kisne bheja, kisne approve kiya. Maal kam nikle toh wahi dekho.</div></div>
+
+            <div className="guide-head">🗑️ Backup Aur Trash</div>
+            <div className="guide-step"><div className="guide-num trash-num">34</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Backup lena ho toh <b>Owner Dashboard</b> par dukaan ke card me <b>⋮</b> dabao, wahan <b>⬇️ Backup Lo</b> hai. Poori dukaan ek file me utar jayegi.</div></div>
+            <div className="guide-step"><div className="guide-num trash-num">35</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Trash wali dukaan <b>yaha nahi dikhegi</b>. Woh Owner Dashboard ke neeche Trash wale hisse me milegi, wahi se wapas aayegi ya hamesha ke liye delete hogi.</div></div>
+            <div className="guide-step"><div className="guide-num trash-num">36</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Backup file se dukaan wapas khadi karni ho toh Owner Dashboard par upar <b>⬆️ Backup se Dukaan Wapas Lao</b> dabao aur file chuno. Staff dobara jodna padega, data saara aa jayega.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
               <b style={{ fontSize: 14 }}>⚠️ Dus baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Manager ko sirf <b>ek dukaan</b> dikhegi, chahe Owner ki kitni bhi ho. Wo dukaan badal bhi nahi sakta.<br />
                 2. Staff add karne se pehle uska <b>Signup</b> hona zaroori hai, aur email bilkul wahi hona chahiye.<br />
-                3. Dukaan delete karna sabse khatarnak kaam hai. Galti se ho gaya toh data wapas nahi aayega.<br />
+                3. Dukaan Trash me bhejna ulta ho sakta hai, par <b>hamesha ke liye delete</b> nahi. Usse pehle backup zaroor le lo.<br />
                 4. UPI ID daalne ke baad <b>apne phone se QR scan karke naam zaroor dekh lo</b>. Galat UPI matlab paise kisi aur ke khaate me.<br />
                 5. Bill kaatne se pehle dekh lo <b>ACTIVE dukaan</b> kaunsi hai, warna bill galat dukaan me chala jayega.<br />
                 6. <b>🔔 bell</b> par number dikhe toh use chhodo mat, koi request atki hai aur Manager intezaar kar raha hai.<br />
@@ -758,18 +792,34 @@ export default function ShopSetup() {
         )}
       </div>
 
+      {/* 🗑️ TRASH KA SAWAAL */}
       {deleteTarget && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 16 }}>
-          <div className="pop-in" style={{ background: '#fff', padding: 22, borderRadius: 16, maxWidth: 380, width: '100%', textAlign: 'center' }}>
-            <div className="floaty" style={{ fontSize: 40 }}>⚠️</div>
-            <h3 style={{ margin: '10px 0 6px' }}>{isOwner ? 'Are you sure to delete?' : 'Owner ko Request bheju?'}</h3>
-            <p className="break-text" style={{ margin: '0 0 4px', fontSize: 14 }}>🏪 <b>{deleteTarget.shop_name}</b> ko {isOwner ? 'delete kar de?' : 'delete karne ke liye Owner ko Request bheju?'}</p>
-            <p style={{ margin: '0 0 16px', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Iska saara Data - Stock, Customer, Bill, Pending - Sab Delete ho jayega! Ye wapas nahi aayega!</p>
-            {!isOwner && <p style={{ margin: '0 0 16px', fontSize: 12, color: '#92400e', fontWeight: 'bold' }}>📝 YES dabane ke baad Reason likhna padega - Owner ko wahi dikhega</p>}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button onClick={() => setDeleteTarget(null)} className="shop-btn" style={{ flex: 1, minWidth: 130, background: '#e2e8f0', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>❌ NO - Cancel</button>
-              <button onClick={confirmDelete} className="shop-btn" style={{ flex: 1, minWidth: 130, background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{isOwner ? '✅ YES - Delete' : '📩 YES - Request Bhejo'}</button>
-            </div>
+        <div onClick={() => busyDelete ? null : setDeleteTarget(null)} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.62)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 999, padding: 14 }}>
+          <div onClick={e => e.stopPropagation()} className="pop-in" style={{ background: '#fff', padding: 22, borderRadius: 20, maxWidth: 460, width: '100%', marginBottom: 70, textAlign: 'center', boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
+            <div className="floaty" style={{ fontSize: 44 }}>🗑️</div>
+            <h3 style={{ margin: '8px 0 6px', fontSize: 19 }}>{isOwner ? `${deleteTarget.shop_name} ko Trash me bheje?` : 'Owner ko Request bheju?'}</h3>
+            <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b', lineHeight: 1.65 }}>
+              {isOwner
+                ? <>Dukaan kahin nahi dikhegi aur staff bhi nahi ghus payega.<br />Data nahi udega, Trash se wapas la sakte ho.</>
+                : <>🏪 <b>{deleteTarget.shop_name}</b> ko Trash me bhejne ke liye Owner ko Request bheju?<br />📝 YES dabane ke baad Reason likhna padega, Owner ko wahi dikhega.</>}
+            </p>
+            {isOwner ? (
+              <>
+                <button onClick={() => confirmDelete(true)} disabled={busyDelete} className="shop-btn" style={{ width: '100%', background: '#16a34a', color: '#fff', padding: 15, borderRadius: 13, border: 'none', fontWeight: 'bold', fontSize: 15, marginBottom: 8, cursor: 'pointer' }}>
+                  {busyDelete ? <><span className="spin">⏳</span> Ho raha hai...</> : '⬇️ Backup Lekar Trash Karo'}
+                </button>
+                <button onClick={() => confirmDelete(false)} disabled={busyDelete} className="shop-btn" style={{ width: '100%', background: '#fef2f2', color: '#dc2626', padding: 14, borderRadius: 13, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14, marginBottom: 8, cursor: 'pointer' }}>
+                  Trash Karo, Backup Nahi Chahiye
+                </button>
+              </>
+            ) : (
+              <button onClick={() => confirmDelete(false)} className="shop-btn" style={{ width: '100%', background: '#dc2626', color: '#fff', padding: 15, borderRadius: 13, border: 'none', fontWeight: 'bold', fontSize: 15, marginBottom: 8, cursor: 'pointer' }}>
+                📩 YES - Request Bhejo
+              </button>
+            )}
+            <button onClick={() => setDeleteTarget(null)} disabled={busyDelete} className="shop-btn" style={{ width: '100%', background: '#f1f5f9', color: '#0f172a', padding: 14, borderRadius: 13, border: 'none', fontWeight: 'bold', fontSize: 14, cursor: 'pointer' }}>
+              Ruko, Rehne Do
+            </button>
           </div>
         </div>
       )}
