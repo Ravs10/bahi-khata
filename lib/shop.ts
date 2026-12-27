@@ -85,6 +85,7 @@ async function applyShop(name: string, id: string) {
 }
 
 // 🔒 SET SHOP - Manager / Impersonate me Block
+// 👑 Multi shop owner ke liye yahi Enter hai - dabaye tabhi dukaan chuni jayegi
 export async function setCurrentShop(name: string, id: string) {
   // Impersonate me hai toh Switch mat karne do
   if (isImpersonating()) { alert('👁️ Tu Impersonate me hai - Pehle Wapas Super Admin pe Jao!'); return }
@@ -96,12 +97,22 @@ export async function setCurrentShop(name: string, id: string) {
   await applyShop(name, id)
   window.location.href = '/'
 }
-export function clearCurrentShop() {
+
+// 👑 Koi dukaan chuni nahi - Owner apni jagah par hai
+// Database se saaf hone tak ruko, warna page badalte hi kaam adhoora reh jayega
+export async function clearCurrentShop() {
   localStorage.removeItem('current_shop_id')
   localStorage.removeItem('current_shop_name')
   // ⭐ Database se bhi saaf kar do
-  saveShopToDatabase('')
+  await saveShopToDatabase('')
 }
+
+// ⬅️ Dukaan chhod kar Owner Dashboard par wapas
+export async function exitToOwnerDashboard() {
+  await clearCurrentShop()
+  window.location.href = '/all-shops'
+}
+
 // 👁️ Super Admin - Kisi ki Dukaan me Ghusna
 export function startImpersonate(shopName: string, shopId: string, ownerEmail: string) {
   localStorage.setItem('impersonate_shop_id', shopId)
@@ -165,11 +176,40 @@ export async function fixShopForCurrentUser(supabase: any) {
   if (my.role === 'owner') {
     if (my.shopIds.length === 0) {
       // Dukaan hai hi nahi - purani padi ho toh saaf kar do
-      if (getCurrentShopId()) clearCurrentShop()
+      if (getCurrentShopId()) await clearCurrentShop()
       return
     }
 
-    // ⭐ NAYA - Pehle DATABASE wali dukaan dekho
+    // 👑 MULTI SHOP OWNER - Kisi dukaan me zabardasti mat bithao
+    // Enter dabaye tabhi dukaan chuni jayegi, warna apne dashboard par rahega
+    if (my.shopIds.length > 1) {
+      const path = typeof window !== 'undefined' ? window.location.pathname : ''
+      // Owner Dashboard par hai matlab kisi dukaan me nahi hai
+      if (path.startsWith('/all-shops')) {
+        if (getCurrentShopId() || my.savedShopId) await clearCurrentShop()
+        return
+      }
+      // Phone wali dukaan sahi hai toh wahi rehne do - refresh par bahar nahi phenkna
+      const cur = getCurrentShopId()
+      if (cur && my.shopIds.includes(cur)) return
+      // Phone me nahi, Database me hai - dusre phone par chuni thi
+      const saved = my.savedShopId || ''
+      if (saved && my.shopIds.includes(saved)) {
+        const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', saved).single()
+        if (shop) {
+          localStorage.setItem('current_shop_name', shop.shop_name)
+          localStorage.setItem('current_shop_id', saved)
+        }
+        return
+      }
+      // Kuch chuna hi nahi hai, ya purani galat dukaan padi hai
+      // Saaf karke bahar hi rehne do - pehli dukaan apne aap nahi chunenge
+      if (cur) await clearCurrentShop()
+      return
+    }
+
+    // ⭐ EK DUKAAN WALA OWNER - Pehle jaisa hi, seedha apni dukaan me
+    // Pehle DATABASE wali dukaan dekho
     // Dusre phone par dukaan badli thi toh yaha bhi wahi khulegi
     const savedId = my.savedShopId || ''
     if (savedId && my.shopIds.includes(savedId)) {
@@ -208,7 +248,7 @@ export async function fixShopForCurrentUser(supabase: any) {
     // ⭐ NAYA - Manager hata diya gaya hai ya dukaan delete ho gayi
     // Purani dukaan phone aur database dono se saaf kar do
     // Warna hataya gaya aadmi purani dukaan dekhta rahega
-    if (getCurrentShopId()) clearCurrentShop()
+    if (getCurrentShopId()) await clearCurrentShop()
     return
   }
   if (getCurrentShopId() !== my.shopIds[0]) {
@@ -219,16 +259,39 @@ export async function fixShopForCurrentUser(supabase: any) {
   }
 }
 
-// ⭐ NAYA - Login ke baad kaha land kare
-// Ek se zyada dukaan wala Owner pehle Sab Dukaan wale page par,
-// baki sab apne Dashboard par
+// ⭐ Login ke baad kaha land kare
+// Ek se zyada dukaan wala Owner apne dashboard par, kisi dukaan me nahi
+// Baki sab apne Dashboard par
 export async function landingPathAfterLogin(): Promise<string> {
   try {
     if (isImpersonating()) return '/'
     const my: any = await getMyRole(supabase)
-    if (my.role === 'owner' && my.shopIds.length > 1) return '/all-shops'
+    if (my.role === 'owner' && my.shopIds.length > 1) {
+      // 👑 Purani chuni dukaan saaf karo - login matlab apni jagah se shuru
+      await clearCurrentShop()
+      return '/all-shops'
+    }
     return '/'
   } catch (e) {
     return '/'
   }
+}
+
+// 👑 OWNER KA NAAM - Profile se, na mile toh email ke pehle hisse se
+// Header ke liye: Ravish (Owner)
+export function ownerDisplayName(name?: string, email?: string) {
+  let n = (name || '').trim()
+  if (!n || n.includes('@')) n = (email || n || '').split('@')[0]
+  n = n.replace(/[._-]+/g, ' ').trim()
+  if (!n) return 'Owner'
+  const first = n.split(' ')[0]
+  return first.charAt(0).toUpperCase() + first.slice(1)
+}
+
+// 👑 Page ke upar bada naam: Ravish's Dashboard
+// Naam s par khatam ho toh James' Dashboard, James's nahi
+export function ownerDashboardTitle(name?: string, email?: string) {
+  const n = ownerDisplayName(name, email)
+  if (n === 'Owner') return 'Owner Dashboard'
+  return n.endsWith('s') || n.endsWith('S') ? `${n}' Dashboard` : `${n}'s Dashboard`
 }
