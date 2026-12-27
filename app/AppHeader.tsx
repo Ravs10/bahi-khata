@@ -23,6 +23,9 @@ export default function AppHeader() {
   // 👑 Owner apni jagah par hai, kisi dukaan me nahi
   const onOwnerHome = path.startsWith('/all-shops')
   const isMultiOwner = role === 'owner' && shopCount > 1 && !isImpersonating()
+  // 👑 Owner kisi dukaan me nahi hai toh har page par owner wala header
+  // My Shops par jaane se Dukaan Banao nahi aana chahiye, wapas ka raasta bhi rahega
+  const ownerArea = onOwnerHome || (isMultiOwner && !hasShop)
 
   useEffect(() => { setMoreOpen(false); setDevOpen(false) }, [path])
 
@@ -82,17 +85,17 @@ export default function AppHeader() {
   const roleLabel = role === 'super_admin' ? '👑 Super Admin' : role === 'owner' ? '👑 Owner' : role === 'manager' ? '👔 Manager' : role === 'staff' ? '👷 Staff' : ''
   const bellLink = role === 'super_admin' ? '/super-admin' : '/approvals'
 
-  // 👑 Header ka naam - Owner Dashboard par dukaan ka naam nahi, apna naam
-  const headTitle = onOwnerHome
+  // 👑 Header ka naam - Owner kisi dukaan me na ho toh dukaan ka naam nahi, apna naam
+  const headTitle = ownerArea
     ? (loaded ? `👑 ${ownerDisplayName(ownerName, email)} (Owner)` : '👑 Owner Dashboard')
     : (hasShop ? `🏪 ${shopName}` : shopName)
-  const headSub = onOwnerHome
+  const headSub = ownerArea
     ? (loaded ? `${shopCount} Shops` : 'Sab dukaan ek jagah')
     : (hasShop ? email : 'Pehle apni dukaan banao →')
-  const headLink = onOwnerHome ? '/all-shops' : '/shop-setup'
+  const headLink = ownerArea ? '/all-shops' : '/shop-setup'
 
-  // 👑 Owner Dashboard par dukaan wala menu nahi, owner wala menu
-  const bottom = onOwnerHome
+  // 👑 Owner kisi dukaan me na ho toh dukaan wala menu nahi, owner wala menu
+  const bottom = ownerArea
     ? [
         { href: '/all-shops', icon: '👑', label: 'Dashboard' },
         { href: '/shop-setup', icon: '🏪', label: 'My Shops' },
@@ -105,20 +108,20 @@ export default function AppHeader() {
       ]
 
   const more = [
-    { href: '/ledger', icon: '📒', label: 'Credit Ledger', show: !onOwnerHome },
-    { href: '/reports', icon: '📊', label: 'Daily Report', show: !onOwnerHome },
-    { href: '/stock-report', icon: '📦', label: 'Stock Report', show: !onOwnerHome },
-    { href: '/reminders', icon: '🔔', label: 'Reminder', show: !onOwnerHome },
-    { href: '/download-report', icon: '📥', label: 'Download Report', show: !onOwnerHome },
-    { href: '/profit', icon: '💰', label: 'Monthly Profit', show: role !== 'staff' && !onOwnerHome },
-    { href: '/shop-setup', icon: '🏪', label: hasShop || onOwnerHome ? 'My Shops' : 'Dukaan Banao', show: role === 'owner' || role === 'super_admin' },
+    { href: '/ledger', icon: '📒', label: 'Credit Ledger', show: !ownerArea },
+    { href: '/reports', icon: '📊', label: 'Daily Report', show: !ownerArea },
+    { href: '/stock-report', icon: '📦', label: 'Stock Report', show: !ownerArea },
+    { href: '/reminders', icon: '🔔', label: 'Reminder', show: !ownerArea },
+    { href: '/download-report', icon: '📥', label: 'Download Report', show: !ownerArea },
+    { href: '/profit', icon: '💰', label: 'Monthly Profit', show: role !== 'staff' && !ownerArea },
+    { href: '/shop-setup', icon: '🏪', label: hasShop || ownerArea ? 'My Shops' : 'Dukaan Banao', show: role === 'owner' || role === 'super_admin' },
     { href: '/all-shops', icon: '👑', label: ownerDashboardTitle(ownerName, email), show: role === 'owner' || role === 'super_admin' },
     { href: '/shop-profit-graph', icon: '📈', label: 'Shop Profit Graph', show: role === 'owner' || role === 'super_admin' },
     { href: '/approvals', icon: '✅', label: `Approval${pending > 0 && role === 'owner' ? ` (${pending} Pending)` : ''}`, show: role === 'owner' || role === 'super_admin' },
     { href: '/pay', icon: '💳', label: 'Pay / Renew', show: role === 'owner' },
     { href: '/super-admin', icon: '👑', label: `Super Admin${pending > 0 && role === 'super_admin' ? ` (${pending} Payment Pending)` : ''}`, show: role === 'super_admin' },
-    { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' && !onOwnerHome },
-    { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' && !onOwnerHome },
+    { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' && !ownerArea },
+    { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' && !ownerArea },
   ].filter(x => x.show)
 
   return (
@@ -158,7 +161,7 @@ export default function AppHeader() {
         </a>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {/* 👑 Owner Dashboard par naam me hi Owner likha hai, do baar nahi */}
-          {roleLabel && !onOwnerHome && <span className="head-role" style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
+          {roleLabel && !ownerArea && <span className="head-role" style={{ background: '#f59e0b', color: '#0f172a', padding: '3px 9px', borderRadius: 20, fontSize: 11, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
           {(role === 'owner' || role === 'super_admin') && (
             <a href={bellLink} className="head-bell" style={{ position: 'relative', fontSize: 22, textDecoration: 'none', lineHeight: 1 }}>
               🔔
