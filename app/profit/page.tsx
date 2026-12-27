@@ -1,10 +1,12 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId } from '../../lib/shop'
 
+// ⭐ BADLA - Purchase yaha se hata diya. Maal kharidna sirf Supplier page se hoga,
+// warna ek hi kharid do jagah pad ke munafa bigaad degi.
+// Ye list Kharcha page wali hi hai, dono jagah ek jaisi.
 const CATEGORIES = [
-  'Purchase - Stock (Maal Kharida)',
   'Rent - Dukaan Kiraya',
   'Salary - Staff Tankhwah',
   'Electricity - Bijli Bill',
@@ -27,17 +29,21 @@ const CATEGORIES = [
 const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
 const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
 
-// ⭐ NAYA - Pichhla mahina nikaalne ke liye
 function prevMonthOf(m: string) {
-  const d = new Date(m + '-01')
+  const d = new Date(m + '-01T00:00:00')
   d.setMonth(d.getMonth() - 1)
-  return d.toISOString().slice(0, 7)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+// ⭐ NAYA - Mahina India ke time se, taaki mahine ki pehli raat ko hisaab galat mahine me na jaye
+function istMonth(d: any) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date(d))
 }
 
 export default function Profit() {
   const [ledger, setLedger] = useState<any[]>([])
   const [expenses, setExpenses] = useState<any[]>([])
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [month, setMonth] = useState(() => istMonth(new Date()))
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState(CATEGORIES[0])
   const [amount, setAmount] = useState('')
@@ -96,13 +102,12 @@ export default function Profit() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ NAYA - Pada maal apne aap save hota rahega
-  // Mahina badalne par pichhle mahine wali line waisi hi reh jayegi, wahi uska bacha maal hai
+  // Pada maal apne aap save hota rahega, mahina badalne par purana hisaab bach jayega
   useEffect(() => {
     if (autoStock === null) return
     const shopId = getCurrentShopId()
     if (!shopId) return
-    const curMonth = new Date().toISOString().slice(0, 7)
+    const curMonth = istMonth(new Date())
     const prevRow = valuations.find((x: any) => x.month === prevMonthOf(curMonth))
     const openingNow = prevRow ? Number(prevRow.closing_stock) || 0 : 0
     const key = `${curMonth}-${openingNow}-${autoStock}`
@@ -114,10 +119,10 @@ export default function Profit() {
     }
     lastAutoSaved.current = key
     ;(async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const ownerId = await getEffectiveOwnerId()
       const row = {
         shop_id: shopId,
-        owner_id: user?.id,
+        owner_id: ownerId,
         month: curMonth,
         opening_stock: openingNow,
         closing_stock: autoStock,
@@ -128,41 +133,41 @@ export default function Profit() {
     })()
   }, [autoStock, valuations])
 
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') }
+  // ⭐ BADLA - UPI bikri alag, pehle Cash me gin jaati thi
+  function isUpiBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && (r.note || '').toLowerCase().includes('upi') }
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && !(r.note || '').toLowerCase().includes('upi') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
 
-  const monthRows = ledger.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
-  const monthExp = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
+  const monthRows = ledger.filter((x: any) => x.created_at && istMonth(x.created_at) === month)
+  const monthExp = expenses.filter((x: any) => x.created_at && istMonth(x.created_at) === month)
 
   const cashSales = monthRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const upiSales = monthRows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const creditSales = monthRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const totalSales = cashSales + creditSales
-  const oldCollection = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const cashInHand = cashSales + oldCollection
+  const totalSales = cashSales + upiSales + creditSales
+  const oldCollection = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const cashInHand = cashSales + upiSales + oldCollection
 
   const purchase = monthExp.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const drawing = monthExp.filter((e: any) => isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const operatingExp = monthExp.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
 
-  const monthPurchaseRows = purchaseRows.filter((x: any) => (x.created_at || '').slice(0, 7) === month)
+  const monthPurchaseRows = purchaseRows.filter((x: any) => x.created_at && istMonth(x.created_at) === month)
   const supplierPurchaseAmt = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.amount || b.total_amount || 0), 0)
   const paidAtPurchase = monthPurchaseRows.reduce((a: number, b: any) => a + Number(b.paid || b.paid_amount || 0), 0)
   const paidLater = supplierPaid
-    .filter((x: any) => (x.created_at || '').slice(0, 7) === month)
+    .filter((x: any) => x.created_at && istMonth(x.created_at) === month)
     .reduce((a: number, b: any) => a + Number(b.amount), 0)
   const manualPurchase = Math.max(purchase - supplierPurchaseAmt, 0)
   const purchasePaidOut = manualPurchase + paidAtPurchase + paidLater
   const supplierDue = Math.max(supplierPurchaseAmt - paidAtPurchase - paidLater, 0)
   const asalPaidOut = purchasePaidOut + operatingExp + drawing
 
-  // ⭐ BADLA - Sab automatic, haath se kuch nahi bharna
-  const currentMonth = new Date().toISOString().slice(0, 7)
+  const currentMonth = istMonth(new Date())
   const isCurrentMonth = month === currentMonth
   const prevVal = valuations.find((x: any) => x.month === prevMonthOf(month))
   const thisVal = valuations.find((x: any) => x.month === month)
-  // Shuruaat ka maal = pichhle mahine ka bacha maal, apne aap
   const opening = prevVal ? Number(prevVal.closing_stock) || 0 : (Number(thisVal?.opening_stock) || 0)
-  // Chal raha mahina hai toh abhi ke stock se apne aap, purana mahina hai toh save wala
   const closing = isCurrentMonth && autoStock !== null ? autoStock : (Number(thisVal?.closing_stock) || 0)
   const stockAuto = isCurrentMonth && autoStock !== null
 
@@ -178,9 +183,9 @@ export default function Profit() {
   const catList = Object.entries(byCat).sort((a: any, b: any) => b[1] - a[1])
 
   function calcForMonth(m: string) {
-    const rows = ledger.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
-    const sales = rows.filter((x: any) => isCashBill(x) || isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const exps = expenses.filter((x: any) => (x.created_at || '').slice(0, 7) === m)
+    const rows = ledger.filter((x: any) => x.created_at && istMonth(x.created_at) === m)
+    const sales = rows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const exps = expenses.filter((x: any) => x.created_at && istMonth(x.created_at) === m)
     const pur = exps.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const ope = exps.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const found = valuations.find((x: any) => x.month === m)
@@ -193,8 +198,8 @@ export default function Profit() {
   function last6() {
     const arr = []
     for (let i = 5; i >= 0; i--) {
-      const d = new Date(); d.setMonth(d.getMonth() - i)
-      const m = d.toISOString().slice(0, 7)
+      const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i)
+      const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
       const c = calcForMonth(m)
       arr.push({ month: m, label: d.toLocaleDateString('en-IN', { month: 'short' }), ...c })
     }
@@ -204,31 +209,32 @@ export default function Profit() {
   const maxVal = Math.max(...last6Data.map((x: any) => Math.max(x.sales, x.pur + x.ope, 1)), 1)
 
   async function addExpense() {
-    if (!title.trim() || !amount) return alert('Please enter Title and Amount')
+    if (!title.trim() || !amount) return alert('Kharcha kis ka hai aur kitna hai, dono daalo')
+    if (Number(amount) <= 0) return alert('Amount 0 se zyada likho')
     const shopId = getCurrentShopId()
-    const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('expenses').insert([{ title, category, amount: Number(amount), shop_id: shopId, owner_id: user?.id }])
+    const ownerId = await getEffectiveOwnerId()
+    const { error } = await supabase.from('expenses').insert([{ title: title.trim(), category, amount: Number(amount), shop_id: shopId, owner_id: ownerId }])
     if (error) return alert(error.message)
     setTitle(''); setAmount(''); setShowAdd(false); load()
-    alert('✅ Save ho gaya')
+    alert(isDrawing(category) ? '✅ Save ho gaya - Ye Profit me nahi katega' : '✅ Kharcha save ho gaya - Kharcha page par bhi dikhega')
   }
 
-  async function delExpense(id: string) {
-    if (!confirm('Delete this expense?')) return
+  async function delExpense(id: string, naam: string) {
+    if (!confirm(`"${naam}" delete kar de?\nKharcha page se bhi hat jayega.`)) return
     await supabase.from('expenses').delete().eq('id', id).eq('shop_id', getCurrentShopId())
     load()
   }
 
-  const monthLabel = new Date(month + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthLabel = new Date(month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
   function downloadCSV() {
     const header = ['Date', 'Type', 'Title / Customer', 'Amount']
     const bizLines = monthRows.map((r: any) => {
-      const type = isCashBill(r) ? 'Cash Sale' : isCreditBill(r) ? 'Credit Sale' : r.type === 'jama' ? 'Old Collection' : 'Other Udhaar'
+      const type = isCashBill(r) ? 'Cash Sale' : isUpiBill(r) ? 'UPI Sale' : isCreditBill(r) ? 'Credit Sale' : r.type === 'jama' ? 'Old Collection' : 'Other Udhaar'
       return [new Date(r.created_at).toLocaleDateString('en-IN'), type, `"${(r.note || '').replace(/"/g, '')}"`, r.amount].join(',')
     })
-    const expLines = monthExp.map((e: any) => [new Date(e.created_at).toLocaleDateString('en-IN'), isPurchase(e.category) ? 'Purchase' : `Expense - ${e.category}`, `"${e.title.replace(/"/g, '')}"`, -Number(e.amount)].join(','))
-    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `Credit Sales,${creditSales}`, `Total Sales,${totalSales}`, `Opening Stock (Automatic),${opening}`, `Purchase,${purchase}`, `Closing Stock (Automatic),${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Owner Drawing,${drawing}`, `Supplier Paid,${purchasePaidOut}`, `Supplier Due,${supplierDue}`, `Net Cash,${netCash}`]
+    const expLines = monthExp.map((e: any) => [new Date(e.created_at).toLocaleDateString('en-IN'), isPurchase(e.category) ? 'Purchase' : `Expense - ${e.category}`, `"${(e.title || '').replace(/"/g, '')}"`, -Number(e.amount)].join(','))
+    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `UPI Sales,${upiSales}`, `Credit Sales,${creditSales}`, `Total Sales,${totalSales}`, `Opening Stock (Automatic),${opening}`, `Purchase,${purchase}`, `Closing Stock (Automatic),${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Owner Drawing,${drawing}`, `Supplier Paid,${purchasePaidOut}`, `Supplier Due,${supplierDue}`, `Net Cash,${netCash}`]
     const csv = [header.join(','), ...bizLines, ...expLines, '', ...summary].join('\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -239,7 +245,7 @@ export default function Profit() {
   }
 
   async function shareProfit() {
-    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + Credit ₹${creditSales})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPada Maal: ₹${closing}\nPurana Udhaar Wasool: ₹${oldCollection}\nSupplier ko Dena Bacha: ₹${supplierDue}\nGalla me Bacha: ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
+    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + UPI ₹${upiSales} + Credit ₹${creditSales})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPada Maal: ₹${closing}\nPurana Udhaar Wasool: ₹${oldCollection}\nSupplier ko Dena Bacha: ₹${supplierDue}\nGalla me Bacha: ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
     if (navigator.share) { try { await navigator.share({ title: 'Monthly Profit Report', text: msg }); return } catch (e) { } }
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -306,7 +312,6 @@ export default function Profit() {
           </p>
         </div>
 
-        {/* ⭐ BADLA - Peela manual dabba gaya, hara automatic dabba aaya */}
         <div className="anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <b style={{ fontSize: 15 }}>⚡ Stock ki Keemat - Apne Aap</b>
           <p style={{ margin: '5px 0 10px', fontSize: 12.5, color: '#166534', lineHeight: 1.6 }}>
@@ -332,7 +337,7 @@ export default function Profit() {
         </div>
 
         <div className="top-stats">
-          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🧾 Total Sales</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalSales.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash ₹{cashSales.toLocaleString('en-IN')} + Udhaar ₹{creditSales.toLocaleString('en-IN')}</small></div>
+          <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🧾 Total Sales</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalSales.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash ₹{cashSales.toLocaleString('en-IN')} + UPI ₹{upiSales.toLocaleString('en-IN')} + Udhaar ₹{creditSales.toLocaleString('en-IN')}</small></div>
           <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>📦 Maal Kharida</small><h2 style={{ margin: '4px 0 0', color: '#7c3aed' }}>₹{purchase.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Diya ₹{purchasePaidOut.toLocaleString('en-IN')}{supplierDue > 0 ? ` • Dena bacha ₹${supplierDue.toLocaleString('en-IN')}` : ''}</small></div>
           <div className="anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💸 Asli Kharcha</small><h2 style={{ margin: '4px 0 0', color: '#ea580c' }}>₹{operatingExp.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Kiraya, bijli, tankhwah...</small></div>
           <div className="anim" style={{ background: netCash >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${netCash >= 0 ? '#bbf7d0' : '#fecaca'}`, padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🏦 Galla me Bacha</small><h2 style={{ margin: '4px 0 0', color: netCash >= 0 ? '#16a34a' : '#dc2626' }}>₹{netCash.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Aaya ₹{cashInHand.toLocaleString('en-IN')} - Gaya ₹{asalPaidOut.toLocaleString('en-IN')}</small></div>
@@ -342,7 +347,7 @@ export default function Profit() {
           <button onClick={downloadCSV} style={{ background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>📥 Download CSV<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Open in Excel</small></button>
           <button onClick={() => window.print()} style={{ background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>🖨️ Print / PDF<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Save as PDF</small></button>
           <button onClick={shareProfit} style={{ background: '#25D366', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 Share Summary<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>WhatsApp / Any App</small></button>
-          <button onClick={() => setShowAdd(!showAdd)} style={{ background: '#dc2626', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{showAdd ? '❌ Close' : '➕ Add Kharcha'}<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Purchase bhi yahi se</small></button>
+          <button onClick={() => setShowAdd(!showAdd)} style={{ background: '#dc2626', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>{showAdd ? '❌ Close' : '➕ Add Kharcha'}<br /><small style={{ fontWeight: 'normal', opacity: 0.9 }}>Kharcha page par bhi dikhega</small></button>
         </div>
 
         {showAdd && (
@@ -350,11 +355,11 @@ export default function Profit() {
             <select value={category} onChange={e => setCategory(e.target.value)} className="input">
               {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
-            {isPurchase(category) && <p style={{ margin: 0, fontSize: 12.5, color: '#7c3aed', background: '#f5f3ff', padding: '9px 11px', borderRadius: 9 }}>📦 Ye kharcha me nahi katega. Ye stock me jayega, aur jab maal bikega tab laagat me katega. Supplier se liya hai toh Supplier page se dalo, waha dena bacha bhi dikhega.</p>}
             {isDrawing(category) && <p style={{ margin: 0, fontSize: 12.5, color: '#92400e', background: '#fffbeb', padding: '9px 11px', borderRadius: 9 }}>🏠 Ghar ke liye nikala paisa kharcha nahi hai, isliye profit me nahi katega. Sirf galla me kam dikhega.</p>}
-            <input className="input" placeholder={isPurchase(category) ? 'Kis se maal liya? Ex: Sharma Traders - Aata 50kg' : 'Kharcha kis ka hai? Ex: Dukaan Kiraya'} value={title} onChange={e => setTitle(e.target.value)} />
+            <input className="input" placeholder="Kharcha kis ka hai? Ex: Dukaan Kiraya" value={title} onChange={e => setTitle(e.target.value)} />
             <input className="input" type="number" placeholder="Amount ₹" value={amount} onChange={e => setAmount(e.target.value)} />
             <button onClick={addExpense} style={{ background: '#dc2626', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Save Karo</button>
+            <p style={{ margin: 0, fontSize: 11.5, color: '#94a3b8' }}>📦 Maal kharidna yaha nahi hoga. Wo <a href="/suppliers" style={{ fontWeight: 'bold' }}>Supplier page</a> se daalo, taaki ek hi kharid do jagah na pad jaye.</p>
           </div>
         )}
       </div>
@@ -367,6 +372,7 @@ export default function Profit() {
         <hr />
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
           {row('💵 Cash Sales', cashSales)}
+          {row('📱 UPI Sales', upiSales)}
           {row('🔴 Credit Sales (Udhaar)', creditSales)}
           {row('🧾 Total Sales', totalSales, '#16a34a', true)}
           {row('📦 Shuruaat ka Stock (Automatic)', opening)}
@@ -391,11 +397,11 @@ export default function Profit() {
                 <span>{cat}</span><b>₹{Number(amt).toLocaleString('en-IN')}</b>
               </div>
             ))}
-            {monthExp.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Is mahine kuch nahi dala. Purchase aur kharcha dalo tabhi sahi profit aayega.</p>}
+            {monthExp.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>Is mahine kuch nahi dala. Supplier se purchase aur Kharcha page se kharcha dalo tabhi sahi profit aayega.</p>}
             {monthExp.map((e: any) => (
-              <div key={e.id} className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
-                <div><b>{e.title}</b><br /><small style={{ color: '#64748b' }}>{e.category} • {new Date(e.created_at).toLocaleDateString('en-IN')}</small></div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><b style={{ color: isPurchase(e.category) ? '#7c3aed' : '#dc2626' }}>-₹{Number(e.amount).toLocaleString('en-IN')}</b><button onClick={() => delExpense(e.id)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>🗑️</button></div>
+              <div key={e.id} className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f1f5f9', background: isPurchase(e.category) ? '#f5f3ff' : 'transparent', borderRadius: isPurchase(e.category) ? 8 : 0, paddingLeft: isPurchase(e.category) ? 8 : 0, paddingRight: isPurchase(e.category) ? 8 : 0 }}>
+                <div><b>{isPurchase(e.category) ? '📦 ' : ''}{e.title}</b><br /><small style={{ color: isPurchase(e.category) ? '#7c3aed' : '#64748b' }}>{e.category} • {new Date(e.created_at).toLocaleDateString('en-IN')}</small></div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><b style={{ color: isPurchase(e.category) ? '#7c3aed' : '#dc2626' }}>-₹{Number(e.amount).toLocaleString('en-IN')}</b><button onClick={() => delExpense(e.id, e.title)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>🗑️</button></div>
               </div>
             ))}
           </div>
@@ -414,7 +420,6 @@ export default function Profit() {
         </div>
       </div>
 
-      {/* ⭐ NAYA - User Guide */}
       <button onClick={() => setShowGuide(!showGuide)} className="no-print" style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>
         {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Munafa Kaise Nikalta Hai ▼'}
       </button>
@@ -424,23 +429,24 @@ export default function Profit() {
           <h2 style={{ margin: '0 0 4px' }}>📖 Profit - Complete User Guide</h2>
           <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Ye page batata hai dukaan asal me kitna kama rahi hai. Sab automatic hai.</p>
 
-          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kuch bharna nahi hai.</b> Pada maal app stock aur kharid daam se khud nikaalta hai. Bill kat-te hi stock ghat-ta hai aur munafa apne aap badal jata hai. Pehle jo peela dabba haath se bharna padta tha, wo gaya.</div></div>
+          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kuch bharna nahi hai.</b> Pada maal app stock aur kharid daam se khud nikaalta hai. Bill kat-te hi stock ghat-ta hai aur munafa apne aap badal jata hai.</div></div>
           <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Formula:</b> Munafa = Bikri - Laagat - Kharcha. Aur Laagat = Shuruaat ka maal + Kharida maal - Bacha maal. Upar hare dabbe me poora hisaab likha dikhega.</div></div>
-          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Misaal:</b> 10 kilo ₹80 me kharida, 1 kilo ₹100 me becha. Bikri 100, kharid 800, bacha maal 720. Laagat = 0 + 800 - 720 = 80. Munafa = 100 - 80 = <b>₹20</b>. Wahi jo ek kilo par bacha. Matlab per kilo wala hisaab aur dukaan wala hisaab ek hi baat hai.</div></div>
-          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kharid daam zaroor bharo.</b> Jis saaman ka kharid daam Stock page par nahi bhara, wo pade maal me gina nahi jayega aur munafa kam dikhega. Upar chetaavni aayegi ki kitne saaman ka daam bacha hai.</div></div>
-          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purchase kharcha nahi hai.</b> Maal kharidna stock me jata hai, jab bikta hai tab laagat me kat-ta hai. Kiraya, bijli, tankhwah asal kharcha hai, wo munafe me se kat-ta hai. Isliye kharcha dalte waqt sahi category chuno.</div></div>
-          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ghar ke liye nikala paisa</b> munafe me nahi kat-ta, sirf galla kam dikhta hai. <b>Purana udhaar wasool</b> bhi munafa nahi hai, wo pehle ki bikri ka paisa hai, munafa usi mahine me gin liya gaya tha jab bill kata tha.</div></div>
-          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa aur galla alag hai.</b> Munafa kagaz par bachat hai, galla jeb me paisa. Udhaar becha toh munafa badhega par galla nahi. Supplier ko dena bacha hai toh galla zyada dikhega, par wo paisa tumhara nahi hai.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purane mahine ka hisaab kaise bachta hai:</b> app pada maal khud save karta rehta hai. Mahina badalte hi pichhle mahine wali keemat waisi hi reh jati hai, wahi uska bacha maal hai, aur naye mahine ki shuruaat usi se apne aap aa jati hai. Bas mahine ke aakhir me ek baar ye page khol lena, taaki aakhri wala maal save ho jaye.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Upar mahina badal ke</b> purana hisaab dekh sakte ho. Neeche pichhle 6 mahine ka graph hai, hari patti bikri aur narangi patti kharid aur kharcha.</div></div>
-          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>CSV, Print aur Share</b> se report bhej sakte ho. Usme bhi stock ki keemat automatic wali hi jayegi.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Misaal:</b> 10 kilo ₹80 me kharida, 1 kilo ₹100 me becha. Bikri 100, kharid 800, bacha maal 720. Laagat = 0 + 800 - 720 = 80. Munafa = 100 - 80 = <b>₹20</b>.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kharid daam zaroor bharo.</b> Jis saaman ka kharid daam Stock page par nahi bhara, wo pade maal me gina nahi jayega aur munafa kam dikhega.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purchase kharcha nahi hai</b> aur ab yaha se daal bhi nahi sakte. Maal kharidna <b>Supplier page</b> se daalo. Waha kis ko kitna dena hai wo bhi rahega, aur ek hi kharid do jagah padne ka dar bhi nahi rahega.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Add Kharcha aur Kharcha page ek hi hai.</b> Dono ek hi jagah likhte hai. Yaha se daala toh Kharcha page par dikhega, waha se daala toh yaha katega. Ek hi kharcha dono jagah mat daalna.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bikri teen hisso me dikhegi:</b> Cash, UPI aur Udhaar. Teeno jod ke kul bikri hai. <b>Purana udhaar wasool</b> bikri nahi hai, wo pehle gin liya gaya tha.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ghar ke liye nikala paisa</b> munafe me nahi kat-ta, sirf galla kam dikhta hai.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa aur galla alag hai.</b> Munafa kagaz par bachat hai, galla jeb me paisa. Udhaar becha toh munafa badhega par galla nahi. Supplier ko dena bacha hai toh galla zyada dikhega, par wo paisa tumhara nahi hai.</div></div>
+          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purane mahine ka hisaab:</b> app pada maal khud save karta rehta hai, Dashboard khulte hi. Mahina badalte hi pichhle mahine ki keemat waisi hi reh jati hai aur naye mahine ki shuruaat usi se aa jati hai.</div></div>
+          <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Upar mahina badal ke</b> purana hisaab dekh sakte ho. Neeche pichhle 6 mahine ka graph hai. <b>CSV, Print aur Share</b> se report bhej sakte ho.</div></div>
 
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
             <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
               1. Har saaman ka <b>kharid daam</b> Stock page par bharo, bina iske munafa andaza hai.<br />
-              2. Kharcha dalte waqt <b>sahi category</b> chuno, Purchase aur kharcha alag hai.<br />
-              3. Mahine ke aakhir me ek baar ye page <b>khol lena</b>, taaki bacha maal save ho jaye.
+              2. Maal kharidna <b>Supplier page</b> se, kharcha <b>Kharcha page ya yaha</b> se, ek hi jagah.<br />
+              3. Ek hi kharcha ya kharid <b>do jagah mat daalo</b>, munafa galat ho jayega.
             </div>
           </div>
         </div>
