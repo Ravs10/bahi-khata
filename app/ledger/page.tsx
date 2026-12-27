@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId } from '../../lib/shop'
 import { logActivity } from '../../lib/activity'
+import { dikhaoTime } from '../../lib/ist'
 
 function aajIST() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -47,6 +48,9 @@ export default function Ledger() {
   function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && !(r.note || '').toLowerCase().includes('upi') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
   function isBill(r: any) { return isCashBill(r) || isUpiBill(r) || isCreditBill(r) }
+  function isUpiJama(r: any) { return String(r.note || '').startsWith('UPI Jama') }
+  function isReturnCancel(r: any) { const n = String(r.note || ''); return n.startsWith('Return') || n.startsWith('Cancel') }
+  function isProtected(r: any) { return isBill(r) || isUpiJama(r) || isReturnCancel(r) }
 
   function balance(customerId: string) {
     const rows = ledger.filter((x: any) => x.customer_id === customerId)
@@ -115,7 +119,7 @@ export default function Ledger() {
   // ⭐ BADLA - Bill wali line yaha se delete nahi hogi
   async function delEntry(r: any) {
     if (busy) return
-    if (isBill(r)) return alert('⚠️ Ye bill wali line hai, yaha se delete nahi hogi.\n\nYaha se hataya toh Profit ki bikri badal jayegi par stock wapas nahi hoga. Maal wapas aaya hai ya bill galat kata hai toh Billing page se karo.')
+    if (isProtected(r)) return alert('⚠️ Ye bill wali line hai, yaha se delete nahi hogi.\n\nYaha se hataya toh Profit ki bikri badal jayegi par stock wapas nahi hoga. Maal wapas aaya hai ya bill galat kata hai toh Billing page se karo.')
     if (!confirm(`Ye line delete kar de?\n\n${r.type === 'udhaar' ? '🔴 Udhaar' : '🟢 Jama'} ₹${Number(r.amount).toLocaleString('en-IN')} - ${r.note || ''}\n\nBaki badal jayega.`)) return
     setBusy(true)
     try {
@@ -126,7 +130,7 @@ export default function Ledger() {
   }
 
   function startEdit(r: any) {
-    if (isBill(r)) return alert('⚠️ Ye bill wali line hai, yaha se edit nahi hogi.\n\nRakm badli toh Profit ki bikri badal jayegi par stock waisa hi rahega. Sudhar Billing page se karo.')
+    if (isProtected(r)) return alert('⚠️ Ye bill wali line hai, yaha se edit nahi hogi.\n\nRakm badli toh Profit ki bikri badal jayegi par stock waisa hi rahega. Sudhar Billing page se karo.')
     setEditingId(r.id); setEditAmt(String(r.amount)); setEditNote(r.note || ''); setEditType(r.type)
   }
   async function saveEdit(id: string) {
@@ -175,9 +179,9 @@ export default function Ledger() {
   const selHistory = selected ? balance(selected.id).rows.filter((r: any) => {
     if (historyFilter === 'all') return true
     if (historyFilter === 'cash') return isCashBill(r)
-    if (historyFilter === 'upi') return isUpiBill(r)
+    if (historyFilter === 'upi') return isUpiBill(r) || isUpiJama(r)
     if (historyFilter === 'udhaar') return r.type === 'udhaar'
-    if (historyFilter === 'jama') return r.type === 'jama' && !isCashBill(r) && !isUpiBill(r)
+    if (historyFilter === 'jama') return r.type === 'jama' && !isCashBill(r) && !isUpiBill(r) && !isUpiJama(r)
     return true
   }) : []
 
@@ -189,8 +193,7 @@ export default function Ledger() {
   }
 
   const selBal = selected ? balance(selected.id) : null
-
-  return (
+    return (
     <div className="page-wrap">
       <style>{`
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
@@ -313,12 +316,12 @@ export default function Ledger() {
                   <button onClick={() => setHistoryFilter('udhaar')} className="small-btn" style={{ background: historyFilter === 'udhaar' ? '#dc2626' : '#f1f5f9', color: historyFilter === 'udhaar' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>Udhaar</button>
                   <button onClick={() => setHistoryFilter('jama')} className="small-btn" style={{ background: historyFilter === 'jama' ? '#16a34a' : '#f1f5f9', color: historyFilter === 'jama' ? '#fff' : '#000', padding: '5px 10px', fontSize: 11 }}>Jama</button>
                 </div>
-              </div>
-              {selHistory.map((r: any) => {
+              </div
+                              {selHistory.map((r: any) => {
                 const cash = isCashBill(r)
                 const upi = isUpiBill(r)
                 const cred = isCreditBill(r)
-                const bill = isBill(r)
+                const bill = isProtected(r)
                 return (
                   <div key={r.id} style={{ background: cash || upi ? '#f0fdf4' : r.type === 'udhaar' ? '#fef2f2' : '#f0fdf4', borderLeft: `4px solid ${upi ? '#0284c7' : cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#16a34a'}`, padding: '10px 8px', borderRadius: 8, marginBottom: 6 }}>
                     {editingId === r.id ? (
@@ -334,8 +337,8 @@ export default function Ledger() {
                     ) : (
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <div style={{ fontSize: 13, minWidth: 0 }}>
-                          <b>{cash ? '💵 Cash Sale' : upi ? '📱 UPI Sale' : cred ? '🔴 Credit Sale' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b>
-                          <br /><small style={{ color: '#64748b' }}>{new Date(r.created_at).toLocaleDateString('en-IN')} {new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>
+                          <b>{cash ? '💵 Cash Sale' : upi ? '📱 UPI Sale' : cred ? '🔴 Credit Sale' : isUpiJama(r) ? '📷 UPI Jama' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b>
+                          <br /><small style={{ color: '#64748b' }}>{dikhaoTime(r.created_at)}</small>
                           <br /><small style={{ color: '#334155' }}>{r.note || ''}</small>
                           {bill && <><br /><small style={{ color: '#94a3b8' }}>🧾 Bill wali line, sudhar Billing se hoga</small></>}
                         </div>
@@ -382,8 +385,8 @@ export default function Ledger() {
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📅 Tareekh</b> aaj ki apne aap aayegi. Paisa kal mila tha aur aaj daal rahe ho toh kal ki tareekh chuno, warna Cash Milan aur Profit ka mahina bigdega.</div></div>
           <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Add Udhaar</b> sirf tab use karo jab bina bill ke udhaar diya ho, jaise purana baki chadhana hai. Maal becha hai toh <b>Billing se bill kaato</b>, udhaar apne aap jud jayega, stock bhi ghatega aur bikri bhi gini jayegi. Yaha haath se dala udhaar bikri me nahi gina jata.</div></div>
           <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Note me <b>"bill"</b> shabd mat likho. App bill wali line ko bikri maan leta hai, isliye wo rok dega. "Maal diya" likh do.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche <b>📜 History</b> me har line dikhegi. Upar ke button se sirf Cash, sirf UPI, sirf Udhaar ya sirf Jama dekh sakte ho.</div></div>
-          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haath se daali line <b>✏️ edit</b> aur <b>🗑️ delete</b> ho sakti hai. <b>Bill wali line nahi hogi</b>, us par button hi nahi hai. Bill galat kata hai ya maal wapas aaya hai toh Billing page se karo, waha stock bhi theek hoga.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche <b>📜 History</b> me har line dikhegi. Upar ke button se sirf Cash, sirf UPI, sirf Udhaar ya sirf Jama dekh sakte ho. QR se aaya paisa <b>📷 UPI Jama</b> likha aayega aur UPI wale button me milega.</div></div>
+          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haath se daali line <b>✏️ edit</b> aur <b>🗑️ delete</b> ho sakti hai. <b>Bill wali line nahi hogi</b>, us par button hi nahi hai. <b>UPI Jama, Return aur Cancel wali line bhi yaha se nahi badlegi.</b> Bill galat kata hai ya maal wapas aaya hai toh Billing page se karo, waha stock bhi theek hoga.</div></div>
           <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬</b> dabane se graahak ko WhatsApp par baki ka message taiyaar milega. <b>📞</b> se seedha call lagegi. Baki nahi hai toh app reminder bhejne se rok dega.</div></div>
 
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
