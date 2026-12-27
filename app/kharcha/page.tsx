@@ -88,6 +88,7 @@ export default function Kharcha() {
     if (busy) return
     if (!title.trim() || !amount) return alert('Kharcha kis ka hai aur kitna hai, dono daalo')
     if (Number(amount) <= 0) return alert('Amount 0 se zyada likho')
+    if (supplierSeAayi(title)) return alert('⚠️ Naam me [P:...] wala nishan mat likho.\n\nYe nishan Supplier wali Purchase ka hai, aisi line yaha se delete nahi hoti. Naam saada likh do.')
     if (kharchaDate > aajIST()) return alert('⚠️ Tareekh aane wale din ki hai.')
     setBusy(true)
     try {
@@ -119,7 +120,7 @@ export default function Kharcha() {
     } finally { setBusy(false) }
   }
 
-  const monthLabel = new Date(month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthLabel = new Date(month + '-01T12:00:00+05:30').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
   if (checking) return <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div></div>
 
@@ -159,7 +160,7 @@ export default function Kharcha() {
           <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>💸 Kharcha - {shopName}</h1>
           <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Kiraya, bijli, tankhwah - ye Profit me katega. Profit page se daala kharcha bhi yahi dikhega.</p>
         </div>
-        <input type="month" value={month} onChange={e => setMonth(e.target.value)} className="k-input" style={{ width: 'auto' }} />
+        <input type="month" value={month} max={mahinaIST()} onChange={e => setMonth(e.target.value)} className="k-input" style={{ width: 'auto' }} />
       </div>
 
       <div className="k-stats">
