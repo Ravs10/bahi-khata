@@ -1,7 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { checkFeature } from '../../lib/shop'
+import { checkFeature, getMyRole, ownerDashboardTitle, setCurrentShop } from '../../lib/shop'
+import { downloadShopBackup, restoreShopBackup, trashShop, untrashShop, getTrashedShops, deleteShopForever } from '../../lib/backup'
 // ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
 import { istDate, istMonth, aajIST } from '../../lib/ist'
 
@@ -20,6 +21,14 @@ export default function AllShops() {
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [showGuide, setShowGuide] = useState(false)
+  // 👑 Owner Dashboard ke liye
+  const [ownerName, setOwnerName] = useState('')
+  const [ownerEmail, setOwnerEmail] = useState('')
+  const [trashed, setTrashed] = useState<any[]>([])
+  const [menuId, setMenuId] = useState('')
+  const [trashAsk, setTrashAsk] = useState<any>(null)
+  const [busy, setBusy] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
 
   async function load() {
     // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
@@ -35,11 +44,18 @@ export default function AllShops() {
     setChecking(false)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { window.location.href = '/login'; return }
-    const { data: s } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
+
+    // 👑 Naam profile se, na mile toh email se
+    const my: any = await getMyRole(supabase)
+    setOwnerName(my.name || '')
+    setOwnerEmail(my.email || user.email || '')
+
+    // 🗑️ Trash wali dukaan yaha nahi dikhegi
+    const { data: s } = await supabase.from('shops').select('*').eq('owner_id', user.id).is('deleted_at', null).order('created_at')
     const shopIds = (s || []).map((x: any) => x.id)
-    const { data: p } = await supabase.from('products').select('*').eq('owner_id', user.id)
-    const { data: c } = await supabase.from('customers').select('*').eq('owner_id', user.id)
-    const { data: l } = await supabase.from('ledger').select('*').eq('owner_id', user.id)
+    const { data: p } = await supabase.from('products').select('*').eq('owner_id', user.id).is('deleted_at', null)
+    const { data: c } = await supabase.from('customers').select('*').eq('owner_id', user.id).is('deleted_at', null)
+    const { data: l } = await supabase.from('ledger').select('*').eq('owner_id', user.id).is('deleted_at', null)
     const { data: e } = await supabase.from('expenses').select('*').eq('owner_id', user.id)
     // ⭐ NAYA - Supplier ko dena aur pada maal bhi, bina inke haal adhoora tha
     const { data: pur } = shopIds.length ? await supabase.from('purchases').select('*').in('shop_id', shopIds) : { data: [] }
@@ -47,6 +63,7 @@ export default function AllShops() {
     const { data: v } = shopIds.length ? await supabase.from('stock_valuations').select('*').in('shop_id', shopIds) : { data: [] }
     setShops(s || []); setProducts(p || []); setCustomers(c || []); setLedger(l || []); setExpenses(e || [])
     setPurchases(pur || []); setPayments(pay || []); setValuations(v || [])
+    setTrashed(await getTrashedShops())
   }
   useEffect(() => { load() }, [])
 
@@ -176,14 +193,79 @@ export default function AllShops() {
 
   function shareAll() {
     const lines = perShop.map((s: any) => `🏪 ${s.shop_name}\nSale: ₹${s.totalSales.toLocaleString('en-IN')} (Cash ₹${s.cashSales.toLocaleString('en-IN')} + UPI ₹${s.upiSales.toLocaleString('en-IN')} + Credit ₹${s.creditSales.toLocaleString('en-IN')}) | Pending: ₹${s.pending.toLocaleString('en-IN')} | Supplier Dena: ₹${Math.max(s.supplierDue, 0).toLocaleString('en-IN')}${s.profit === null ? '' : ` | Profit: ₹${Math.round(s.profit).toLocaleString('en-IN')}`}`).join('\n\n')
-    const msg = `📊 *ALL SHOPS REPORT - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ₹${total.sales.toLocaleString('en-IN')} | Pending: ₹${total.pending.toLocaleString('en-IN')} | Supplier Dena: ₹${total.supplierDue.toLocaleString('en-IN')}${total.profit === null ? '' : ` | Profit: ₹${Math.round(total.profit).toLocaleString('en-IN')}`} | Cash In Hand: ₹${total.cashInHand.toLocaleString('en-IN')}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
+    const msg = `👑 *${ownerDashboardTitle(ownerName, ownerEmail).toUpperCase()} - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ₹${total.sales.toLocaleString('en-IN')} | Pending: ₹${total.pending.toLocaleString('en-IN')} | Supplier Dena: ₹${total.supplierDue.toLocaleString('en-IN')}${total.profit === null ? '' : ` | Profit: ₹${Math.round(total.profit).toLocaleString('en-IN')}`} | Cash In Hand: ₹${total.cashInHand.toLocaleString('en-IN')}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
-  function goToShop(shopName: string, shopId: string) {
-    localStorage.setItem('current_shop_id', shopId)
-    localStorage.setItem('current_shop_name', shopName)
-    window.location.href = '/'
+  // 👑 Enter dabaye tabhi dukaan chuni jayegi
+  async function goToShop(shopName: string, shopId: string) {
+    setBusy('enter-' + shopId)
+    await setCurrentShop(shopName, shopId)
+  }
+
+  // 💾 Backup
+  async function doBackup(s: any) {
+    setMenuId('')
+    setBusy('backup-' + s.id)
+    try {
+      const b: any = await downloadShopBackup(s.id)
+      alert(`💾 ${s.shop_name} ka backup utar gaya\n\nProducts: ${b.products.length} | Customers: ${b.customers.length} | Ledger: ${b.ledger.length}\n\nFile sambhal kar rakho, isi se dukaan wapas khadi hogi.`)
+    } catch (e: any) { alert('❌ Backup nahi bana: ' + e.message) }
+    setBusy('')
+  }
+
+  // 🗑️ Trash - backup ke saath ya bina
+  async function doTrash(withBackup: boolean) {
+    const s = trashAsk
+    if (!s) return
+    setBusy('trash-' + s.id)
+    try {
+      if (withBackup) await downloadShopBackup(s.id)
+      await trashShop(s.id)
+      setTrashAsk(null)
+      await load()
+      alert(`🗑️ ${s.shop_name} Trash me chali gayi${withBackup ? '\n💾 Backup file bhi utar gayi' : ''}\n\nNeeche Trash wale hisse se wapas la sakte ho.`)
+    } catch (e: any) { alert('❌ Nahi hua: ' + e.message) }
+    setBusy('')
+  }
+
+  // ↩️ Trash se wapas
+  async function doUntrash(s: any) {
+    setBusy('untrash-' + s.id)
+    try {
+      await untrashShop(s.id)
+      await load()
+      alert(`↩️ ${s.shop_name} wapas aa gayi, jaise thi waisi`)
+    } catch (e: any) { alert('❌ Nahi hua: ' + e.message) }
+    setBusy('')
+  }
+
+  // ☠️ Hamesha ke liye delete - naam type karna padega
+  async function doDeleteForever(s: any) {
+    const typed = prompt(`☠️ ${s.shop_name} hamesha ke liye delete ho jayegi.\nSaara data ud jayega, wapas nahi aayega.\n\nPakka hai toh dukaan ka naam type karo:`)
+    if (typed === null) return
+    if (typed.trim().toLowerCase() !== String(s.shop_name).trim().toLowerCase()) {
+      return alert('❌ Naam nahi mila, delete nahi kiya')
+    }
+    setBusy('delete-' + s.id)
+    try {
+      await deleteShopForever(s.id)
+      await load()
+      alert(`☠️ ${s.shop_name} hamesha ke liye delete ho gayi`)
+    } catch (e: any) { alert('❌ Nahi hua: ' + e.message) }
+    setBusy('')
+  }
+
+  // ⬆️ Restore
+  async function doRestore(file: File) {
+    setBusy('restore')
+    try {
+      const ids = await restoreShopBackup(file)
+      await load()
+      alert(`✅ ${ids.length} dukaan wapas khadi ho gayi\n\nStaff dobara jodna padega, data saara aa gaya hai.`)
+    } catch (e: any) { alert('❌ Restore nahi hua: ' + e.message) }
+    setBusy('')
+    if (fileRef.current) fileRef.current.value = ''
   }
 
   // ⭐ Check pura hone tak page mat dikhao
@@ -211,56 +293,110 @@ export default function AllShops() {
   }
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
+    <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, paddingBottom: 96, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
       <style>{`
-        .guide-step { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #f1f5f9; }
-        .guide-num { background:#0f172a; color:#fff; width:26px; height:26px; min-width:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:bold; }
+        * { box-sizing: border-box; }
+        @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes popIn { 0% { opacity:0; transform:scale(0.92) translateY(12px); } 100% { opacity:1; transform:scale(1) translateY(0); } }
+        @keyframes slideUp { from { opacity:0; transform:translateY(28px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes floaty { 0%,100% { transform:translateY(0) rotate(0deg); } 50% { transform:translateY(-7px) rotate(-3deg); } }
+        @keyframes crownGlow { 0%,100% { text-shadow:0 0 0 rgba(245,158,11,0); } 50% { text-shadow:0 0 22px rgba(245,158,11,0.85); } }
+        @keyframes barGrow { from { width:0; } }
+        @keyframes shine { 0% { transform:translateX(-120%) skewX(-18deg); } 100% { transform:translateX(240%) skewX(-18deg); } }
+        @keyframes waPulse { 0%,100% { box-shadow:0 6px 18px rgba(37,211,102,0.4); } 50% { box-shadow:0 10px 30px rgba(37,211,102,0.75); } }
+        @keyframes menuDrop { from { opacity:0; transform:translateY(-8px) scale(0.96); } to { opacity:1; transform:translateY(0) scale(1); } }
+        @keyframes spin { to { transform:rotate(360deg); } }
+        @keyframes trashPulse { 0%,100% { box-shadow:0 0 0 0 rgba(220,38,38,0.3); } 50% { box-shadow:0 0 0 8px rgba(220,38,38,0); } }
+        .anim { animation: fadeUp 0.45s ease both; }
+        .anim-1 { animation-delay:0.06s; } .anim-2 { animation-delay:0.13s; } .anim-3 { animation-delay:0.2s; } .anim-4 { animation-delay:0.27s; }
+        .pop { animation: popIn 0.45s cubic-bezier(0.34,1.56,0.64,1) both; }
+        .slide-up { animation: slideUp 0.4s ease both; }
+        .floaty { display:inline-block; animation: floaty 3s ease-in-out infinite, crownGlow 3s ease-in-out infinite; }
+        .bar-anim { animation: barGrow 0.8s cubic-bezier(0.22,1,0.36,1) both; }
+        .spin { display:inline-block; animation: spin 0.9s linear infinite; }
+        .btn { transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease; cursor:pointer; font-family:inherit; }
+        .btn:hover { transform:translateY(-3px); filter:brightness(1.08); box-shadow:0 12px 26px rgba(0,0,0,0.22); }
+        .btn:active { transform:scale(0.96); }
+        .btn:disabled { opacity:0.6; cursor:wait; transform:none; }
+        .wa-btn { animation: waPulse 2s ease-in-out infinite; }
+        .chip { transition: all 0.22s ease; cursor:pointer; font-family:inherit; }
+        .chip:hover { transform:translateY(-3px) scale(1.04); box-shadow:0 10px 22px rgba(15,23,42,0.2); }
+        .chip:active { transform:scale(0.95); }
+        .card { transition: transform 0.28s ease, box-shadow 0.28s ease; }
+        .card:hover { transform:translateY(-5px); box-shadow:0 18px 38px rgba(15,23,42,0.16); }
+        .stat { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+        .stat:hover { transform:translateY(-4px) scale(1.02); box-shadow:0 14px 30px rgba(15,23,42,0.14); }
+        .hero { position:relative; overflow:hidden; }
+        .hero::after { content:''; position:absolute; top:0; bottom:0; width:38%; background:linear-gradient(90deg,transparent,rgba(255,255,255,0.13),transparent); animation:shine 4.5s ease-in-out infinite; pointer-events:none; }
+        .legend { transition: all 0.2s ease; cursor:default; padding:4px 9px; border-radius:20px; background:#fff; }
+        .legend:hover { transform:translateY(-2px) scale(1.06); box-shadow:0 8px 18px rgba(15,23,42,0.15); }
+        .menu-box { animation: menuDrop 0.25s cubic-bezier(0.34,1.56,0.64,1) both; transform-origin: top right; }
+        .menu-item { transition: all 0.18s ease; cursor:pointer; font-family:inherit; }
+        .menu-item:hover { transform:translateX(4px); filter:brightness(0.97); }
+        .menu-item:active { transform:scale(0.98); }
+        .dots { transition: all 0.2s ease; cursor:pointer; font-family:inherit; }
+        .dots:hover { background:#0f172a !important; color:#fff !important; transform:scale(1.12) rotate(90deg); }
+        .dots:active { transform:scale(0.92); }
+        .trash-card { transition: all 0.25s ease; }
+        .trash-card:hover { transform:translateY(-3px); box-shadow:0 14px 30px rgba(220,38,38,0.16); }
+        .guide-step { display:flex; gap:12px; padding:11px 6px; border-bottom:1px dashed #e2e8f0; border-radius:10px; transition: background 0.2s ease, padding-left 0.2s ease; }
+        .guide-step:hover { background:#f8fafc; padding-left:14px; }
+        .guide-num { background:#0f172a; color:#fff; width:28px; height:28px; min-width:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:bold; transition: transform 0.2s ease, background 0.2s ease; }
+        .guide-step:hover .guide-num { transform:scale(1.18) rotate(-8deg); background:#f59e0b; color:#0f172a; }
+        .guide-head { font-size:15px; font-weight:bold; margin:18px 0 2px; color:#0f172a; }
         .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
         .shop-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
         .graph-grid { display:grid; grid-template-columns:1fr; gap:12px; margin-top:12px; }
-        @keyframes barGrow { from { width:0; } }
-        .bar-anim { animation: barGrow 0.7s ease both; }
         @media (min-width: 768px) { .stats-grid { grid-template-columns: repeat(4,1fr); } .shop-grid { grid-template-columns: repeat(4,1fr); } .graph-grid { grid-template-columns: 1fr 1fr; } }
       `}</style>
-      <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+
+      {/* 👑 OWNER KA APNA DASHBOARD - kisi dukaan ke andar nahi */}
+      <div className="anim" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📊 All Shops Report</h1>
-          <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Sab Dukaan ka Total - Ek Jagah - {range.label}</p>
+          <h1 style={{ margin: '4px 0', fontSize: 30 }}><span className="floaty">👑</span> {ownerDashboardTitle(ownerName, ownerEmail)}</h1>
+          <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>{shops.length} Shops • Sab dukaan ka total ek jagah • {range.label}</p>
+          <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: 12 }}>Tum abhi kisi dukaan ke andar nahi ho. Enter dabao tabhi dukaan khulegi.</p>
         </div>
-        <button onClick={shareAll} style={{ background: '#25D366', color: '#fff', padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>💬 Share All Report</button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => fileRef.current?.click()} disabled={busy === 'restore'} className="btn" style={{ background: '#7c3aed', color: '#fff', padding: '11px 16px', borderRadius: 12, border: 'none', fontWeight: 'bold' }}>
+            {busy === 'restore' ? <><span className="spin">⏳</span> Restore ho raha hai...</> : '⬆️ Backup se Dukaan Wapas Lao'}
+          </button>
+          <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }}
+            onChange={e => { const f = e.target.files?.[0]; if (f) doRestore(f) }} />
+          <button onClick={shareAll} className="btn wa-btn" style={{ background: '#25D366', color: '#fff', padding: '11px 16px', borderRadius: 12, border: 'none', fontWeight: 'bold' }}>💬 Share All Report</button>
+        </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-        <button onClick={() => setMode('today')} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'today' ? '#0f172a' : '#fff', color: mode === 'today' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>📅 Today</button>
-        <button onClick={() => setMode('month')} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'month' ? '#0f172a' : '#fff', color: mode === 'month' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>📆 This Month</button>
-        <button onClick={() => setMode('all')} style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'all' ? '#0f172a' : '#fff', color: mode === 'all' ? '#fff' : '#000', fontWeight: 'bold', cursor: 'pointer' }}>♾️ All Time</button>
+      <div className="anim anim-1" style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
+        <button onClick={() => setMode('today')} className="chip" style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'today' ? '#0f172a' : '#fff', color: mode === 'today' ? '#fff' : '#000', fontWeight: 'bold' }}>📅 Today</button>
+        <button onClick={() => setMode('month')} className="chip" style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'month' ? '#0f172a' : '#fff', color: mode === 'month' ? '#fff' : '#000', fontWeight: 'bold' }}>📆 This Month</button>
+        <button onClick={() => setMode('all')} className="chip" style={{ padding: '11px 18px', borderRadius: 20, border: '1px solid #ddd', background: mode === 'all' ? '#0f172a' : '#fff', color: mode === 'all' ? '#fff' : '#000', fontWeight: 'bold' }}>♾️ All Time</button>
       </div>
 
-      <div style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 16, marginTop: 14 }}>
+      <div className="anim anim-2 hero card" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 20, borderRadius: 18, marginTop: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div><small style={{ opacity: 0.8 }}>TOTAL - {shops.length} Dukaan Milake - {range.label}</small><h1 style={{ margin: '6px 0 2px', fontSize: 36 }}>₹{total.sales.toLocaleString('en-IN')} <span style={{ fontSize: 16, opacity: 0.7 }}>Sale</span></h1><p style={{ margin: 0, fontSize: 13, opacity: 0.85 }}>Cash ₹{total.cashSales.toLocaleString('en-IN')} + UPI ₹{total.upiSales.toLocaleString('en-IN')} + Credit ₹{total.creditSales.toLocaleString('en-IN')} • Old Collection ₹{total.oldCollection.toLocaleString('en-IN')} • Cash In Hand ₹{total.cashInHand.toLocaleString('en-IN')}</p></div>
           <div style={{ textAlign: 'right' }}><div style={{ fontSize: 13, opacity: 0.8 }}>{total.profit === null ? 'Munafa mahine par dikhega' : 'Net Profit (Pada Maal Ke Saath)'}</div><h2 style={{ margin: '4px 0', color: total.profit === null ? '#fff' : total.profit >= 0 ? '#4ade80' : '#f87171' }}>{total.profit === null ? '📆 This Month dabao' : `₹${Math.round(total.profit).toLocaleString('en-IN')}`}</h2><div style={{ fontSize: 12, opacity: 0.8 }}>Pending ₹{total.pending.toLocaleString('en-IN')} ({total.pendingCount} Cust) • Supplier Dena ₹{total.supplierDue.toLocaleString('en-IN')} • Stock Value ₹{total.stockValue.toLocaleString('en-IN')} • Bills {total.bills}{total.low > 0 ? ` • 🔴 ${total.low} Low Stock` : ''}</div></div>
         </div>
       </div>
 
-      <div className="stats-grid">
-        <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Sale</small><h2 style={{ margin: '4px 0 0' }}>₹{total.sales.toLocaleString('en-IN')}</h2></div>
-        <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{total.pending.toLocaleString('en-IN')}</h2></div>
-        <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Supplier Ko Dena</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{total.supplierDue.toLocaleString('en-IN')}</h2></div>
-        <div style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Stock Value</small><h2 style={{ margin: '4px 0 0' }}>₹{total.stockValue.toLocaleString('en-IN')}</h2></div>
+      <div className="stats-grid anim anim-3">
+        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💰 Total Sale</small><h2 style={{ margin: '4px 0 0' }}>₹{total.sales.toLocaleString('en-IN')}</h2></div>
+        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🔴 Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{total.pending.toLocaleString('en-IN')}</h2></div>
+        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🚚 Supplier Ko Dena</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{total.supplierDue.toLocaleString('en-IN')}</h2></div>
+        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>📦 Total Stock Value</small><h2 style={{ margin: '4px 0 0' }}>₹{total.stockValue.toLocaleString('en-IN')}</h2></div>
       </div>
 
-      {/* ⭐ NAYA - Chaar graph, sab dukaan ke hisaab se */}
+      {/* ⭐ Chaar graph, sab dukaan ke hisaab se */}
       {perShop.length > 0 && (
-        <>
-          <h3 style={{ margin: '18px 0 0' }}>📈 Graph - Sab Dukaan</h3>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
-            {perShop.map((s: any) => <span key={s.id} style={{ fontSize: 12, fontWeight: 'bold' }}><span style={{ display: 'inline-block', width: 12, height: 12, background: s.color, borderRadius: 3, verticalAlign: 'middle', marginRight: 4 }}></span>{s.shop_name}</span>)}
+        <div className="anim anim-4">
+          <h3 style={{ margin: '20px 0 0' }}>📈 Graph - Sab Dukaan</h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+            {perShop.map((s: any) => <span key={s.id} className="legend" style={{ fontSize: 12, fontWeight: 'bold' }}><span style={{ display: 'inline-block', width: 12, height: 12, background: s.color, borderRadius: 3, verticalAlign: 'middle', marginRight: 5 }}></span>{s.shop_name}</span>)}
           </div>
 
           <div className="graph-grid">
-            <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
+            <div className="card" style={{ background: '#fff', padding: 16, borderRadius: 16 }}>
               <b style={{ fontSize: 15 }}>🏆 Bikri - {range.label}</b>
               <p style={{ margin: '4px 0 12px', fontSize: 12, color: '#64748b' }}>Lamba bar matlab zyada bikri</p>
               {perShop.map((s: any) => (
@@ -273,7 +409,7 @@ export default function AllShops() {
               ))}
             </div>
 
-            <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
+            <div className="card" style={{ background: '#fff', padding: 16, borderRadius: 16 }}>
               <b style={{ fontSize: 15 }}>💰 Is Mahine Ka Munafa</b>
               <p style={{ margin: '4px 0 12px', fontSize: 12, color: '#64748b' }}>Pada maal ke saath, Profit page wala hisaab. Laal matlab ghata</p>
               {[...perShop].sort((a: any, b: any) => b.monthProfit - a.monthProfit).map((s: any) => (
@@ -286,7 +422,7 @@ export default function AllShops() {
               ))}
             </div>
 
-            <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
+            <div className="card" style={{ background: '#fff', padding: 16, borderRadius: 16 }}>
               <b style={{ fontSize: 15 }}>💵 Paisa Kaha Se Aaya - {range.label}</b>
               <p style={{ margin: '4px 0 12px', fontSize: 12, color: '#64748b' }}>Sab dukaan milake Cash, UPI aur Udhaar ka hissa</p>
               <div style={{ display: 'flex', height: 30, borderRadius: 10, overflow: 'hidden', background: '#f1f5f9' }}>
@@ -305,16 +441,16 @@ export default function AllShops() {
                   <div key={s.id} style={{ marginTop: 12 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 'bold', marginBottom: 4 }}>{s.shop_name}</div>
                     <div style={{ display: 'flex', height: 16, borderRadius: 8, overflow: 'hidden', background: '#f1f5f9' }}>
-                      <div style={{ width: `${(s.cashSales / t) * 100}%`, background: '#16a34a' }}></div>
-                      <div style={{ width: `${(s.upiSales / t) * 100}%`, background: '#0284c7' }}></div>
-                      <div style={{ width: `${(s.creditSales / t) * 100}%`, background: '#dc2626' }}></div>
+                      <div className="bar-anim" style={{ width: `${(s.cashSales / t) * 100}%`, background: '#16a34a' }}></div>
+                      <div className="bar-anim" style={{ width: `${(s.upiSales / t) * 100}%`, background: '#0284c7' }}></div>
+                      <div className="bar-anim" style={{ width: `${(s.creditSales / t) * 100}%`, background: '#dc2626' }}></div>
                     </div>
                   </div>
                 )
               })}
             </div>
 
-            <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
+            <div className="card" style={{ background: '#fff', padding: 16, borderRadius: 16 }}>
               <b style={{ fontSize: 15 }}>📅 Pichhle 6 Mahine Ki Bikri</b>
               <p style={{ margin: '4px 0 12px', fontSize: 12, color: '#64748b' }}>Kaun badh raha hai, kaun gir raha hai</p>
               {trend.map((m: any) => (
@@ -324,7 +460,7 @@ export default function AllShops() {
                     <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
                       <span style={{ width: 84, fontSize: 11, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.name}</span>
                       <div style={{ flex: 1, height: 16, background: '#f1f5f9', borderRadius: 8, overflow: 'hidden' }}>
-                        <div className="bar-anim" style={{ width: `${Math.max(0, (x.sale / maxTrend) * 100)}%`, background: x.color, height: '100%', minWidth: x.sale > 0 ? 20 : 0, display: 'flex', alignItems: 'center', paddingLeft: 6, fontSize: 10, color: '#fff', fontWeight: 'bold' }}>{x.sale > 0 ? `₹${x.sale.toLocaleString('en-IN')}` : ''}</div>
+                        <div className="bar-anim" style={{ width: `${Math.max(0, (x.sale / maxTrend) * 100)}%`, background: x.color, height: '100%', minWidth: x.sale > 0 ? 20 : 0, display: 'flex', alignItems: 'center', paddingLeft: 6, fontSize: 10, color: '#fff', fontWeight: 'bold', whiteSpace: 'nowrap' }}>{x.sale > 0 ? `₹${x.sale.toLocaleString('en-IN')}` : ''}</div>
                       </div>
                     </div>
                   ))}
@@ -332,55 +468,137 @@ export default function AllShops() {
               ))}
             </div>
           </div>
-        </>
+        </div>
       )}
 
-      <h3 style={{ margin: '18px 0 10px' }}>🏪 Har Dukaan ka Hisab - {range.label} - Sabse Zyada Sale wali upar</h3>
-      {perShop.map((s: any) => (
-        <div key={s.id} style={{ background: '#fff', padding: 16, borderRadius: 14, marginBottom: 12, borderLeft: `6px solid ${s.color}` }}>
+      <h3 style={{ margin: '22px 0 10px' }}>🏪 Har Dukaan ka Hisab - {range.label} - Sabse Zyada Sale wali upar</h3>
+      {perShop.map((s: any, idx: number) => (
+        <div key={s.id} className="card slide-up" style={{ animationDelay: `${Math.min(idx, 8) * 0.07}s`, background: '#fff', padding: 16, borderRadius: 16, marginBottom: 12, borderLeft: `6px solid ${s.color}`, position: 'relative', zIndex: menuId === s.id ? 50 : 1 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', flexWrap: 'wrap', gap: 8 }}>
-            <div><b style={{ fontSize: 18 }}>🏪 {s.shop_name}</b> <span style={{ background: '#f1f5f9', fontSize: 11, padding: '3px 8px', borderRadius: 20 }}>{s.shop_type} • {s.address || s.phone || ''}</span><br /><small style={{ color: '#64748b' }}>{s.productCount} Products • {s.customerCount} Customers • {s.bills} Bills • Stock Value ₹{s.stockValue.toLocaleString('en-IN')} {s.lowCount > 0 && `• 🔴 ${s.lowCount} Low Stock`}</small></div>
-            <button onClick={() => goToShop(s.shop_name, s.id)} style={{ background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>Open Shop →</button>
+            <div style={{ minWidth: 0 }}><b style={{ fontSize: 18 }}>🏪 {s.shop_name}</b> <span style={{ background: '#f1f5f9', fontSize: 11, padding: '3px 8px', borderRadius: 20 }}>{s.shop_type} • {s.address || s.phone || ''}</span><br /><small style={{ color: '#64748b' }}>{s.productCount} Products • {s.customerCount} Customers • {s.bills} Bills • Stock Value ₹{s.stockValue.toLocaleString('en-IN')} {s.lowCount > 0 && `• 🔴 ${s.lowCount} Low Stock`}</small></div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', position: 'relative' }}>
+              <button onClick={() => goToShop(s.shop_name, s.id)} disabled={busy === 'enter-' + s.id} className="btn" style={{ background: '#0f172a', color: '#fff', padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
+                {busy === 'enter-' + s.id ? <><span className="spin">⏳</span> Khul raha hai</> : '🚪 Enter Shop →'}
+              </button>
+              <button onClick={() => setMenuId(menuId === s.id ? '' : s.id)} className="dots" style={{ background: '#f1f5f9', color: '#0f172a', width: 40, height: 40, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 18, lineHeight: 1 }}>⋮</button>
+              {menuId === s.id && (
+                <div className="menu-box" style={{ position: 'absolute', top: 48, right: 0, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, boxShadow: '0 20px 44px rgba(15,23,42,0.22)', padding: 8, width: 250, zIndex: 60 }}>
+                  <button onClick={() => doBackup(s)} disabled={busy === 'backup-' + s.id} className="menu-item" style={{ width: '100%', textAlign: 'left', background: '#f0fdf4', color: '#166534', border: 'none', padding: '12px 12px', borderRadius: 10, fontWeight: 'bold', fontSize: 13.5 }}>
+                    {busy === 'backup-' + s.id ? '⏳ Backup ban raha hai...' : '⬇️ Backup Lo'}<br />
+                    <small style={{ fontWeight: 'normal', color: '#64748b' }}>Poori dukaan ek file me, restore ke liye</small>
+                  </button>
+                  <button onClick={() => { setMenuId(''); setTrashAsk(s) }} className="menu-item" style={{ width: '100%', textAlign: 'left', background: '#fef2f2', color: '#dc2626', border: 'none', padding: '12px 12px', borderRadius: 10, fontWeight: 'bold', fontSize: 13.5, marginTop: 6 }}>
+                    🗑️ Trash Me Bhejo<br />
+                    <small style={{ fontWeight: 'normal', color: '#64748b' }}>Data nahi udega, wapas la sakte ho</small>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div style={{ height: 8, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 10 }}><div style={{ width: `${Math.max(0, (s.totalSales / maxSales) * 100)}%`, background: s.color, height: '100%' }}></div></div>
+          <div style={{ height: 8, background: '#f1f5f9', borderRadius: 10, overflow: 'hidden', marginTop: 12 }}><div className="bar-anim" style={{ width: `${Math.max(0, (s.totalSales / maxSales) * 100)}%`, background: s.color, height: '100%' }}></div></div>
 
           <div className="shop-grid">
-            <div style={{ background: '#f8fafc', padding: 10, borderRadius: 10 }}><small style={{ color: '#64748b' }}>Sale</small><br /><b>₹{s.totalSales.toLocaleString('en-IN')}</b><br /><small style={{ color: '#64748b' }}>Cash ₹{s.cashSales.toLocaleString('en-IN')} + UPI ₹{s.upiSales.toLocaleString('en-IN')} + Credit ₹{s.creditSales.toLocaleString('en-IN')}</small></div>
-            <div style={{ background: '#fef2f2', padding: 10, borderRadius: 10 }}><small style={{ color: '#dc2626' }}>Pending</small><br /><b style={{ color: '#dc2626' }}>₹{s.pending.toLocaleString('en-IN')}</b><br /><small style={{ color: '#64748b' }}>{s.pendingCount} Customers • Supplier Dena ₹{Math.max(s.supplierDue, 0).toLocaleString('en-IN')}</small></div>
-            <div style={{ background: '#f0fdf4', padding: 10, borderRadius: 10 }}><small style={{ color: '#16a34a' }}>Profit</small><br /><b style={{ color: s.profit === null ? '#64748b' : s.profit >= 0 ? '#16a34a' : '#dc2626' }}>{s.profit === null ? 'Mahine par' : `₹${Math.round(s.profit).toLocaleString('en-IN')}`}</b><br /><small style={{ color: '#64748b' }}>Expense ₹{s.totalExpense.toLocaleString('en-IN')}</small></div>
-            <div style={{ background: '#f0f9ff', padding: 10, borderRadius: 10 }}><small style={{ color: '#0284c7' }}>Cash In Hand</small><br /><b>₹{s.cashInHand.toLocaleString('en-IN')}</b><br /><small style={{ color: '#64748b' }}>Old Collection ₹{s.oldCollection.toLocaleString('en-IN')}</small></div>
+            <div className="stat" style={{ background: '#f8fafc', padding: 10, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Sale</small><br /><b>₹{s.totalSales.toLocaleString('en-IN')}</b><br /><small style={{ color: '#64748b' }}>Cash ₹{s.cashSales.toLocaleString('en-IN')} + UPI ₹{s.upiSales.toLocaleString('en-IN')} + Credit ₹{s.creditSales.toLocaleString('en-IN')}</small></div>
+            <div className="stat" style={{ background: '#fef2f2', padding: 10, borderRadius: 12 }}><small style={{ color: '#dc2626' }}>Pending</small><br /><b style={{ color: '#dc2626' }}>₹{s.pending.toLocaleString('en-IN')}</b><br /><small style={{ color: '#64748b' }}>{s.pendingCount} Customers • Supplier Dena ₹{Math.max(s.supplierDue, 0).toLocaleString('en-IN')}</small></div>
+            <div className="stat" style={{ background: '#f0fdf4', padding: 10, borderRadius: 12 }}><small style={{ color: '#16a34a' }}>Profit</small><br /><b style={{ color: s.profit === null ? '#64748b' : s.profit >= 0 ? '#16a34a' : '#dc2626' }}>{s.profit === null ? 'Mahine par' : `₹${Math.round(s.profit).toLocaleString('en-IN')}`}</b><br /><small style={{ color: '#64748b' }}>Expense ₹{s.totalExpense.toLocaleString('en-IN')}</small></div>
+            <div className="stat" style={{ background: '#f0f9ff', padding: 10, borderRadius: 12 }}><small style={{ color: '#0284c7' }}>Cash In Hand</small><br /><b>₹{s.cashInHand.toLocaleString('en-IN')}</b><br /><small style={{ color: '#64748b' }}>Old Collection ₹{s.oldCollection.toLocaleString('en-IN')}</small></div>
           </div>
         </div>
       ))}
 
-      {perShop.length === 0 && <p style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 20, borderRadius: 12 }}>Koi Dukaan nahi hai. My Shops se Dukaan banao.</p>}
+      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>}
 
-      <button onClick={() => setShowGuide(!showGuide)} style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>
-        {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Sab Dukaan Ka Haal Kaise Padhe ▼'}
+      {/* 🗑️ TRASH */}
+      {trashed.length > 0 && (
+        <div className="slide-up" style={{ marginTop: 24 }}>
+          <h3 style={{ margin: '0 0 4px' }}>🗑️ Trash ({trashed.length})</h3>
+          <p style={{ margin: '0 0 10px', color: '#64748b', fontSize: 12.5 }}>Ye dukaan kahin nahi dikhti, staff bhi nahi ghus sakta. Data andar pada hai.</p>
+          {trashed.map((s: any) => (
+            <div key={s.id} className="trash-card" style={{ background: 'linear-gradient(135deg,#fff,#fef2f2)', border: '1px dashed #fca5a5', padding: 14, borderRadius: 14, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ minWidth: 0 }}>
+                <b style={{ fontSize: 16, color: '#991b1b' }}>🗑️ {s.shop_name}</b><br />
+                <small style={{ color: '#64748b' }}>
+                  {s.shop_type} • {s.address || s.phone || ''}
+                  {s.deleted_at ? ` • Trash me gaya ${new Date(s.deleted_at).toLocaleDateString('en-IN')}` : ''}
+                </small>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button onClick={() => doBackup(s)} disabled={busy === 'backup-' + s.id} className="btn" style={{ background: '#f0fdf4', color: '#166534', padding: '10px 14px', borderRadius: 10, border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                  {busy === 'backup-' + s.id ? '⏳' : '⬇️ Backup'}
+                </button>
+                <button onClick={() => doUntrash(s)} disabled={busy === 'untrash-' + s.id} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
+                  {busy === 'untrash-' + s.id ? '⏳' : '↩️ Wapas Lao'}
+                </button>
+                <button onClick={() => doDeleteForever(s)} disabled={busy === 'delete-' + s.id} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
+                  {busy === 'delete-' + s.id ? '⏳ Delete ho raha hai' : '☠️ Hamesha Ke Liye Delete'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <button onClick={() => setShowGuide(!showGuide)} className="btn" style={{ width: '100%', marginTop: 22, background: '#0f172a', color: '#fff', padding: 15, borderRadius: 14, border: 'none', fontWeight: 'bold', fontSize: 15 }}>
+        {showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Ye Dashboard Kaise Chalaye ▼'}
       </button>
 
       {showGuide && (
-        <div style={{ background: '#fff', padding: 18, borderRadius: 14, marginTop: 12, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
-          <h2 style={{ margin: '0 0 4px' }}>📖 All Shops Report - Complete User Guide</h2>
-          <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Sab dukaan ka haal ek screen par.</p>
+        <div className="pop" style={{ background: '#fff', padding: 18, borderRadius: 16, marginTop: 12, boxShadow: '0 14px 36px rgba(0,0,0,0.1)' }}>
+          <h2 style={{ margin: '0 0 4px' }}>📖 {ownerDashboardTitle(ownerName, ownerEmail)} - Complete User Guide</h2>
+          <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Ye tumhari apni jagah hai. Sab dukaan ka haal yahi se dikhta hai.</p>
 
-          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Khulte hi <b>aaj</b> ka haal dikhega. <b>This Month</b> se mahine ka aur <b>All Time</b> se ab tak ka. Graph bhi usi ke hisaab se badal jayega.</div></div>
-          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar kaale dabbe me sab dukaan ka <b>kul jod</b> hai. Neeche har dukaan ki apni line, sabse zyada bikri wali sabse upar.</div></div>
-          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Har dukaan ka apna rang</b> hai, graph ke upar rang ke saath naam likha hai. Wahi rang har graph me rahega.</div></div>
-          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Chaar graph hai: <b>bikri</b> kaun aage, <b>is mahine ka munafa</b>, <b>paisa kaha se aaya</b> Cash UPI ya Udhaar, aur <b>pichhle 6 mahine</b> kaun badh raha hai kaun gir raha hai.</div></div>
-          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Sale</b> me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. <b>Old Collection</b> bikri nahi hai, isliye alag hai.</div></div>
-          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa sirf mahine par</b> dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Graph wala munafa hamesha is mahine ka hai.</div></div>
-          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Pending</b> graahako se lena hai aur <b>Supplier Dena</b> supplier ko dena hai. Dono har dukaan ke alag hai, mix nahi hota.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash In Hand</b> me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Open Shop</b> dabane se us dukaan ka Dashboard khul jayega.</div></div>
+          <div className="guide-head">👑 Apni Jagah Aur Dukaan</div>
+          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Login karte hi tum <b>yahi</b> aaoge, kisi dukaan ke andar nahi. Upar header me tumhara naam dikhega, dukaan ka nahi.</div></div>
+          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚪 Enter Shop</b> dabao tabhi us dukaan ke andar jaoge. Wahan upar <b>⬅️ {ownerDashboardTitle(ownerName, ownerEmail)}</b> wala button milega, dabate hi wapas yaha aa jaoge.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek dukaan wale owner aur staff ko ye page nahi milta, woh seedha apni dukaan me jaate hai.</div></div>
+
+          <div className="guide-head">📊 Haal Kaise Padhe</div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Khulte hi <b>aaj</b> ka haal dikhega. <b>This Month</b> se mahine ka aur <b>All Time</b> se ab tak ka. Graph bhi usi ke hisaab se badal jayega.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar kaale dabbe me sab dukaan ka <b>kul jod</b> hai. Neeche har dukaan ki apni line, sabse zyada bikri wali sabse upar.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Har dukaan ka apna rang</b> hai, graph ke upar rang ke saath naam likha hai. Wahi rang har graph me rahega.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Chaar graph hai: <b>bikri</b> kaun aage, <b>is mahine ka munafa</b>, <b>paisa kaha se aaya</b> Cash UPI ya Udhaar, aur <b>pichhle 6 mahine</b> kaun badh raha hai kaun gir raha hai.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Sale</b> me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. <b>Old Collection</b> bikri nahi hai, isliye alag hai.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa sirf mahine par</b> dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Graph wala munafa hamesha is mahine ka hai.</div></div>
+          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Pending</b> graahako se lena hai aur <b>Supplier Dena</b> supplier ko dena hai. Dono har dukaan ke alag hai, mix nahi hota.</div></div>
+          <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash In Hand</b> me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai.</div></div>
+
+          <div className="guide-head">💾 Backup, Trash Aur Restore</div>
+          <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke card par <b>⋮</b> dabao. Wahan <b>⬇️ Backup Lo</b> hai. Poori dukaan ek file me utar jayegi: product, customer, bill, udhaar, kharcha, supplier, sab.</div></div>
+          <div className="guide-step"><div className="guide-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🗑️ Trash Me Bhejo</b> dabane par puchega backup lekar bheju ya bina. Backup wala dabao toh pehle file utregi, fir dukaan Trash me jayegi.</div></div>
+          <div className="guide-step"><div className="guide-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Trash wali dukaan <b>kahin nahi dikhti</b> aur staff bhi nahi ghus sakta, par data andar pada rehta hai. Neeche <b>🗑️ Trash</b> wale hisse se <b>↩️ Wapas Lao</b> dabate hi jaise thi waisi aa jayegi.</div></div>
+          <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>☠️ Hamesha Ke Liye Delete</b> sirf Trash ke andar se hota hai aur dukaan ka naam type karna padta hai. Ye dabane ke baad data wapas nahi aayega, isliye pehle backup le lo.</div></div>
+          <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>⬆️ Backup se Dukaan Wapas Lao</b> dabakar file chuno, dukaan wapas khadi ho jayegi. Usi naam ki dukaan pehle se hai toh peeche <b>(Restored)</b> lag jayega.</div></div>
 
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-            <b style={{ fontSize: 14 }}>⚠️ Do baat yaad rakho</b>
+            <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
-              1. Ye page sirf <b>Owner</b> ki dukaan dikhata hai.<br />
-              2. Kharid daam nahi bhara hai toh munafa galat hoga.
+              1. Restore me <b>staff ke login wapas nahi aate</b>, woh dobara jodne padenge. Data saara aa jayega.<br />
+              2. Backup file jiske haath lagi, woh tumhara poora hisaab dekh sakta hai. Sambhal kar rakho, kisi ko mat bhejo.<br />
+              3. Kharid daam nahi bhara hai toh munafa galat hoga.
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🗑️ TRASH KA SAWAAL */}
+      {trashAsk && (
+        <div onClick={() => busy ? null : setTrashAsk(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.62)', zIndex: 990, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: 14 }}>
+          <div onClick={e => e.stopPropagation()} className="pop" style={{ background: '#fff', borderRadius: 20, padding: 20, width: '100%', maxWidth: 460, marginBottom: 70, boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
+            <div style={{ textAlign: 'center', fontSize: 46 }}><span className="floaty">🗑️</span></div>
+            <h3 style={{ margin: '6px 0 4px', textAlign: 'center', fontSize: 19 }}>{trashAsk.shop_name} ko Trash me bheje?</h3>
+            <p style={{ margin: '0 0 16px', textAlign: 'center', color: '#64748b', fontSize: 13, lineHeight: 1.65 }}>
+              Dukaan kahin nahi dikhegi aur staff bhi nahi ghus payega.<br />Data nahi udega, Trash se wapas la sakte ho.
+            </p>
+            <button onClick={() => doTrash(true)} disabled={!!busy} className="btn" style={{ width: '100%', background: '#16a34a', color: '#fff', padding: 15, borderRadius: 13, border: 'none', fontWeight: 'bold', fontSize: 15, marginBottom: 8 }}>
+              {busy ? <><span className="spin">⏳</span> Ho raha hai...</> : '⬇️ Backup Lekar Trash Karo'}
+            </button>
+            <button onClick={() => doTrash(false)} disabled={!!busy} className="btn" style={{ width: '100%', background: '#fef2f2', color: '#dc2626', padding: 14, borderRadius: 13, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14, marginBottom: 8 }}>
+              Trash Karo, Backup Nahi Chahiye
+            </button>
+            <button onClick={() => setTrashAsk(null)} disabled={!!busy} className="btn" style={{ width: '100%', background: '#f1f5f9', color: '#0f172a', padding: 14, borderRadius: 13, border: 'none', fontWeight: 'bold', fontSize: 14 }}>
+              Ruko, Rehne Do
+            </button>
           </div>
         </div>
       )}
