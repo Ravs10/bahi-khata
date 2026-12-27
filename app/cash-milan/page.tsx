@@ -7,11 +7,22 @@ import { logActivity } from '../../lib/activity'
 const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
 const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
 
+// ⭐ NAYA - Tareekh India ke hisaab se, angrezi time se nahi
+function aajIST() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+}
+function dinIST(x: any) {
+  if (!x?.created_at) return ''
+  const d = new Date(x.created_at)
+  if (isNaN(d.getTime())) return String(x.created_at).slice(0, 10)
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+}
+
 export default function CashMilan() {
   const [shopName, setShopName] = useState('My Shop')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => aajIST())
   const [ledger, setLedger] = useState<any[]>([])
   const [expenses, setExpenses] = useState<any[]>([])
   const [purchases, setPurchases] = useState<any[]>([])
@@ -22,6 +33,7 @@ export default function CashMilan() {
   const [upiDiya, setUpiDiya] = useState('')
   const [note, setNote] = useState('')
   const [showGuide, setShowGuide] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   async function load() {
     const chk: any = await checkFeature('profit')
@@ -45,20 +57,34 @@ export default function CashMilan() {
   }
   useEffect(() => { load() }, [])
 
-  const din = (x: any) => (x.created_at || '').slice(0, 10) === date
+  const din = (x: any) => dinIST(x) === date
   const noteOf = (x: any) => (x.note || '').toLowerCase()
-  const isCashBill = (x: any) => x.type === 'jama' && noteOf(x).includes('bill')
+  // ⭐ BADLA - Cash aur UPI alag, Billing aur Ledger jaisa hi niyam
+  const isUpiBill = (x: any) => x.type === 'jama' && noteOf(x).includes('bill') && noteOf(x).includes('upi')
+  const isCashBill = (x: any) => x.type === 'jama' && noteOf(x).includes('bill') && !noteOf(x).includes('upi')
+  const isCreditBill = (x: any) => x.type === 'udhaar' && noteOf(x).includes('bill')
   const isUpi = (x: any) => noteOf(x).startsWith('upi jama')
   const isReturn = (x: any) => noteOf(x).startsWith('return')
+  const isCancel = (x: any) => noteOf(x).startsWith('cancel')
+  // Ledger se haath se jama kiya aur note me UPI likha hai toh wo bank me gaya, galle me nahi
+  const isManualUpi = (x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x) && !isUpi(x) && !isReturn(x) && !isCancel(x) && noteOf(x).includes('upi')
 
   const aajLedger = ledger.filter(din)
   // Cash bill, return wala ulta bill bhi isme hai isliye wo apne aap ghat jayega
   const cashBikri = aajLedger.filter(isCashBill).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const upiBillBikri = aajLedger.filter(isUpiBill).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const creditBikri = aajLedger.filter(isCreditBill).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const cancelCredit = aajLedger.filter((x: any) => noteOf(x).startsWith('cancel jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const returnCash = aajLedger.filter((x: any) => isReturn(x) && Number(x.amount) < 0).reduce((a: number, b: any) => a + Math.abs(Number(b.amount)), 0)
-  // Purana udhaar cash me aaya, UPI wala chhod ke
-  const udhaarJama = aajLedger.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpi(x) && !isReturn(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // Purana udhaar cash me aaya, UPI wala aur Cancel wala chhod ke, unme haath me paisa nahi aata
+  const udhaarJama = aajLedger.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x) && !isUpi(x) && !isReturn(x) && !isCancel(x) && !isManualUpi(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const upiAaya = aajLedger.filter(isUpi).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const udhaarGaya = aajLedger.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
+    + upiBillBikri
+    + aajLedger.filter(isManualUpi).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // Aaj udhaar kitna gaya, Cancel ki ulti line chhod ke
+  const udhaarGaya = aajLedger.filter((x: any) => x.type === 'udhaar' && !isCancel(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // Kul bikri sirf bill wali, haath wala udhaar bikri nahi hai
+  const kulBikri = cashBikri + creditBikri + upiBillBikri - cancelCredit
 
   const aajExp = expenses.filter(din)
   const kharcha = aajExp.filter((x: any) => !isPurchase(x.category) && !isDrawing(x.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -77,18 +103,25 @@ export default function CashMilan() {
   const aajSave = past.find((x: any) => x.close_date === date)
 
   async function saveCashMilan() {
+    if (busy) return
     if (counted === '') return alert('Pehle galla gin ke likho kitna nikla')
-    const shopId = getCurrentShopId()
-    const ownerId = await getEffectiveOwnerId()
-    const { error } = await supabase.from('day_close').upsert([{
-      shop_id: shopId, owner_id: ownerId, close_date: date,
-      opening_cash: openingCash, expected_cash: expected,
-      counted_cash: countedCash, diff, note: note.trim() || null,
-    }], { onConflict: 'shop_id,close_date' })
-    if (error) return alert(error.message)
-    await logActivity('Cash Milan Kiya', `${date} - Hona chahiye ₹${expected} - Nikla ₹${countedCash} - Fark ₹${diff}`)
-    alert(diff === 0 ? '✅ Galla mil gaya, ek rupaye ka fark nahi' : diff! > 0 ? `🟢 ₹${diff} zyada nikla` : `🔴 ₹${Math.abs(diff!)} kam nikla`)
-    load()
+    if (date > aajIST()) return alert('⚠️ Tareekh aane wale din ki hai, us din ka galla abhi kaise milega')
+    if (openingCash < 0 || (countedCash || 0) < 0 || upiSeDiya < 0) return alert('⚠️ Rakam 0 se kam mat likho')
+    if (upiSeDiya > kharcha + drawing + supplierDiya) return alert(`⚠️ UPI se diya ₹${upiSeDiya.toLocaleString('en-IN')} likha hai, par aaj kharcha, drawing aur supplier milake hi ₹${(kharcha + drawing + supplierDiya).toLocaleString('en-IN')} hai.\n\nUPI wali rakam isse zyada nahi ho sakti, warna galla galat milega.`)
+    setBusy(true)
+    try {
+      const shopId = getCurrentShopId()
+      const ownerId = await getEffectiveOwnerId()
+      const { error } = await supabase.from('day_close').upsert([{
+        shop_id: shopId, owner_id: ownerId, close_date: date,
+        opening_cash: openingCash, expected_cash: expected,
+        counted_cash: countedCash, diff, note: note.trim() || null,
+      }], { onConflict: 'shop_id,close_date' })
+      if (error) return alert(error.message)
+      await logActivity('Cash Milan Kiya', `${date} - Hona chahiye ₹${expected} - Nikla ₹${countedCash} - Fark ₹${diff}`)
+      alert(diff === 0 ? '✅ Galla mil gaya, ek rupaye ka fark nahi' : diff! > 0 ? `🟢 ₹${diff} zyada nikla` : `🔴 ₹${Math.abs(diff!)} kam nikla`)
+      load()
+    } finally { setBusy(false) }
   }
 
   if (checking) return <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div></div>
@@ -156,7 +189,7 @@ export default function CashMilan() {
             <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}><span className="floaty">💵</span> Cash Milan - {shopName}</h1>
             <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Raat ko galla gin ke milao. Kam nikla toh yahi pakda jayega.</p>
           </div>
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className="d-input" style={{ width: 'auto' }} />
+          <input type="date" value={date} max={aajIST()} onChange={e => setDate(e.target.value)} className="d-input" style={{ width: 'auto' }} />
         </div>
       </div>
 
@@ -171,7 +204,7 @@ export default function CashMilan() {
       <div className="d-layout">
         <div className="anim anim-2 card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14 }}>
           <h3 style={{ margin: '0 0 6px' }}>🧮 Aaj Ka Hisaab</h3>
-          <p style={{ margin: '0 0 10px', fontSize: 12, color: '#64748b' }}>{new Date(date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          <p style={{ margin: '0 0 10px', fontSize: 12, color: '#64748b' }}>{new Date(date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
 
           {line('🌅 Subah galle me tha', openingCash, '#64748b', '+ ')}
           {line('💵 Cash bill se aaya', cashBikri + returnCash, '#16a34a', '+ ')}
@@ -198,7 +231,7 @@ export default function CashMilan() {
             </div>
             <div className="card-hover" style={{ background: '#f0fdf4', padding: 12, borderRadius: 12 }}>
               <small style={{ color: '#64748b' }}>🧾 Kul bikri cash + udhaar + UPI</small>
-              <div style={{ fontSize: 18, fontWeight: 'bold', color: '#16a34a' }}>₹{(cashBikri + udhaarGaya).toLocaleString('en-IN')}</div>
+              <div style={{ fontSize: 18, fontWeight: 'bold', color: '#16a34a' }}>₹{kulBikri.toLocaleString('en-IN')}</div>
             </div>
           </div>
         </div>
@@ -228,8 +261,8 @@ export default function CashMilan() {
             )}
 
             <input placeholder="Note - Fark kyu aaya? (agar pata hai)" value={note} onChange={e => setNote(e.target.value)} className="d-input" style={{ marginTop: 12 }} />
-            <button onClick={saveCashMilan} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#0f172a', color: '#fff', padding: 15, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15 }}>
-              💵 Cash Milan Save Karo
+            <button onClick={saveCashMilan} disabled={busy} className="btn-hover" style={{ width: '100%', marginTop: 12, background: '#0f172a', color: '#fff', padding: 15, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15, opacity: busy ? 0.6 : 1 }}>
+              {busy ? '⏳ Ruko, save ho raha hai...' : '💵 Cash Milan Save Karo'}
             </button>
           </div>
 
@@ -239,7 +272,7 @@ export default function CashMilan() {
             {past.slice(0, 30).map((p: any) => (
               <div key={p.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '9px 8px', borderBottom: '1px solid #f1f5f9', borderRadius: 8, fontSize: 13 }}>
                 <span>
-                  <b>{new Date(p.close_date).toLocaleDateString('en-IN')}</b>
+                  <b>{new Date(p.close_date + 'T12:00:00+05:30').toLocaleDateString('en-IN')}</b>
                   <br /><small style={{ color: '#64748b' }}>Hona chahiye ₹{Number(p.expected_cash).toLocaleString('en-IN')} • Nikla ₹{Number(p.counted_cash).toLocaleString('en-IN')}{p.note ? ` • ${p.note}` : ''}</small>
                 </span>
                 <b style={{ color: Number(p.diff) === 0 ? '#16a34a' : Number(p.diff) > 0 ? '#92400e' : '#dc2626', flexShrink: 0 }}>
@@ -260,14 +293,15 @@ export default function CashMilan() {
         </div>
         {showGuide && (
           <div className="slide-up" style={{ marginTop: 4 }}>
-            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Raat ko dukaan band karte time ye page kholo. Upar tareekh aaj ki hogi, purana din dekhna hai toh tareekh badal do.</div></div>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Raat ko dukaan band karte time ye page kholo. Upar tareekh aaj ki hogi, purana din dekhna hai toh tareekh badal do. Din India ke time se gina jata hai, raat 12 baje ke baad ka bill naye din me jayega.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🌅 Subah galle me kitna tha</b> wo likho. Ye wo paisa hai jo khulle ke liye rakha tha. Roz utna hi rakhte ho toh roz wahi likhna hai.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Baaki hisaab app khud nikaal dega: cash bikri, purana udhaar jo cash me aaya, kharcha, supplier ko diya, ghar ke liye nikala. Neeche kaale dabbe me likha aayega <b>galle me kitna hona chahiye</b>.</div></div>
             <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ab galla <b>gin ke</b> likho kitna nikla. Turant bata dega mila, zyada nikla ya kam nikla.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Zyada nikla</b> matlab koi bill kaatna reh gaya ya kharcha likhna bhool gaye. <b>Kam nikla</b> matlab kharcha likhna reh gaya, bill galat kata, ya paisa idhar udhar hua. Roz kam nikle toh wahi se pakda jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>UPI wala paisa galle me nahi aata</b>, wo bank me jata hai, isliye hisaab me nahi gina gaya. Alag se baingani dabbe me dikhega ki aaj UPI se kitna aaya.</div></div>
+            <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>UPI wala paisa galle me nahi aata</b>, wo bank me jata hai, isliye hisaab me nahi gina gaya. Alag se baingani dabbe me dikhega ki aaj UPI se kitna aaya. Ledger se purana udhaar UPI me liya hai toh note me <b>UPI</b> likh dena, warna app use cash maan lega aur galla zyada dikhega.</div></div>
             <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Kharcha ya supplier ko <b>UPI se</b> diya hai toh wo rakam alag khane me likh do, warna galla kam dikhega kyunki app maan leta hai ki cash me gaya.</div></div>
             <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Milan Save Karo</b> dabane se us din ka milaan save ho jayega. Neeche pichhle dinon ki list dikhegi, kis din kitna fark aaya tha.</div></div>
+            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Bill <b>cancel</b> hua hai ya maal <b>return</b> me cash wapas gaya hai toh wo apne aap ghat jayega. Cancel wale udhaar bill ka paisa cash aaya nahi mana jayega, kyunki haath me kuch aaya hi nahi tha.</div></div>
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
               <b style={{ fontSize: 14 }}>⚠️ Do baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
