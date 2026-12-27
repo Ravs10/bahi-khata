@@ -218,3 +218,16 @@ export async function fixShopForCurrentUser(supabase: any) {
     await saveShopToDatabase(my.shopIds[0])
   }
 }
+// ⭐ NAYA - Login ke baad kaha land kare
+// Ek se zyada dukaan wala Owner pehle Sab Dukaan wale page par,
+// baki sab apne Dashboard par
+export async function landingPathAfterLogin(): Promise<string> {
+  try {
+    if (isImpersonating()) return '/'
+    const my: any = await getMyRole(supabase)
+    if (my.role === 'owner' && my.shopIds.length > 1) return '/all-shops'
+    return '/'
+  } catch (e) {
+    return '/'
+  }
+}
