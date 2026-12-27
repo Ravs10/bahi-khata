@@ -183,6 +183,32 @@ export default function Home() {
       const lows = (pro || []).filter((p: any) => Number(p.stock) <= 5)
       setLowCount(lows.length)
       setLowNames(lows.map((p: any) => `${p.name} (${p.stock})`))
+
+      // ⭐ NAYA - Pada maal apne aap save, taaki mahina badalne par purana hisaab bach jaye
+      // Dashboard roz khulta hai, isliye Profit page kholna bhi nahi padega
+      if (!impShopId) {
+        try {
+          const stockKeemat = Math.round((pro || []).reduce((sum: number, x: any) => sum + Number(x.stock || 0) * Number(x.buy_price || 0), 0))
+          const curMonth = new Date().toISOString().slice(0, 7)
+          const d = new Date(curMonth + '-01')
+          d.setMonth(d.getMonth() - 1)
+          const prevMonth = d.toISOString().slice(0, 7)
+          const { data: vals } = await supabase.from('stock_valuations').select('*').eq('shop_id', shopId)
+          const prevRow = (vals || []).find((x: any) => x.month === prevMonth)
+          const openingNow = prevRow ? Number(prevRow.closing_stock) || 0 : 0
+          const existing = (vals || []).find((x: any) => x.month === curMonth)
+          if (!existing || Number(existing.closing_stock) !== stockKeemat || Number(existing.opening_stock) !== openingNow) {
+            await supabase.from('stock_valuations').upsert({
+              shop_id: shopId,
+              owner_id: effectiveOwnerId,
+              month: curMonth,
+              opening_stock: openingNow,
+              closing_stock: stockKeemat,
+              updated_at: new Date().toISOString(),
+            }, { onConflict: 'shop_id,month' })
+          }
+        } catch (e) { }
+      }
     }
     init()
   }, [])
@@ -539,6 +565,8 @@ export default function Home() {
             <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🧾 Billing</b> roz ka sabse zyada use hone wala hai. Cash, UPI QR aur udhaar, teeno ka bill yahi katega. Maal wapas aaye toh bhi yahi se hoga.</div></div>
             <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📒 Credit Ledger</b> me har graahak ka udhaar aur jama dikhega. Kisi ne paise diye toh yahi jama karo, baki ghat jayega.</div></div>
             <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚚 Supplier / Purchase</b> me likho maal kaha se aaya aur kis ko kitna dena hai. <b>💸 Kharcha</b> me kiraya, bijli, tankhwah likho. Ye dono likhoge tabhi <b>💰 Monthly Profit</b> sach dikhayega.</div></div>
+            {/* ⭐ NAYA - Pada maal auto save */}
+            <div className="guide-step"><div className="guide-num">19A</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Pada maal apne aap save hota hai.</b> Dashboard khulte hi app stock aur kharid daam se keemat nikaal ke save kar deta hai. Isliye mahina badalne par purane mahine ka munafa sahi rehta hai. Tumhe kuch bharna nahi hai, bas har saaman ka kharid daam Stock page par bhara hona chahiye.</div></div>
             <div className="guide-step"><div className="guide-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💵 Cash Milan</b> raat ko dukaan band karte time kholo. App batayega galle me kitna hona chahiye, tum gin ke likho kitna nikla. Fark aaya toh wahi pakda jayega.</div></div>
             <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📊 Daily Report</b> din ka hisaab, <b>📦 Stock Report</b> saaman ka hisaab, <b>📥 Download Report</b> file me utaarne ke liye, <b>📊 All Shops Report</b> saari dukaan ek saath, <b>📈 Shop Profit Graph</b> munafa tasveer me.</div></div>
             <div className="guide-step"><div className="guide-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🏪 My Shops</b> me dukaan banao, badlo, UPI ID daalo aur Manager Staff jodo. <b>💰 Pay / Renew</b> se plan lo.</div></div>
