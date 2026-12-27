@@ -164,9 +164,15 @@ export default function AllShops() {
     pendingCount: perShop.reduce((a: number, b: any) => a + b.pendingCount, 0),
     supplierDue: perShop.reduce((a: number, b: any) => a + Math.max(b.supplierDue, 0), 0),
     stockValue: perShop.reduce((a: number, b: any) => a + b.stockValue, 0),
+    // ⭐ NAYA - Aath dabbo ke liye
+    stockBuyValue: perShop.reduce((a: number, b: any) => a + b.stockBuyValue, 0),
+    productCount: perShop.reduce((a: number, b: any) => a + b.productCount, 0),
+    customerCount: perShop.reduce((a: number, b: any) => a + b.customerCount, 0),
     bills: perShop.reduce((a: number, b: any) => a + b.bills, 0),
     low: perShop.reduce((a: number, b: any) => a + b.lowCount, 0),
   }
+  // ⭐ NAYA - Haath me aaya paisa, bikri wala bhi aur purana udhaar bhi
+  const paiseAaye = total.cashSales + total.upiSales + total.oldCollection
   const maxSales = Math.max(...perShop.map((s: any) => s.totalSales), 1)
   const maxProfit = Math.max(...perShop.map((s: any) => Math.abs(s.monthProfit)), 1)
   const splitTotal = Math.max(total.cashSales + total.upiSales + total.creditSales, 1)
@@ -193,7 +199,7 @@ export default function AllShops() {
 
   function shareAll() {
     const lines = perShop.map((s: any) => `🏪 ${s.shop_name}\nSale: ₹${s.totalSales.toLocaleString('en-IN')} (Cash ₹${s.cashSales.toLocaleString('en-IN')} + UPI ₹${s.upiSales.toLocaleString('en-IN')} + Credit ₹${s.creditSales.toLocaleString('en-IN')}) | Pending: ₹${s.pending.toLocaleString('en-IN')} | Supplier Dena: ₹${Math.max(s.supplierDue, 0).toLocaleString('en-IN')}${s.profit === null ? '' : ` | Profit: ₹${Math.round(s.profit).toLocaleString('en-IN')}`}`).join('\n\n')
-    const msg = `👑 *${ownerDashboardTitle(ownerName, ownerEmail).toUpperCase()} - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ₹${total.sales.toLocaleString('en-IN')} | Pending: ₹${total.pending.toLocaleString('en-IN')} | Supplier Dena: ₹${total.supplierDue.toLocaleString('en-IN')}${total.profit === null ? '' : ` | Profit: ₹${Math.round(total.profit).toLocaleString('en-IN')}`} | Cash In Hand: ₹${total.cashInHand.toLocaleString('en-IN')}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
+    const msg = `👑 *${ownerDashboardTitle(ownerName, ownerEmail).toUpperCase()} - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ₹${total.sales.toLocaleString('en-IN')} | Paise Aaye: ₹${paiseAaye.toLocaleString('en-IN')} | Kharcha: ₹${total.expense.toLocaleString('en-IN')} | Pending: ₹${total.pending.toLocaleString('en-IN')} | Supplier Dena: ₹${total.supplierDue.toLocaleString('en-IN')}${total.profit === null ? '' : ` | Profit: ₹${Math.round(total.profit).toLocaleString('en-IN')}`} | Cash In Hand: ₹${total.cashInHand.toLocaleString('en-IN')}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
@@ -291,8 +297,7 @@ export default function AllShops() {
       </div>
     )
   }
-
-  return (
+    return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, paddingBottom: 96, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
       <style>{`
         * { box-sizing: border-box; }
@@ -306,7 +311,6 @@ export default function AllShops() {
         @keyframes waPulse { 0%,100% { box-shadow:0 6px 18px rgba(37,211,102,0.4); } 50% { box-shadow:0 10px 30px rgba(37,211,102,0.75); } }
         @keyframes menuDrop { from { opacity:0; transform:translateY(-8px) scale(0.96); } to { opacity:1; transform:translateY(0) scale(1); } }
         @keyframes spin { to { transform:rotate(360deg); } }
-        @keyframes trashPulse { 0%,100% { box-shadow:0 0 0 0 rgba(220,38,38,0.3); } 50% { box-shadow:0 0 0 8px rgba(220,38,38,0); } }
         .anim { animation: fadeUp 0.45s ease both; }
         .anim-1 { animation-delay:0.06s; } .anim-2 { animation-delay:0.13s; } .anim-3 { animation-delay:0.2s; } .anim-4 { animation-delay:0.27s; }
         .pop { animation: popIn 0.45s cubic-bezier(0.34,1.56,0.64,1) both; }
@@ -380,12 +384,58 @@ export default function AllShops() {
         </div>
       </div>
 
+      {/* 📊 AATH DABBE - upar ke 4 chune hue time ke, neeche ke 4 kul haal ke */}
       <div className="stats-grid anim anim-3">
-        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💰 Total Sale</small><h2 style={{ margin: '4px 0 0' }}>₹{total.sales.toLocaleString('en-IN')}</h2></div>
-        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🔴 Total Pending</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{total.pending.toLocaleString('en-IN')}</h2></div>
-        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🚚 Supplier Ko Dena</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{total.supplierDue.toLocaleString('en-IN')}</h2></div>
-        <div className="stat" style={{ background: '#fff', padding: 14, borderRadius: 14 }}><small style={{ color: '#64748b' }}>📦 Total Stock Value</small><h2 style={{ margin: '4px 0 0' }}>₹{total.stockValue.toLocaleString('en-IN')}</h2></div>
+        {[
+          {
+            icon: '💰', label: 'Total Sale', value: total.sales, color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0',
+            sub: `Cash ₹${total.cashSales.toLocaleString('en-IN')} • UPI ₹${total.upiSales.toLocaleString('en-IN')} • Udhaar ₹${total.creditSales.toLocaleString('en-IN')}`
+          },
+          {
+            icon: '💵', label: 'Paise Aaye', value: paiseAaye, color: '#0284c7', bg: '#f0f9ff', border: '#bae6fd',
+            sub: `Cash + UPI + Purana Udhaar ₹${total.oldCollection.toLocaleString('en-IN')}`
+          },
+          {
+            icon: '🧾', label: 'Kharcha', value: total.expense, color: '#dc2626', bg: '#fef2f2', border: '#fecaca',
+            sub: 'Kiraya, bijli, tankhwah sab'
+          },
+          {
+            icon: total.profit === null ? '📈' : total.profit >= 0 ? '📈' : '📉', label: 'Profit',
+            value: total.profit, raw: total.profit === null ? 'Mahine par' : undefined,
+            color: total.profit === null ? '#64748b' : total.profit >= 0 ? '#7c3aed' : '#dc2626',
+            bg: total.profit !== null && total.profit < 0 ? '#fef2f2' : '#f5f3ff',
+            border: total.profit !== null && total.profit < 0 ? '#fecaca' : '#ddd6fe',
+            sub: total.profit === null ? '📆 This Month dabao' : 'Bikri - Kharcha + Pada Maal'
+          },
+          {
+            icon: '🔴', label: 'Total Pending', value: total.pending, color: '#dc2626', bg: '#fff7ed', border: '#fed7aa',
+            sub: `${total.pendingCount} graahak se lena hai`
+          },
+          {
+            icon: '🚚', label: 'Supplier Ko Dena', value: total.supplierDue, color: '#d97706', bg: '#fffbeb', border: '#fde68a',
+            sub: 'Maal walo ka baki'
+          },
+          {
+            icon: '📦', label: 'Stock Value', value: total.stockValue, color: '#0f766e', bg: '#f0fdfa', border: '#99f6e4',
+            sub: `Kharid daam par ₹${total.stockBuyValue.toLocaleString('en-IN')} • ${total.productCount} product${total.low > 0 ? ` • 🔴 ${total.low} low` : ''}`
+          },
+          {
+            icon: '🧾', label: 'Bill Kate', value: null, raw: `${total.bills}`, color: '#0f172a', bg: '#f8fafc', border: '#e2e8f0',
+            sub: `${total.customerCount} graahak • Galle me ₹${total.cashInHand.toLocaleString('en-IN')}`
+          },
+        ].map((c: any, i: number) => (
+          <div key={c.label} className="stat slide-up" style={{ animationDelay: `${i * 0.05}s`, background: c.bg, border: `1px solid ${c.border}`, padding: 14, borderRadius: 14, minWidth: 0 }}>
+            <small style={{ color: '#64748b', fontWeight: 'bold' }}>{c.icon} {c.label}</small>
+            <h2 style={{ margin: '4px 0 0', fontSize: 21, color: c.color, wordBreak: 'break-word' }}>
+              {c.raw !== undefined ? c.raw : `${(c.value || 0) < 0 ? '-' : ''}₹${Math.abs(Math.round(c.value || 0)).toLocaleString('en-IN')}`}
+            </h2>
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 3, lineHeight: 1.5 }}>{c.sub}</div>
+          </div>
+        ))}
       </div>
+      <p style={{ fontSize: 11.5, color: '#94a3b8', margin: '8px 2px 0', lineHeight: 1.6 }}>
+        Upar ki kataar <b>{range.label}</b> ki hai. Neeche wale Pending, Supplier aur Stock kul haal hai, tareekh se nahi badalte.
+      </p>
 
       {/* ⭐ Chaar graph, sab dukaan ke hisaab se */}
       {perShop.length > 0 && (
@@ -460,7 +510,8 @@ export default function AllShops() {
                     <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
                       <span style={{ width: 84, fontSize: 11, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.name}</span>
                       <div style={{ flex: 1, height: 16, background: '#f1f5f9', borderRadius: 8, overflow: 'hidden' }}>
-                        <div className="bar-anim" style={{ width: `${Math.max(0, (x.sale / maxTrend) * 100)}%`, background: x.color, height: '100%', minWidth: x.sale > 0 ? 20 : 0, display: 'flex', alignItems: 'center', paddingLeft: 6, fontSize: 10, color: '#fff', fontWeight: 'bold', whiteSpace: 'nowrap' }}>{x.sale > 0 ? `₹${x.sale.toLocaleString('en-IN')}` : ''}</div>
+                        {/* ⭐ ₹0 par bar bilkul khaali, rang ki nok nahi */}
+                        <div className="bar-anim" style={{ width: `${Math.max(0, (x.sale / maxTrend) * 100)}%`, background: x.color, height: '100%', minWidth: x.sale > 0 ? 20 : 0, display: 'flex', alignItems: 'center', paddingLeft: x.sale > 0 ? 6 : 0, fontSize: 10, color: '#fff', fontWeight: 'bold', whiteSpace: 'nowrap' }}>{x.sale > 0 ? `₹${x.sale.toLocaleString('en-IN')}` : ''}</div>
                       </div>
                     </div>
                   ))}
@@ -507,9 +558,8 @@ export default function AllShops() {
         </div>
       ))}
 
-      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>}
-
-      {/* 🗑️ TRASH */}
+      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>
+              {/* 🗑️ TRASH */}
       {trashed.length > 0 && (
         <div className="slide-up" style={{ marginTop: 24 }}>
           <h3 style={{ margin: '0 0 4px' }}>🗑️ Trash ({trashed.length})</h3>
@@ -555,13 +605,13 @@ export default function AllShops() {
 
           <div className="guide-head">📊 Haal Kaise Padhe</div>
           <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Khulte hi <b>aaj</b> ka haal dikhega. <b>This Month</b> se mahine ka aur <b>All Time</b> se ab tak ka. Graph bhi usi ke hisaab se badal jayega.</div></div>
-          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar kaale dabbe me sab dukaan ka <b>kul jod</b> hai. Neeche har dukaan ki apni line, sabse zyada bikri wali sabse upar.</div></div>
-          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Har dukaan ka apna rang</b> hai, graph ke upar rang ke saath naam likha hai. Wahi rang har graph me rahega.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar kaale dabbe me sab dukaan ka <b>kul jod</b> hai. Uske neeche <b>aath dabbe</b> hai. Upar ki kataar chune hue time ki hai: <b>💰 Total Sale</b>, <b>💵 Paise Aaye</b>, <b>🧾 Kharcha</b> aur <b>📈 Profit</b>. Neeche ki kataar kul haal hai jo tareekh se nahi badalta: <b>🔴 Total Pending</b>, <b>🚚 Supplier Ko Dena</b>, <b>📦 Stock Value</b> aur <b>🧾 Bill Kate</b>. Har dabbe ke neeche chhoti line me uski detail bhi likhi hai.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Har dukaan ka apna rang</b> hai, graph ke upar rang ke saath naam likha hai. Wahi rang har graph me rahega. Neeche har dukaan ki apni line hai, sabse zyada bikri wali sabse upar.</div></div>
           <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Chaar graph hai: <b>bikri</b> kaun aage, <b>is mahine ka munafa</b>, <b>paisa kaha se aaya</b> Cash UPI ya Udhaar, aur <b>pichhle 6 mahine</b> kaun badh raha hai kaun gir raha hai.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Sale</b> me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. <b>Old Collection</b> bikri nahi hai, isliye alag hai.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa sirf mahine par</b> dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Graph wala munafa hamesha is mahine ka hai.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Sale</b> me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. <b>Paise Aaye</b> me wohi paisa hai jo sach me haath me aaya: Cash, UPI aur purana udhaar jo aaj wasoola. Udhaar par bika maal isme nahi hai.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa sirf mahine par</b> dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Aaj chuna hai toh dabbe me <b>Mahine par</b> likha aayega. Graph wala munafa hamesha is mahine ka hai.</div></div>
           <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Pending</b> graahako se lena hai aur <b>Supplier Dena</b> supplier ko dena hai. Dono har dukaan ke alag hai, mix nahi hota.</div></div>
-          <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash In Hand</b> me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai.</div></div>
+          <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash In Hand</b> me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai. Ye <b>Bill Kate</b> wale dabbe ke neeche likha hai. <b>Stock Value</b> bechne ke daam par hai, uske neeche kharid daam wala bhi likha hai.</div></div>
 
           <div className="guide-head">💾 Backup, Trash Aur Restore</div>
           <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Har dukaan ke card par <b>⋮</b> dabao. Wahan <b>⬇️ Backup Lo</b> hai. Poori dukaan ek file me utar jayegi: product, customer, bill, udhaar, kharcha, supplier, sab.</div></div>
