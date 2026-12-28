@@ -96,7 +96,7 @@ export default function Profit() {
         setBinaBuyPrice(binaDaam)
         setAutoStock(Math.round(total))
 
-        // ⭐ NAYA - Biki hui cheez ki laagat, pehle mahine ke liye
+        // ⭐ BADLA - Biki hui cheez ki laagat: pehle bill wala cost_price, nahi toh aaj ka buy_price
         const buyMap: any = {}
         p.forEach((x: any) => { buyMap[x.id] = Number(x.buy_price || 0) })
         const { data: sal } = await supabase.from('sales').select('id, created_at').eq('shop_id', shopId)
@@ -108,7 +108,8 @@ export default function Profit() {
           ;(items || []).forEach((it: any) => {
             const m = monthOfSale[it.sale_id]
             if (!m) return
-            byMonth[m] = (byMonth[m] || 0) + Number(it.qty || 0) * (buyMap[it.product_id] || 0)
+            // ⭐ cost_price pehle (us waqt ka kharid daam), warna aaj ka buy_price
+            byMonth[m] = (byMonth[m] || 0) + Number(it.qty || 0) * (Number(it.cost_price) || buyMap[it.product_id] || 0)
           })
           setSoldCost(byMonth)
         }
