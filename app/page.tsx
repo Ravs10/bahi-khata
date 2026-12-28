@@ -229,7 +229,11 @@ export default function Home() {
         ;(pro || []).filter((p: any) => Number(p.stock) > 0).forEach((p: any) => {
           const stock = Number(p.stock)
           const bika = Math.max(0, sold30[p.name] || 0)
-          const roz = bika / dataDin
+          const umar = p.created_at
+            ? Math.max(1, Math.round((new Date(aajIST()).getTime() - new Date(istDate(p.created_at)).getTime()) / 86400000) + 1)
+            : dataDin
+          if (umar < 15) return
+          const roz = bika / Math.min(dataDin, umar)
           const dinKa = roz > 0 ? stock / roz : 9999
           if (bika === 0 || dinKa > 30) {
             fCount++
