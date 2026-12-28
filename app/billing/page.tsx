@@ -95,6 +95,27 @@ export default function huBilling() {
   }
   useEffect(() => { load() }, [])
 
+  // ⭐ NAYA - Kata hua bill phone me bacha ke rakho, page refresh ho jaye
+  // toh bhi Cancel mil jaye. Warna bill haath se nikal jata tha.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(`last_bill_${getCurrentShopId()}`)
+      if (saved) {
+        const b = JSON.parse(saved)
+        if (b && !b.cancelled && Date.now() - new Date(b.date).getTime() < 86400000) {
+          setLastBill({ ...b, date: new Date(b.date) })
+        }
+      }
+    } catch (e) { }
+  }, [])
+  useEffect(() => {
+    try {
+      if (lastBill && !lastBill.purana) {
+        localStorage.setItem(`last_bill_${getCurrentShopId()}`, JSON.stringify({ ...lastBill, cancelled }))
+      }
+    } catch (e) { }
+  }, [lastBill, cancelled])
+
   // ⭐ BADLA - Cash aur UPI alag alag, pehle UPI bhi Cash me gin jaati thi
   function isUpiBill(r: any) {
     const n = (r.note || '').toLowerCase()
