@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate } from '../lib/shop'
-import { istDate, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
+import { istDate, aajIST, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
 
 export default function Home() {
   const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0 })
@@ -26,6 +26,8 @@ export default function Home() {
   const [showGuide, setShowGuide] = useState(false)
   // 🚪 Pahredaar - Pakka hone tak Dashboard mat dikhao, warna khaali ₹0 wala jhalakta hai
   const [checking, setChecking] = useState(true)
+  // 🟠 Faltu stock me fasa paisa
+  const [faltu, setFaltu] = useState<any>({ count: 0, paisa: 0, dead: 0 })
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -115,12 +117,9 @@ export default function Home() {
       setMyRole(my.role); setMyEmail(my.email)
       setShopName(getCurrentShopName())
 
-      // 🚪 PAHREDAAR - Dukaan chuni nahi hai toh khaali ₹0 wala Dashboard mat dikhao
-      // Aadmi ko uski apni jagah bhej do
       if (!impNow && !getCurrentShopId()) {
         if (my.role === 'super_admin') { window.location.href = '/super-admin'; return }
         if (my.role === 'owner' && my.shopIds?.length > 1) { window.location.href = '/all-shops'; return }
-        // Naya owner jiski dukaan hi nahi, ya hataya gaya manager/staff
         setNoShop({ role: my.role, email: my.email })
         setChecking(false)
         return
@@ -187,6 +186,61 @@ export default function Home() {
       const lows = (pro || []).filter((p: any) => Number(p.stock) <= 5)
       setLowCount(lows.length)
       setLowNames(lows.map((p: any) => `${p.name} (${p.stock})`))
+
+      // 🟠 FALTU STOCK - 30 din se zyada ka pada saaman, paisa fasa hai
+      try {
+        const d30 = new Date(aajIST() + 'T12:00:00+05:30')
+        d30.setDate(d30.getDate() - 29)
+        const pichle30 = istDate(d30)
+        const rows30 = ledger.filter((x: any) => x.created_at && istDate(x.created_at) >= pichle30)
+        const pehlaBill = ledger.filter((x: any) => note(x).includes('bill')).map((x: any) => istDate(x.created_at)).sort()[0]
+        const dataDin = pehlaBill
+          ? Math.min(30, Math.max(1, Math.round((new Date(aajIST()).getTime() - new Date(pehlaBill).getTime()) / 86400000) + 1))
+          : 30
+
+        const sold30: any = {}
+        const prodNames = (pro || []).map((p: any) => p.name).filter(Boolean).sort((a: string, b: string) => b.length - a.length)
+        rows30.forEach((row: any) => {
+          const n = note(row).trim()
+          const ulta = n.startsWith('cancel') || n.startsWith('return')
+          if (!n.includes('bill') && !ulta) return
+          if (isCashBill(row) && n.includes('(partial)')) return
+          const sign = ulta ? -1 : 1
+          let rest = String(row.note || '')
+            .replace(/^.*?bill(?:\s*\([^)]*\))?\s*-\s*/i, '')
+            .replace(/^(cancel|return)[^-]*-\s*/i, '')
+            .split('(Total')[0].split('(Discount')[0].trim()
+          let guard = 0
+          while (rest.trim() && guard < 50) {
+            guard++
+            let found: any = null
+            for (const pname of prodNames) {
+              const esc = pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+              const m = rest.match(new RegExp(`(^|,\\s*)${esc}\\s+x([\\d.]+)`, 'i'))
+              if (m) { found = { pname, qty: Number(m[2]), match: m[0] }; break }
+            }
+            if (!found) break
+            sold30[found.pname] = (sold30[found.pname] || 0) + found.qty * sign
+            rest = rest.replace(found.match, ',')
+          }
+        })
+
+        let fCount = 0, fPaisa = 0, fDead = 0
+        ;(pro || []).filter((p: any) => Number(p.stock) > 0).forEach((p: any) => {
+          const stock = Number(p.stock)
+          const bika = Math.max(0, sold30[p.name] || 0)
+          const roz = bika / dataDin
+          const dinKa = roz > 0 ? stock / roz : 9999
+          if (bika === 0 || dinKa > 30) {
+            fCount++
+            if (bika === 0) fDead++
+            const faltuQty = roz > 0 ? Math.max(0, stock - roz * 30) : stock
+            fPaisa += faltuQty * Number(p.buy_price || 0)
+          }
+        })
+        setFaltu({ count: fCount, paisa: Math.round(fPaisa), dead: fDead })
+      } catch (e) { }
+
       setChecking(false)
 
       if (!impShopId) {
@@ -260,6 +314,7 @@ export default function Home() {
     ['⚠️ Chetaavni Wale Dabbe', [
       'Laal dabba 🔴 LOW STOCK ALERT aaye toh kuch saaman 5 ya usse kam bacha hai. Naam bhi likhe aayenge. Hara dabba ✅ All Stock OK matlab sab theek hai.',
       'Peela dabba 🔔 Reminder batata hai kitne graahak se kitna lena hai. Tap karke WhatsApp par yaad dila sakte ho.',
+      'Narangi dabba 🟠 FALTU STOCK aaye toh kuch saaman 30 din se zyada ka pada hai aur usme paisa fasa hai. Tap karke Stock Report me dekho kaunsa hai, use aur mat mangao.',
     ]],
     ['🔘 Neeche Wale Button', [
       '📦 Add Stock aur 📋 View Stock se saaman jodo aur dekho. 👥 Add Customer se graahak jodo.',
@@ -532,6 +587,17 @@ export default function Home() {
         <div className="menu-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12, marginTop: 12 }}>
           <b style={{ color: '#16a34a' }}>✅ All Stock OK - No Low Stock</b>
         </div>
+      )}
+
+      {features.reports && faltu.count > 0 && (
+        <a href="/stock-report" style={{ textDecoration: 'none' }}>
+          <div className="menu-card" style={{ background: 'linear-gradient(135deg,#9a3412,#ea580c)', color: '#fff', padding: 14, borderRadius: 12, marginTop: 12, boxShadow: '0 12px 26px rgba(234,88,12,0.35)' }}>
+            <b>🟠 FALTU STOCK ME ₹{faltu.paisa.toLocaleString('en-IN')} FASA HAI - Tap karke dekho →</b>
+            <div style={{ fontSize: 12.5, marginTop: 4, opacity: 0.92 }}>
+              {faltu.count} items 30 din se zyada ke pade hai{faltu.dead > 0 ? ` • ${faltu.dead} toh bike hi nahi` : ''} • Inhe aur mat mangao
+            </div>
+          </div>
+        </a>
       )}
 
       {features.reminder && stats.pending > 0 && (
