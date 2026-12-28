@@ -43,7 +43,6 @@ export default function StockReport() {
   }
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
   const dayRows = mode === 'all' ? ledger : ledger.filter((x: any) => x.created_at && istDate(x.created_at) === targetDate)
-  // ⭐ NAYA - Pichle 30 din, faltu stock ke hisaab ke liye
   const pichle30 = getDateStr(-29)
   const rows30 = ledger.filter((x: any) => x.created_at && istDate(x.created_at) >= pichle30)
 
@@ -126,7 +125,7 @@ export default function StockReport() {
   const lowItems = products.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   const outItems = products.filter((p: any) => Number(p.stock) <= 0)
 
-  // ⭐ NAYA - FALTU STOCK KA HISAAB
+  // 🟠 FALTU STOCK KA HISAAB
   // Roz ki bikri pichle 30 din se. Dukaan nayi hai toh jitne din ka data hai utne se.
   const pehlaBill = ledger.filter(isBill).map((x: any) => istDate(x.created_at)).sort()[0]
   const dataDin = pehlaBill
@@ -140,15 +139,25 @@ export default function StockReport() {
     .map((p: any) => {
       const stock = Number(p.stock)
       const bika30 = sold30[p.name] || 0
-      const rozBikri = bika30 / dataDin
+      // ⭐ FIX - Saaman ki umar se hisaab, dukaan ki umar se nahi.
+      // Aaj dala hua maal kal faltu nahi dikhega.
+      const umar = p.created_at
+        ? Math.max(1, Math.round((new Date(aajIST()).getTime() - new Date(istDate(p.created_at)).getTime()) / 86400000) + 1)
+        : dataDin
+      const hisaabDin = Math.min(dataDin, umar)
+      const rozBikri = bika30 / hisaabDin
       const dinKaStock = rozBikri > 0 ? stock / rozBikri : 9999
       const kharid = Number(p.buy_price || 0)
-      // 30 din se upar wala hissa faltu hai
       const faltuQty = rozBikri > 0 ? Math.max(0, stock - rozBikri * 30) : stock
       const faltuPaisa = Math.round(faltuQty * kharid)
       const mangao = Math.max(0, Math.ceil(rozBikri * 15 - stock))
-      const halat = bika30 === 0 ? 'dead' : dinKaStock > 60 ? 'laal' : dinKaStock > 30 ? 'peela' : 'theek'
-      return { ...p, stock, bika30, rozBikri, dinKaStock, faltuQty, faltuPaisa, mangao, halat }
+      // ⭐ FIX - 15 din se kam purana saaman faltu me aayega hi nahi
+      const halat = umar < 15 ? 'theek'
+        : bika30 === 0 ? 'dead'
+        : dinKaStock > 60 ? 'laal'
+        : dinKaStock > 30 ? 'peela'
+        : 'theek'
+      return { ...p, stock, bika30, rozBikri, dinKaStock, faltuQty, faltuPaisa, mangao, halat, umar, hisaabDin }
     })
 
   const faltuItems = stockHisaab
@@ -208,7 +217,6 @@ export default function StockReport() {
       <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Report - {shopName}</h1>
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Kaunsa saaman kitna bika, aur kitna faltu pada hai jisme paisa fasa hai</p>
 
-      {/* ⭐ NAYA - FALTU STOCK */}
       <div className="anim" style={{ marginTop: 16, borderRadius: 16, padding: 16, color: '#fff', background: faltuItems.length ? 'linear-gradient(135deg,#9a3412,#ea580c)' : 'linear-gradient(135deg,#14532d,#16a34a)', boxShadow: '0 14px 30px rgba(15,23,42,.25)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <div>
@@ -216,7 +224,7 @@ export default function StockReport() {
             <h2 style={{ margin: '4px 0 0', fontSize: 30 }}>{faltuItems.length ? paisa(faltuPaisaKul) : 'Kuch faltu nahi'}</h2>
             <small style={{ opacity: 0.92 }}>
               {faltuItems.length
-                ? `${faltuItems.length} items 30 din se zyada ke pade hai${deadItems.length ? ` • ${deadItems.length} toh ${dataDin} din se bike hi nahi` : ''}`
+                ? `${faltuItems.length} items 30 din se zyada ke pade hai${deadItems.length ? ` • ${deadItems.length} toh bike hi nahi` : ''}`
                 : 'Koi saaman 30 din se zyada ka nahi pada'}
             </small>
           </div>
@@ -234,12 +242,16 @@ export default function StockReport() {
             <div key={x.id} className="line">
               <div style={{ minWidth: 0 }}>
                 <b>{x.name}</b>{' '}
-                <span className="pill" style={{ background: x.halat === 'dead' ? '#fee2e2' : x.halat === 'laal' ? '#fee2e2' : '#fef9c3', color: x.halat === 'peela' ? '#92400e' : '#b91c1c' }}>
-                  {x.halat === 'dead' ? `🔴 ${dataDin} din se nahi bika` : x.halat === 'laal' ? `🔴 ${Math.round(x.dinKaStock)} din ka pada hai` : `🟡 ${Math.round(x.dinKaStock)} din ka pada hai`}
+                <span className="pill" style={{ background: x.halat === 'peela' ? '#fef9c3' : '#fee2e2', color: x.halat === 'peela' ? '#92400e' : '#b91c1c' }}>
+                  {x.halat === 'dead'
+                    ? `🔴 ${x.umar} din se nahi bika`
+                    : x.halat === 'laal'
+                      ? `🔴 ${Math.round(x.dinKaStock)} din ka pada hai`
+                      : `🟡 ${Math.round(x.dinKaStock)} din ka pada hai`}
                 </span>
                 <br />
                 <small style={{ color: '#64748b' }}>
-                  Stock {gol(x.stock)} {x.unit || 'pcs'} • Pichle {dataDin} din me bika {gol(x.bika30)} • Roz {gol(x.rozBikri)}
+                  Stock {gol(x.stock)} {x.unit || 'pcs'} • Pichle {x.hisaabDin} din me bika {gol(x.bika30)} • Roz {gol(x.rozBikri)}
                   {x.buy_price ? ` • Kharid ₹${x.buy_price}` : ' • ⚠️ Kharid daam nahi bhara'}
                 </small>
                 <br />
@@ -325,13 +337,14 @@ export default function StockReport() {
 
           <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Sabse upar <b>narangi dabba</b> batata hai faltu stock me kul kitna paisa fasa hai. Hara hai toh samjho stock sahi hai.</div></div>
           <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Faltu ka matlab hai <b>30 din se zyada ka stock</b> pada hai. Hisaab pichle 30 din ki bikri se lagta hai, isliye jo cheez tez bikti hai uska zyada stock bhi sahi mana jayega.</div></div>
-          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🟡 Peela</b> matlab 30 din se zyada, <b>🔴 Laal</b> matlab 60 din se zyada, aur <b>nahi bika</b> matlab itne din me ek bhi nahi gaya. Laal wale ko daam ghata ke nikalo ya supplier ko wapas karo.</div></div>
-          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Fasa paisa <b>kharid daam</b> par gina hai. Kisi item ka kharid daam bhara nahi hai toh uska paisa zero dikhega, Stock page par jaake bhar do.</div></div>
-          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Season wali cheez, jaise thand me heater, garmi me faltu dikhegi par woh faltu nahi hai. Use chhod ke baki par dhyan do.</div></div>
-          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche din chuno: <b>Today</b>, <b>Yesterday</b>, <b>Pick Date</b> ya <b>All Time</b>. List me sabse zyada bikne wala sabse upar hoga, aur har item ke neeche likha hoga kitne din ka stock pada hai aur aur kitna mangana hai.</div></div>
-          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Aadha paisa wala bill ek hi baar gina jayega.</b> Maal wapas aaya ya bill cancel hua toh ginti aur bikri dono ghat jayegi.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purana udhaar wasool</b> bikri nahi hai, isliye is report me nahi gina jata. Upar alag se likha aayega.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar laal dabba batata hai kitna saaman <b>kam ya khatam</b> hai. Use dabane se Stock page khul jayega.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🟡 Peela</b> matlab 30 din se zyada, <b>🔴 Laal</b> matlab 60 din se zyada, aur <b>nahi bika</b> matlab utne din me ek bhi nahi gaya jitne din se saaman dukaan me hai. Laal wale ko daam ghata ke nikalo ya supplier ko wapas karo.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Naya saaman <b>15 din tak</b> faltu me nahi aayega. Aaj maal laya aur kal app bole paisa fasa hai, aisa nahi hoga. 15 din baad bhi na bike toh tab dikhega.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Fasa paisa <b>kharid daam</b> par gina hai. Kisi item ka kharid daam bhara nahi hai toh uska paisa zero dikhega, Stock page par jaake bhar do.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Season wali cheez, jaise thand me heater, garmi me faltu dikhegi par woh faltu nahi hai. Use chhod ke baki par dhyan do.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche din chuno: <b>Today</b>, <b>Yesterday</b>, <b>Pick Date</b> ya <b>All Time</b>. List me sabse zyada bikne wala sabse upar hoga, aur har item ke neeche likha hoga kitne din ka stock pada hai aur aur kitna mangana hai.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Aadha paisa wala bill ek hi baar gina jayega.</b> Maal wapas aaya ya bill cancel hua toh ginti aur bikri dono ghat jayegi.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purana udhaar wasool</b> bikri nahi hai, isliye is report me nahi gina jata. Upar alag se likha aayega.</div></div>
+          <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar laal dabba batata hai kitna saaman <b>kam ya khatam</b> hai. Use dabane se Stock page khul jayega.</div></div>
 
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
             <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
