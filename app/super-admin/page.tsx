@@ -46,7 +46,6 @@ export default function SuperAdmin() {
     try { await supabase.from('activity_logs').insert({ user_id: me?.id || null, user_email: me?.email || 'super_admin', shop_id: null, action, detail }) } catch (e) { }
   }
 
-  // ⭐ FIX - Har badlaav ka error pakdo, jhootha "ho gaya" mat bolo
   async function upd(table: string, values: any, id: string) {
     const { error } = await supabase.from(table).update(values).eq('id', id)
     if (error) { alert('Nahi hua: ' + error.message); return false }
@@ -54,54 +53,58 @@ export default function SuperAdmin() {
   }
 
   async function load() {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { window.location.href = '/login'; return }
-    const chk = await checkPlan()
-    const myProfile = (chk as any).profile
-    setMe(myProfile)
-    if (myProfile?.role !== 'super_admin') { alert('🚫 Tu Super Admin nahi hai!'); window.location.href = '/'; return }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) { window.location.href = '/login'; return }
+      const chk = await checkPlan()
+      const myProfile = (chk as any).profile
+      setMe(myProfile)
+      if (myProfile?.role !== 'super_admin') { alert('🚫 Tu Super Admin nahi hai!'); window.location.href = '/'; return }
 
-    // ⭐ FIX - Sab ek saath uthao, ek ke baad ek nahi. Limit bhi lagayi.
-    const [u, p, n, lg, set1, allShops, top] = await Promise.all([
-      supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(1000),
-      supabase.from('payments').select('*').order('created_at', { ascending: false }).limit(500),
-      supabase.from('admin_notices').select('*').order('created_at', { ascending: false }).limit(100),
-      supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(100),
-      supabase.from('app_settings').select('*').eq('id', 1).single(),
-      // ⭐ FIX - id bhi uthaya, pehle bhool gaye the
-      supabase.from('shops').select('id, owner_id, phone, shop_name').order('created_at', { ascending: true }).limit(2000),
-      // ⭐ FIX - Top Dukaan ka hisaab database gin ke dega, poori ledger nahi uthani
-      supabase.rpc('admin_top_shops', { p_limit: 10 }),
-    ])
+      const [u, p, n, lg, set1, allShops, top] = await Promise.all([
+        supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(1000),
+        supabase.from('payments').select('*').order('created_at', { ascending: false }).limit(500),
+        supabase.from('admin_notices').select('*').order('created_at', { ascending: false }).limit(100),
+        supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(100),
+        supabase.from('app_settings').select('*').eq('id', 1).single(),
+        supabase.from('shops').select('id, owner_id, phone, shop_name').order('created_at', { ascending: true }).limit(2000),
+        supabase.rpc('admin_top_shops', { p_limit: 10 }),
+      ])
 
-    setUsers(u.data || [])
-    setPayments(p.data || [])
-    setNotices(n.data || [])
-    setLogs(lg.data || [])
-    setTopShops(top.data || [])
+      setUsers(u.data || [])
+      setPayments(p.data || [])
+      setNotices(n.data || [])
+      setLogs(lg.data || [])
+      if (top.error) console.error('admin_top_shops RPC error:', top.error.message)
+      setTopShops((top.data || []).map((t: any) => ({
+        owner_id: t.owner_id || t.owner,
+        sale: Number(t.sale || t.total_sale || 0),
+      })))
 
-    const s = set1.data
-    if (s) {
-      setGlobalMaint(!!s.maintenance)
-      setGlobalMaintMsg(s.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')
-      setPaySet({ pay_upi: s.pay_upi || '', pay_name: s.pay_name || '', plan1_price: s.plan1_price ?? 999, plan1_days: s.plan1_days ?? 30, plan2_price: s.plan2_price ?? 2499, plan2_days: s.plan2_days ?? 90, plan3_price: s.plan3_price ?? 7999, plan3_days: s.plan3_days ?? 365 })
+      const s = set1.data
+      if (s) {
+        setGlobalMaint(!!s.maintenance)
+        setGlobalMaintMsg(s.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')
+        setPaySet({ pay_upi: s.pay_upi || '', pay_name: s.pay_name || '', plan1_price: s.plan1_price ?? 999, plan1_days: s.plan1_days ?? 30, plan2_price: s.plan2_price ?? 2499, plan2_days: s.plan2_days ?? 90, plan3_price: s.plan3_price ?? 7999, plan3_days: s.plan3_days ?? 365 })
+      }
+
+      const map: any = {}
+      ;(allShops.data || []).forEach((sh: any) => {
+        const ph = String(sh.phone || '').replace(/\D/g, '')
+        if (sh.owner_id && ph.length >= 10 && !map[sh.owner_id]) map[sh.owner_id] = sh.phone
+      })
+      setShopPhones(map)
+    } catch (e: any) {
+      alert('Load fail: ' + (e?.message || 'Unknown error'))
+    } finally {
+      setLoading(false)
     }
-
-    const map: any = {}
-    ;(allShops.data || []).forEach((sh: any) => {
-      const ph = String(sh.phone || '').replace(/\D/g, '')
-      if (sh.owner_id && ph.length >= 10 && !map[sh.owner_id]) map[sh.owner_id] = sh.phone
-    })
-    setShopPhones(map)
-    setLoading(false)
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ FIX - Aaj ki tareekh India ke time se
   const today = istDate(new Date())
   const owners = users.filter(u => u.role === 'owner')
-  // ⭐ FIX - Ginti sirf Owner ki, Manager Staff nahi
-  const trial = owners.filter(u => u.status === 'trial').length
+  const trial = owners.filter(u => u.status === 'trial' && u.plan !== 'grace').length
   const paid = owners.filter(u => u.status === 'active').length
   const blocked = users.filter(u => u.status === 'blocked').length
   const newToday = owners.filter(u => u.created_at && istDate(u.created_at) === today).length
@@ -140,7 +143,6 @@ export default function SuperAdmin() {
     load()
   }
 
-  // ⭐ FIX - Manual Payment database se ek saath hoga
   async function manualPayment() {
     const email = prompt('Kis Owner ka Payment hai? Email daalo:'); if (!email) return
     const u = users.find(x => x.email?.toLowerCase() === email.trim().toLowerCase())
@@ -162,8 +164,7 @@ export default function SuperAdmin() {
   async function openShop(u: any) {
     setViewOwner(u); setTab('view'); setSelectedShopId('')
     setDebugMsg('Loading... - ' + u.email + ' ka Data dhoondh raha hu...')
-    // ⭐ FIX - Ledger tareekh ke kram me, taaki Last 10 sach me last ho
-    const { data: led1, error: ledErr } = await supabase.from('ledger').select('*').eq('owner_id', u.id).order('created_at', { ascending: true }).limit(5000)
+    const { data: led1, error: ledErr } = await supabase.from('ledger').select('*').eq('owner_id', u.id).order('created_at', { ascending: true }).limit(10000)
     const led: any[] = led1 || []
     const ledgerShopIds = [...new Set(led.map((x: any) => x.shop_id).filter(Boolean))]
     const { data: sh, error: shErr } = await supabase.from('shops').select('*').eq('owner_id', u.id)
@@ -235,7 +236,6 @@ export default function SuperAdmin() {
     await logAdmin('Role Badla', `${u.email} -> ${role}`); load()
   }
 
-  // ⭐ FIX - Delete database se ek saath hoga
   async function permanentDelete(u: any) {
     if (u.role === 'super_admin') return alert('🚫 Super Admin ko Delete nahi kar sakte!')
     if (!confirm(`⚠️ PAKKA? ${u.email} ka SAB DELETE ho jayega!`)) return
@@ -249,11 +249,10 @@ export default function SuperAdmin() {
     load()
   }
 
-  // ⭐ FIX - Add User hataya. Woh tumhe logout karke naye user bana deta tha.
   async function addUser() {
     const link = typeof window !== 'undefined' ? window.location.origin + '/signup' : '/signup'
     try { await navigator.clipboard.writeText(link) } catch (e) { }
-    alert(`➕ Naya Owner aise banao:\n\n1. Ye link copy ho gaya hai:\n${link}\n\n2. Owner ko WhatsApp par bhejo\n3. Woh khud signup karega, trial apne aap shuru ho jayega\n\nYaha se banane par tum logout ho jate the, isliye hataya.`)
+    alert(`➕ Naya Owner aise banao:\n\n1. Ye link copy ho gaya hai:\n${link}\n\n2. Owner ko WhatsApp par bhejo\n3. Woh khud signup karega, trial apne aap shuru ho jayega\n\n⚠️ Agar link 404 de, toh Owner ko bolo:\n"Login page kholo, waha Sign Up ka button hai"`)
   }
 
   async function sendNotice() {
@@ -354,7 +353,8 @@ export default function SuperAdmin() {
     if (!await upd('profiles', { features: f }, u.id)) return
     alert(type === 'free' ? '✅ Free Plan lag gaya' : '✅ Paid Plan lag gaya - Sab chalu'); load()
   }
-    async function downloadBackup(u: any) {
+
+  async function downloadBackup(u: any) {
     if (!lock()) return
     try {
       const { data: shops } = await supabase.from('shops').select('*').eq('owner_id', u.id)
@@ -362,7 +362,7 @@ export default function SuperAdmin() {
       const [pr, cu, le, pa] = await Promise.all([
         supabase.from('products').select('*').eq('owner_id', u.id).limit(5000),
         supabase.from('customers').select('*').eq('owner_id', u.id).limit(5000),
-        supabase.from('ledger').select('*').eq('owner_id', u.id).order('created_at').limit(10000),
+        supabase.from('ledger').select('*').eq('owner_id', u.id).order('created_at').limit(20000),
         supabase.from('payments').select('*').eq('owner_id', u.id),
       ])
       let expenses: any[] = [], valuations: any[] = [], transfers: any[] = [], transferItems: any[] = []
@@ -425,10 +425,9 @@ export default function SuperAdmin() {
         const { id, ...rest } = l
         await daalo('ledger', { ...rest, owner_id: u.id, shop_id: shopMap[l.shop_id] || l.shop_id, customer_id: l.customer_id ? (custMap[l.customer_id] || null) : null })
       }
-      // ⭐ FIX - Kharcha bhi wapas aayega, pehle backup me tha par restore me nahi
       for (const e of b.expenses || []) {
         const { id, created_at, ...rest } = e
-        await daalo('expenses', { ...rest, shop_id: shopMap[e.shop_id] || e.shop_id })
+        await daalo('expenses', { ...rest, owner_id: u.id, shop_id: shopMap[e.shop_id] || e.shop_id })
       }
       for (const v of b.valuations || []) {
         const { id, created_at, ...rest } = v
@@ -449,7 +448,6 @@ export default function SuperAdmin() {
       for (const ti of b.transferItems || []) {
         const { id, created_at, ...rest } = ti
         if (!trMap[ti.transfer_id]) continue
-        // ⭐ FIX - Saaman ka naya id lagaya, purana nahi
         await daalo('stock_transfer_items', { ...rest, transfer_id: trMap[ti.transfer_id], product_id: prodMap[ti.product_id] || ti.product_id })
       }
       await logAdmin('Backup Restore', `${u.email} - ${file.name}`)
@@ -468,7 +466,6 @@ export default function SuperAdmin() {
   function ownerPhone(u: any) { return u?.phone || shopPhones[u?.id] || '' }
   function waNumber(u: any) { const p = String(ownerPhone(u) || '').replace(/\D/g, ''); return p.length === 10 ? '91' + p : p }
 
-  // ⭐ FIX - Sampark dabba ab dark hai, text saaf padhega
   function samparkDabba(u: any) {
     const ph = ownerPhone(u)
     return (
@@ -495,7 +492,12 @@ export default function SuperAdmin() {
     if (list.length === 0) return alert(`⚠️ Kisi Owner ka Phone number nahi hai!\nBina phone wale: ${noPhone}`)
     if (!confirm(`${list.length} Owner ko WhatsApp khulega - ek-ek karke Send dabana padega.\nBina phone wale ${noPhone} ko nahi jayega.\n\nShuru karu?`)) return
     await logAdmin('WhatsApp Broadcast', `${list.length} Owners`)
-    list.forEach((u, i) => { setTimeout(() => window.open(`https://wa.me/${waNumber(u)}?text=${encodeURIComponent(waMsg)}`, '_blank'), i * 1200) })
+    list.forEach((u, i) => {
+      setTimeout(() => {
+        const w = window.open(`https://wa.me/${waNumber(u)}?text=${encodeURIComponent(waMsg)}`, '_blank')
+        if (!w) console.warn('Popup blocked for', u.email)
+      }, i * 1200)
+    })
     alert(`📲 ${list.length} WhatsApp khul rahe hai - har tab me Send dabao!`)
   }
   async function copyText(text: string, msgOk: string) {
@@ -535,7 +537,6 @@ export default function SuperAdmin() {
     const s = logSearch.toLowerCase()
     return (l.user_email || '').toLowerCase().includes(s) || (l.action || '').toLowerCase().includes(s) || (l.detail || '').toLowerCase().includes(s)
   })
-  // ⭐ FIX - Pehle 50 dikhao, page bhari nahi hoga
   const dikhneWaleUsers = showAllUsers || search ? filtered : filtered.slice(0, 50)
   const dikhneWalePay = showAllPay ? payments : payments.slice(0, 50)
 
@@ -558,16 +559,18 @@ export default function SuperAdmin() {
     { cls: binaAddress > 0 ? 'amber' : 'green', label: '🏠 Address Khaali', value: binaAddress, hint: binaAddress > 0 ? 'Profile bharne ko bolo' : 'Sabka address hai ✅' },
   ]
 
-  if (loading) return (
-    <div className="sa-load">
-      <div className="sa-load-box">
-        <div style={{ fontSize: 52 }}>👑</div>
-        <h2>Super Admin Panel</h2>
-        <p>Data la raha hu, ek pal ruko...</p>
+  if (loading) {
+    return (
+      <div className="sa-load">
+        <div className="sa-load-box">
+          <div style={{ fontSize: 52 }}>👑</div>
+          <h2>Super Admin Panel</h2>
+          <p>Data la raha hu, ek pal ruko...</p>
+        </div>
+        <style>{`.sa-load{min-height:100vh;background:#070d1a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui}.sa-load-box{text-align:center;background:linear-gradient(160deg,#141f38,#0f172a);border:1px solid rgba(167,139,250,.35);border-radius:22px;padding:36px 28px;width:100%;max-width:380px;box-shadow:0 24px 60px rgba(0,0,0,.6)}.sa-load-box h2{margin:10px 0 6px}.sa-load-box p{margin:0;color:#94a3b8}`}</style>
       </div>
-      <style>{`.sa-load{min-height:100vh;background:#070d1a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui}.sa-load-box{text-align:center;background:linear-gradient(160deg,#141f38,#0f172a);border:1px solid rgba(167,139,250,.35);border-radius:22px;padding:36px 28px;width:100%;max-width:380px;box-shadow:0 24px 60px rgba(0,0,0,.6)}.sa-load-box h2{margin:10px 0 6px}.sa-load-box p{margin:0;color:#94a3b8}`}</style>
-    </div>
-  )
+    )
+  }
 
   return (
     <div className="sa-wrap">
@@ -846,8 +849,9 @@ export default function SuperAdmin() {
             <button onClick={() => setShowAllPay(true)} className="btn ghost" style={{ width: '100%', padding: 13 }}>👇 Aur {payments.length - 50} Payment Dikhao</button>
           )}
         </div>
-      )
-              {tab === 'users' && (
+      )}
+
+      {tab === 'users' && (
         <div className="fade">
           <div className="panel" style={{ marginBottom: 12 }}>
             <div className="row-flex">
@@ -1141,7 +1145,7 @@ export default function SuperAdmin() {
           2. Plan khatam hone walon aur naye Owner ke neeche naam, number, email aur poora address dikhega, <b>📞 Call</b> aur <b>💬 WhatsApp</b> ke saath.<br />
           3. <b>👥 Users</b> me sabka dikhega. Jiska number khaali hai uske dabbe par peeli kinari lagegi.<br />
           4. Search me <b>naam, email, number, sheher, rajya ya PIN code</b> likh ke dhoondh sakte ho.<br />
-          5. <b>➕ Naya Owner</b> dabane se signup ka link copy hoga, WhatsApp par bhej do. Yaha se banane par tum logout ho jate the.<br />
+          5. <b>➕ Naya Owner</b> dabane se signup ka link copy hoga, WhatsApp par bhej do.<br />
           6. <b>🎁 Grace</b> se kuch din ki mohlat do, dukaan wale ko pata nahi chalega.<br />
           7. <b>💰 Payments</b> me receipt ki photo yahi dikhegi, Approve karte hi plan on ho jayega aur bache din bhi bachenge.<br />
           8. <b>🛠️ Control</b> me sabki ya ek Owner ki app band kar sakte ho, feature on off kar sakte ho, backup le aur restore kar sakte ho.<br />
