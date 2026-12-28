@@ -636,6 +636,21 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
         : { customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: 0, note: `Return Exchange - ${prod.name} x${qty}` }
     const { error } = await supabase.from('ledger').insert([row])
     if (error) return alert(error.message)
+    // ⭐ NAYA - Return ki laagat bhi ghatao, warna munafa kam dikhega
+    if (retMode !== 'exchange') {
+      const { data: retSale } = await supabase.from('sales').insert([{
+        shop_id: shopId, customer_id: custId,
+        bill_no: 'R' + Date.now().toString().slice(-6),
+        total_amount: -amt, paid_amount: retMode === 'cash' ? -amt : 0,
+        payment_type: 'return',
+        sale_date: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+      }]).select().single()
+      if (retSale) await supabase.from('sale_items').insert([{
+        sale_id: retSale.id, product_id: prod.id, qty: -qty,
+        price: Number(prod.price), total: -amt,
+        cost_price: Number(prod.buy_price || 0),
+      }])
+    }
     if (retSahi) {
       await supabase.from('products').update({ stock: Number(prod.stock) + qty }).eq('id', prod.id).eq('shop_id', shopId)
     }
