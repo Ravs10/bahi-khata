@@ -354,6 +354,7 @@ export default function SuperAdmin() {
     alert(type === 'free' ? '✅ Free Plan lag gaya' : '✅ Paid Plan lag gaya - Sab chalu'); load()
   }
 
+  // ⭐ NAYA - Poora Backup, naye tables ke saath
   async function downloadBackup(u: any) {
     if (!lock()) return
     try {
@@ -362,18 +363,27 @@ export default function SuperAdmin() {
       const [pr, cu, le, pa] = await Promise.all([
         supabase.from('products').select('*').eq('owner_id', u.id).limit(5000),
         supabase.from('customers').select('*').eq('owner_id', u.id).limit(5000),
-        supabase.from('ledger').select('*').eq('owner_id', u.id).order('created_at').limit(20000),
+        supabase.from('ledger').select('*').eq('owner_id', u.id).order('created_at').limit(10000),
         supabase.from('payments').select('*').eq('owner_id', u.id),
       ])
       let expenses: any[] = [], valuations: any[] = [], transfers: any[] = [], transferItems: any[] = []
+      let suppliers: any[] = [], purchases: any[] = [], supplierPayments: any[] = []
+      let sales: any[] = [], saleItems: any[] = [], dayClose: any[] = []
       if (shopIds.length) {
-        const [ex, sv, trF, trT] = await Promise.all([
+        const [ex, sv, trF, trT, sup, pur, spay, sal, dc] = await Promise.all([
           supabase.from('expenses').select('*').in('shop_id', shopIds),
           supabase.from('stock_valuations').select('*').in('shop_id', shopIds),
           supabase.from('stock_transfers').select('*').in('from_shop_id', shopIds),
           supabase.from('stock_transfers').select('*').in('to_shop_id', shopIds),
+          supabase.from('suppliers').select('*').in('shop_id', shopIds),
+          supabase.from('purchases').select('*').in('shop_id', shopIds),
+          supabase.from('supplier_payments').select('*').in('shop_id', shopIds),
+          supabase.from('sales').select('*').in('shop_id', shopIds).limit(10000),
+          supabase.from('day_close').select('*').in('shop_id', shopIds),
         ])
         expenses = ex.data || []; valuations = sv.data || []
+        suppliers = sup.data || []; purchases = pur.data || []
+        supplierPayments = spay.data || []; sales = sal.data || []; dayClose = dc.data || []
         const trMap: any = {}
         ;[...(trF.data || []), ...(trT.data || [])].forEach((t: any) => { trMap[t.id] = t })
         transfers = Object.values(trMap)
@@ -382,17 +392,30 @@ export default function SuperAdmin() {
           const { data: ti } = await supabase.from('stock_transfer_items').select('*').in('transfer_id', trIds)
           transferItems = ti || []
         }
+        const saleIds = sales.map((s: any) => s.id)
+        if (saleIds.length) {
+          const { data: si } = await supabase.from('sale_items').select('*').in('sale_id', saleIds).limit(20000)
+          saleItems = si || []
+        }
       }
-      const backup = { app: 'Bahi-Khata', version: 3, date: new Date().toISOString(), owner: { id: u.id, email: u.email, full_name: u.full_name, phone: u.phone, address: u.address, city: u.city, state: u.state, pincode: u.pincode, role: u.role, plan: u.plan, status: u.status, plan_expiry: u.plan_expiry }, shops: shops || [], products: pr.data || [], customers: cu.data || [], ledger: le.data || [], payments: pa.data || [], expenses, valuations, transfers, transferItems }
+      const backup = {
+        app: 'Bahi-Khata', version: 4, date: new Date().toISOString(),
+        owner: { id: u.id, email: u.email, full_name: u.full_name, phone: u.phone, address: u.address, city: u.city, state: u.state, pincode: u.pincode, role: u.role, plan: u.plan, status: u.status, plan_expiry: u.plan_expiry },
+        shops: shops || [], products: pr.data || [], customers: cu.data || [],
+        ledger: le.data || [], payments: pa.data || [], expenses, valuations,
+        transfers, transferItems, suppliers, purchases, supplierPayments,
+        sales, saleItems, dayClose,
+      }
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
       a.download = `backup-${u.email}-${today}.json`; a.click(); URL.revokeObjectURL(a.href)
       await logAdmin('Backup Download', u.email)
-      alert(`✅ Backup Download ho gaya!\nShops: ${backup.shops.length} | Products: ${backup.products.length} | Customers: ${backup.customers.length} | Ledger: ${backup.ledger.length}`)
+      alert(`✅ Backup Download ho gaya!\nShops: ${backup.shops.length} | Products: ${backup.products.length} | Customers: ${backup.customers.length} | Ledger: ${backup.ledger.length} | Supplier: ${suppliers.length} | Sales: ${sales.length}`)
     } catch (e: any) { alert('Backup fail: ' + e.message) }
     unlock()
   }
 
+  // ⭐ NAYA - Poora Restore, naye tables ke saath
   async function restoreBackup(u: any, file: File) {
     if (!confirm(`⚠️ ${u.email} me ye Backup Restore karna hai?\nPurana data delete nahi hoga, backup wala jud jayega. Duplicate ho sakta hai!`)) return
     if (!lock()) return
@@ -405,7 +428,9 @@ export default function SuperAdmin() {
     try {
       const b = JSON.parse(await file.text())
       if (!b.shops) { unlock(); return alert('Ye sahi Backup file nahi hai!') }
-      const shopMap: any = {}, custMap: any = {}, prodMap: any = {}, trMap: any = {}
+      const shopMap: any = {}, custMap: any = {}, prodMap: any = {}
+      const trMap: any = {}, supMap: any = {}, saleMap: any = {}
+
       for (const s of b.shops || []) {
         const { id, created_at, ...rest } = s
         const d = await daalo('shops', { ...rest, owner_id: u.id })
@@ -427,7 +452,37 @@ export default function SuperAdmin() {
       }
       for (const e of b.expenses || []) {
         const { id, created_at, ...rest } = e
-        await daalo('expenses', { ...rest, owner_id: u.id, shop_id: shopMap[e.shop_id] || e.shop_id })
+        await daalo('expenses', { ...rest, shop_id: shopMap[e.shop_id] || e.shop_id })
+      }
+      // ⭐ NAYA - Supplier, Purchase aur unka payment
+      for (const s of b.suppliers || []) {
+        const { id, created_at, ...rest } = s
+        const d = await daalo('suppliers', { ...rest, owner_id: u.id, shop_id: shopMap[s.shop_id] || s.shop_id })
+        if (d) supMap[id] = d.id
+      }
+      for (const p of b.purchases || []) {
+        const { id, created_at, ...rest } = p
+        await daalo('purchases', { ...rest, owner_id: u.id, shop_id: shopMap[p.shop_id] || p.shop_id, supplier_id: p.supplier_id ? (supMap[p.supplier_id] || null) : null })
+      }
+      for (const sp of b.supplierPayments || []) {
+        const { id, created_at, ...rest } = sp
+        await daalo('supplier_payments', { ...rest, owner_id: u.id, shop_id: shopMap[sp.shop_id] || sp.shop_id, supplier_id: sp.supplier_id ? (supMap[sp.supplier_id] || null) : null })
+      }
+      // ⭐ NAYA - Sales aur uske item
+      for (const s of b.sales || []) {
+        const { id, created_at, ...rest } = s
+        const d = await daalo('sales', { ...rest, shop_id: shopMap[s.shop_id] || s.shop_id, customer_id: s.customer_id ? (custMap[s.customer_id] || null) : null })
+        if (d) saleMap[id] = d.id
+      }
+      for (const si of b.saleItems || []) {
+        const { id, created_at, ...rest } = si
+        if (!saleMap[si.sale_id]) continue
+        await daalo('sale_items', { ...rest, sale_id: saleMap[si.sale_id], product_id: prodMap[si.product_id] || si.product_id })
+      }
+      // ⭐ NAYA - Cash Milan
+      for (const dc of b.dayClose || []) {
+        const { id, created_at, ...rest } = dc
+        await daalo('day_close', { ...rest, owner_id: u.id, shop_id: shopMap[dc.shop_id] || dc.shop_id })
       }
       for (const v of b.valuations || []) {
         const { id, created_at, ...rest } = v
@@ -1035,7 +1090,7 @@ export default function SuperAdmin() {
                     <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) restoreBackup(controlOwner, f); e.target.value = '' }} />
                   </label>
                 </div>
-                <p className="muted" style={{ marginTop: 9 }}>Backup me Shops, Products, Customers, Ledger, Payments, Expenses, Stock Valuations, Transfers — sab aayega.</p>
+                <p className="muted" style={{ marginTop: 9 }}>Backup me Shops, Products, Customers, Ledger, Payments, Expenses, Stock Valuations, Transfers, Suppliers, Purchases, Sales, Day Close — sab aayega.</p>
               </div>
             )}
           </div>
