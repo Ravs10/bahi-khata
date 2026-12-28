@@ -455,26 +455,27 @@ export default function huBilling() {
     )
     if (itemErr) return alert('Bill ke saaman save nahi hue: ' + itemErr.message)
 
+    // ⭐ BADLA - Har note me #billId, taaki bill aur hisaab juda rahe
     if ((payMode === 'udhaar' || payMode === 'cashupi') && cashPart > 0 && creditPart > 0) {
       const dusra = payMode === 'cashupi' ? 'UPI' : 'Udhaar'
-      const cashNote = `Cash Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, ${dusra} ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const cashNote = `Cash Bill #${billId} (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, ${dusra} ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const creditNote = payMode === 'cashupi'
-        ? `Credit Bill (Cash+UPI Pending) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, UPI ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-        : `Credit Bill (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+        ? `Credit Bill #${billId} (Cash+UPI Pending) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, UPI ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+        : `Credit Bill #${billId} (Partial) - ${itemsText} (Total ₹${total}, Cash ₹${cashPart}, Udhaar ₹${creditPart})${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const { error: e1 } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: cashPart, note: cashNote }])
       if (e1) return alert(e1.message)
       const { error: e2 } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'udhaar', amount: creditPart, note: creditNote }])
       if (e2) return alert(e2.message)
     } else if (payMode === 'udhaar' && cashPart > 0 && creditPart === 0) {
-      const note = `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+      const note = `Cash Bill #${billId} - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const { error } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: 'jama', amount: total, note }])
       if (error) return alert(error.message)
     } else {
       const note = payMode === 'cash'
-        ? `Cash Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+        ? `Cash Bill #${billId} - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
         : payMode === 'upi'
-          ? `Credit Bill (UPI Pending) - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
-          : `Credit Bill - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+          ? `Credit Bill #${billId} (UPI Pending) - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
+          : `Credit Bill #${billId} - ${itemsText}${disc > 0 ? ` (Discount ₹${disc})` : ''}`
       const { error } = await supabase.from('ledger').insert([{ customer_id: custId, shop_id: shopId, owner_id: ownerId, type: payMode === 'cash' ? 'jama' : 'udhaar', amount: total, note }])
       if (error) return alert(error.message)
     }
