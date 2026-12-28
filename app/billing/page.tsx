@@ -593,6 +593,14 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       const { error } = await supabase.from('ledger').insert(rows)
       if (error) { setCancelling(false); return alert(error.message) }
     }
+    // ⭐ NAYA - Cancel bill sales se bhi hatao, warna laagat me gina rahega
+    const { data: saleRow } = await supabase
+      .from('sales').select('id')
+      .eq('shop_id', shopId).eq('bill_no', lastBill.id).maybeSingle()
+    if (saleRow) {
+      await supabase.from('sale_items').delete().eq('sale_id', saleRow.id)
+      await supabase.from('sales').delete().eq('id', saleRow.id)
+    }
     for (const item of lastBill.items) {
       const { data: prod } = await supabase.from('products').select('stock').eq('id', item.id).eq('shop_id', shopId).single()
       if (prod) await supabase.from('products').update({ stock: Number(prod.stock) + Number(item.qty) }).eq('id', item.id).eq('shop_id', shopId)
