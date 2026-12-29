@@ -126,6 +126,12 @@ export default function huBilling() {
     return r.type === 'jama' && n.includes('cash bill')
   }
   function isPaidBill(r: any) { return isCashBill(r) || isUpiBill(r) }
+  // ⭐ NAYA - UPI se kitna khareeda, sirf dikhane ke liye. Baki wala hisaab alag hai.
+  function upiKhareed(rows: any[]) {
+    const aaya = rows.filter((x: any) => isUpiBill(x) || String(x.note || '').toLowerCase().startsWith('upi jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const ulta = rows.filter((x: any) => String(x.note || '').toLowerCase().startsWith('cancel upi')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return aaya - ulta
+  }
   function isCreditBill(r: any) {
     const n = (r.note || '').toLowerCase()
     return r.type === 'udhaar' && n.includes('bill')
@@ -135,14 +141,14 @@ export default function huBilling() {
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
     const jama = rows.filter((x: any) => x.type === 'jama' && !isPaidBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const cash = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const upi = rows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const upi = upiKhareed(rows)
     return { udhaar, jama, cashSales: cash, upiSales: upi, baki: udhaar - jama }
   }
   function cashSales(cid: string) {
     return ledger.filter((x: any) => x.customer_id === cid && isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   }
   function upiSales(cid: string) {
-    return ledger.filter((x: any) => x.customer_id === cid && isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return upiKhareed(ledger.filter((x: any) => x.customer_id === cid))
   }
   function saafPhone(v: string) {
     const ank = String(v || '').replace(/\D/g, '')
@@ -169,7 +175,7 @@ export default function huBilling() {
     : ledger.filter((x: any) => !x.customer_id)
   const historyTotal = history.reduce((a: number, b: any) => a + Number(b.amount), 0)
   const historyCash = history.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-  const historyUpi = history.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const historyUpi = upiKhareed(history)
   const historyCredit = history.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const walkInCount = ledger.filter((x: any) => !x.customer_id).length
   const hasWalkInInfo = !selectedCustomer && (waName.trim() !== '' || waPhoneSahi)
