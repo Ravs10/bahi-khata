@@ -96,7 +96,6 @@ export default function Profit() {
         setBinaBuyPrice(binaDaam)
         setAutoStock(Math.round(total))
 
-        // ⭐ BADLA - Biki hui cheez ki laagat: pehle bill wala cost_price, nahi toh aaj ka buy_price
         const buyMap: any = {}
         p.forEach((x: any) => { buyMap[x.id] = Number(x.buy_price || 0) })
         const { data: sal } = await supabase.from('sales').select('id, created_at').eq('shop_id', shopId)
@@ -108,7 +107,6 @@ export default function Profit() {
           ;(items || []).forEach((it: any) => {
             const m = monthOfSale[it.sale_id]
             if (!m) return
-            // ⭐ cost_price pehle (us waqt ka kharid daam), warna aaj ka buy_price
             byMonth[m] = (byMonth[m] || 0) + Number(it.qty || 0) * (Number(it.cost_price) || buyMap[it.product_id] || 0)
           })
           setSoldCost(byMonth)
@@ -148,8 +146,10 @@ export default function Profit() {
     })()
   }, [autoStock, valuations])
 
-  function isUpiBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && (r.note || '').toLowerCase().includes('upi') }
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && !(r.note || '').toLowerCase().includes('upi') }
+  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
+  // Pehle Cash+UPI ka cash hissa UPI Sales me gin jata tha.
+  function isUpiBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().startsWith('upi bill') }
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('cash bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
   const noteOf = (r: any) => String(r.note || '').toLowerCase()
   const isCancel = (r: any) => noteOf(r).startsWith('cancel')
@@ -165,18 +165,21 @@ export default function Profit() {
   const returnCredit = monthRows.filter((x: any) => noteOf(x).startsWith('return jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const totalSales = cashSales + upiSales + creditSales - cancelCredit - returnCredit
 
-  // ⭐ BADLA - Aaj ka udhaar aaj hi chukaya toh woh purana nahi hai
+  // ⭐ BADLA - Aaj ka udhaar aaj hi chukaya toh woh purana nahi hai.
+  // Pehchan bill number se hogi. Pehle sirf graahak aur din dekha jata tha,
+  // isliye us din purana paisa diya ho toh woh bhi aaj ki wasooli ban jata tha.
   const dinIST = (t: any) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  const aajKeUdhaarWale = new Set(
-    ledger.filter((x: any) => isCreditBill(x)).map((x: any) => `${x.customer_id || x.note}-${dinIST(x.created_at)}`)
-  )
+  const billNoOf = (r: any) => { const m = String(r.note || '').match(/#([A-Za-z0-9]+)/); return m ? m[1].toLowerCase() : '' }
+  const udhaarBillDin: any = {}
+  ledger.filter((x: any) => isCreditBill(x)).forEach((x: any) => { const b = billNoOf(x); if (b) udhaarBillDin[b] = dinIST(x.created_at) })
   const jamaRows = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x) && !isCancel(x) && !isReturn(x))
-  const oldCollection = jamaRows
-    .filter((x: any) => !aajKeUdhaarWale.has(`${x.customer_id || x.note}-${dinIST(x.created_at)}`))
-    .reduce((a: number, b: any) => a + Number(b.amount), 0)
+  const aajKiHai = (x: any) => { const b = billNoOf(x); return !!b && udhaarBillDin[b] === dinIST(x.created_at) }
+  const oldCollection = jamaRows.filter((x: any) => !aajKiHai(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const aajKiWasooli = jamaRows.reduce((a: number, b: any) => a + Number(b.amount), 0) - oldCollection
-  // ⭐ BADLA - Galle me sirf Cash, UPI bank me jata hai
   const cashWasooli = jamaRows.filter((x: any) => !noteOf(x).includes('upi')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  // ⭐ NAYA - UPI se vasool hua paisa, bank me gaya, galle me nahi
+  const upiWasooli = jamaRows.filter((x: any) => noteOf(x).includes('upi')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    - monthRows.filter((x: any) => noteOf(x).startsWith('cancel upi')).reduce((a: number, b: any) => a + Number(b.amount), 0)
   const cashInHand = cashSales + cashWasooli
 
   const purchase = monthExp.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
@@ -205,8 +208,6 @@ export default function Profit() {
   const closing = isCurrentMonth && autoStock !== null ? autoStock : (Number(thisVal?.closing_stock) || 0)
   const stockAuto = isCurrentMonth && autoStock !== null
 
-  // ⭐ BADLA - Pehle mahine Shuruaat ka Stock 0 hota hai, isliye laagat
-  // biki hui cheez ke kharid daam se nikaalo. Warna munafa aasmaan par jayega.
   const pehlaMahina = !prevVal && opening === 0
   const cogs = pehlaMahina ? Math.round(soldCost[month] || 0) : opening + purchase - closing
   const openingDikhana = pehlaMahina ? Math.max(closing + cogs - purchase, 0) : opening
@@ -286,11 +287,11 @@ export default function Profit() {
   function downloadCSV() {
     const header = ['Date', 'Type', 'Title / Customer', 'Amount']
     const bizLines = monthRows.map((r: any) => {
-      const type = isCashBill(r) ? 'Cash Sale' : isUpiBill(r) ? 'UPI Sale' : isCreditBill(r) ? 'Credit Sale' : isCancel(r) ? 'Cancel' : isReturn(r) ? 'Return' : r.type === 'jama' ? 'Jama' : 'Other Udhaar'
+      const type = isCashBill(r) ? 'Cash Sale' : isUpiBill(r) ? 'UPI Sale' : isCreditBill(r) ? 'Credit Sale' : isCancel(r) ? 'Cancel' : isReturn(r) ? 'Return' : noteOf(r).startsWith('upi jama') ? 'UPI Jama' : r.type === 'jama' ? 'Jama' : 'Other Udhaar'
       return [dikhaoTareekh(r.created_at), type, `"${(r.note || '').replace(/"/g, '')}"`, r.amount].join(',')
     })
     const expLines = monthExp.map((e: any) => [dikhaoTareekh(e.created_at), isPurchase(e.category) ? 'Purchase' : `Expense - ${e.category}`, `"${saafTitle(e.title).replace(/"/g, '')}"`, -Number(e.amount)].join(','))
-    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `UPI Sales,${upiSales}`, `Credit Sales,${creditSales}`, `Cancel/Return Udhaar,${-(cancelCredit + returnCredit)}`, `Total Sales,${totalSales}`, `Opening Stock (Automatic),${openingDikhana}`, `Purchase,${purchase}`, `Closing Stock (Automatic),${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Aaj Ki Wasooli,${aajKiWasooli}`, `Owner Drawing,${drawing}`, `Supplier Paid This Month,${purchasePaidOut}`, `Supplier Due Total,${supplierDue}`, `Galla Cash,${netCash}`]
+    const summary = ['', '', '', '', `Month,${monthLabel}`, `Cash Sales,${cashSales}`, `UPI Sales,${upiSales}`, `Credit Sales,${creditSales}`, `Cancel/Return Udhaar,${-(cancelCredit + returnCredit)}`, `Total Sales,${totalSales}`, `Opening Stock (Automatic),${openingDikhana}`, `Purchase,${purchase}`, `Closing Stock (Automatic),${closing}`, `Cost of Goods Sold,${cogs}`, `Gross Profit,${grossProfit}`, `Operating Expense,${operatingExp}`, `Net Profit,${profit}`, `Margin %,${margin}`, `Old Collection,${oldCollection}`, `Aaj Ki Wasooli,${aajKiWasooli}`, `UPI Wasooli,${upiWasooli}`, `Owner Drawing,${drawing}`, `Supplier Paid This Month,${purchasePaidOut}`, `Supplier Due Total,${supplierDue}`, `Galla Cash,${netCash}`]
     const csv = [header.join(','), ...bizLines, ...expLines, '', ...summary].join('\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -301,7 +302,7 @@ export default function Profit() {
   }
 
   async function shareProfit() {
-    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + UPI ₹${upiSales} + Credit ₹${creditSales}${cancelCredit + returnCredit > 0 ? ` - Cancel/Return ₹${cancelCredit + returnCredit}` : ''})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPada Maal: ₹${closing}\nPurana Udhaar Wasool: ₹${oldCollection}\nAaj ke Udhaar ki Wasooli: ₹${aajKiWasooli}\nSupplier ko Kul Dena Bacha: ₹${supplierDue}\nGalla me Bacha (Cash): ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
+    const msg = `💰 *${shopName.toUpperCase()} - MONTHLY PROFIT*\n📅 Month: ${monthLabel}\n----------------------\nTotal Sales: ₹${totalSales}\n(Cash ₹${cashSales} + UPI ₹${upiSales} + Credit ₹${creditSales}${cancelCredit + returnCredit > 0 ? ` - Cancel/Return ₹${cancelCredit + returnCredit}` : ''})\nBeche Maal ki Laagat: ₹${cogs}\nGross Profit: ₹${grossProfit} (${grossMargin}%)\nKharcha: ₹${operatingExp}\n----------------------\n*Net Profit: ₹${profit}* (${margin}%)\n----------------------\nPada Maal: ₹${closing}\nPurana Udhaar Wasool: ₹${oldCollection}\nAaj ke Udhaar ki Wasooli: ₹${aajKiWasooli}\nUPI se Wasool (Bank me): ₹${upiWasooli}\nSupplier ko Kul Dena Bacha: ₹${supplierDue}\nGalla me Bacha (Cash): ₹${netCash}\n\n${profit >= 0 ? '✅ In Profit!' : '⚠️ In Loss!'}\n\nThank You 🙏`
     if (navigator.share) { try { await navigator.share({ title: 'Monthly Profit Report', text: msg }); return } catch (e) { } }
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
@@ -447,6 +448,7 @@ export default function Profit() {
           <div style={{ height: 10 }} />
           {row('🟢 Purana Udhaar Wasool (Profit me nahi)', oldCollection, '#64748b')}
           {aajKiWasooli > 0 && row('🟢 Aaj ke Udhaar ki Wasooli (Profit me nahi)', aajKiWasooli, '#64748b')}
+          {upiWasooli > 0 && row('📱 UPI se Wasool (Bank me gaya)', upiWasooli, '#7c3aed')}
           {row('🏠 Ghar ke liye nikala (Profit me nahi)', drawing, '#64748b')}
           {row('🚚 Supplier ko Kul Dena Bacha', supplierDue, supplierDue > 0 ? '#dc2626' : '#64748b')}
           {row('🏦 Galla me Bacha (Cash)', netCash, netCash >= 0 ? '#16a34a' : '#dc2626', true)}
@@ -497,9 +499,9 @@ export default function Profit() {
           <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kharid daam zaroor bharo.</b> Jis saaman ka kharid daam Stock page par nahi bhara, wo pade maal me gina nahi jayega aur munafa kam dikhega.</div></div>
           <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purchase kharcha nahi hai</b> aur ab yaha se daal bhi nahi sakte, delete bhi nahi hogi. Maal kharidna <b>Supplier page</b> se daalo.</div></div>
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Add Kharcha aur Kharcha page ek hi hai.</b> Ek hi kharcha dono jagah mat daalna. Purana kharcha hai toh <b>tareekh</b> usi din ki daalo.</div></div>
-          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bikri teen hisso me dikhegi:</b> Cash, UPI aur Udhaar. <b>Purana udhaar wasool</b> sirf tab jab udhaar pehle ke din ka ho. Aaj ka udhaar aaj chukaya toh woh alag line me dikhega.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bikri teen hisso me dikhegi:</b> Cash, UPI aur Udhaar. Cash+UPI wale bill ka cash hissa Cash me jayega, UPI hissa pehle Udhaar me katta hai aur paisa aane par <b>UPI se Wasool</b> wali line me dikhega. <b>Purana udhaar wasool</b> sirf tab jab udhaar pehle ke din ka ho, bill number se pehchana jata hai.</div></div>
           <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ghar ke liye nikala paisa</b> munafe me nahi kat-ta, sirf galla kam dikhta hai.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa aur galla alag hai.</b> Galle me sirf <b>Cash</b> gina jata hai, UPI bank me jata hai isliye galle me nahi aayega. <b>Supplier ko kul dena bacha</b> purana milake dikhega.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Munafa aur galla alag hai.</b> Galle me sirf <b>Cash</b> gina jata hai, UPI bank me jata hai isliye galle me nahi aayega. Kharcha ya supplier ko UPI se diya hai toh galla yaha kam dikhega, sahi galla <b>Cash Milan</b> page par milega. <b>Supplier ko kul dena bacha</b> purana milake dikhega.</div></div>
           <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purane mahine ka hisaab:</b> app pada maal khud save karta rehta hai. Mahina badalte hi pichhle mahine ki keemat waisi hi reh jati hai.</div></div>
           <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Upar mahina badal ke</b> purana hisaab dekh sakte ho. Neeche pichhle 6 mahine ka graph hai. <b>CSV, Print aur Share</b> se report bhej sakte ho.</div></div>
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
