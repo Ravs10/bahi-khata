@@ -594,7 +594,7 @@ export default function Customers() {
             </div>
           )}
         </div>
-      </div
+      </div>
               <div className="anim cust-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Is Page ko Kaise Use Kare - Step to Step Guide</b>
