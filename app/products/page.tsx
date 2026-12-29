@@ -7,12 +7,12 @@ import { shopTypeData } from '../../lib/shopType'
 const UNITS = ['pcs', 'packet', 'kg', 'gram', 'litre', 'ml', 'dozen', 'box', 'bottle', 'pouch', 'strip', 'pair', 'metre']
 
 export default function Products() {
-  const ex = shopTypeData()
+  const [ex, setEx] = useState<any>(shopTypeData())
   const [list, setList] = useState<any[]>([])
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [buyPrice, setBuyPrice] = useState('')
-  const [unit, setUnit] = useState(ex.unit)
+  const [unit, setUnit] = useState(shopTypeData().unit)
   const [stock, setStock] = useState('')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<'all' | 'low' | 'out' | 'ok'>('all')
@@ -20,7 +20,7 @@ export default function Products() {
   const [editName, setEditName] = useState('')
   const [editPrice, setEditPrice] = useState('')
   const [editBuyPrice, setEditBuyPrice] = useState('')
-  const [editUnit, setEditUnit] = useState(ex.unit)
+  const [editUnit, setEditUnit] = useState(shopTypeData().unit)
   const [editStock, setEditStock] = useState('')
   const [shopName, setShopName] = useState('Rav Kirana Store')
   const [barcode, setBarcode] = useState('')
@@ -53,6 +53,21 @@ export default function Products() {
   async function load() {
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
+    // ⭐ NAYA - Category database se khud lao, purani padi ho toh bhi sahi aayegi
+    if (shopId) {
+      const { data: dukaan } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
+      if (dukaan) {
+        const naya = shopTypeData(dukaan.shop_type || dukaan.shop_name)
+        setEx(naya)
+        setUnit(naya.unit)
+        setEditUnit(naya.unit)
+        setShopName(dukaan.shop_name || getCurrentShopName())
+        try {
+          localStorage.setItem('current_shop_name', dukaan.shop_name || '')
+          localStorage.setItem('current_shop_type', dukaan.shop_type || 'Kirana')
+        } catch (e) { }
+      }
+    }
     const { data } = await supabase.from('products').select('*').eq('shop_id', shopId).is('deleted_at', null).order('created_at', { ascending: false })
     setList(data || [])
     loadTransferData(shopId)
@@ -741,7 +756,7 @@ export default function Products() {
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, background: '#fff', padding: 8, borderRadius: 10, border: '1px solid #e2e8f0' }}>
                         <button onClick={() => changeStock(p, -1)} disabled={stockBusy === p.id} className="small-btn qty-btn" style={{ background: '#fee2e2', color: '#dc2626' }}>−</button>
-                        <button onClick={() => changeStock(p, -5)} disabled={stockBusy === p.id} className="small-btn" style={{ background: '#fff7ed', color: '#ea580c', padding: '8px 10px', fontSize: 12 }}>-5</button>
+                        <button onClick={() => changeStock(p, -5)} disabled={stockBusy === p.id} className="small-btn" style={{ background: '#fff7ed', color: '#ea580c', padding: '8px 10px', fontSize: 12 }}>−5</button>
                         <div style={{ flex: 1, textAlign: 'center' }}>
                           <div style={{ fontSize: 10, color: '#64748b' }}>STOCK ({p.unit || 'pcs'})</div>
                           <input type="number" value={p.stock} onChange={e => setStockDirect(p, e.target.value)} style={{ width: 60, textAlign: 'center', fontSize: 20, fontWeight: 'bold', border: '1px solid #ddd', borderRadius: 8, padding: '2px 4px', color: s.text }} />
