@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 
-// ⭐ NAYA - Check ka jawab 2 minute yaad rakho, har page par net par mat jao
-const YAAD_MS = 2 * 60 * 1000
+// ⭐ NAYA - Check ka jawab yaad rakho. 0 matlab band, har baar taaza check
+const YAAD_MS = 0
 function yaadPadho(key: string) {
   try {
     const raw = sessionStorage.getItem(key)
@@ -31,18 +31,19 @@ export async function checkPlan() {
 async function checkPlanAsli() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { allowed: false }
-  const { data: p } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  // ⭐ BADLA - Profile aur maintenance ek saath, jawab wahi
+  const [{ data: p }, { data: set1 }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase.from('app_settings').select('*').eq('id', 1).single(),
+  ])
   if (!p) return { allowed: true }
   if (p.role === 'super_admin') return { allowed: true, profile: p }
   if (p.status === 'blocked') return { allowed: false, reason: 'blocked', profile: p }
   const impNow = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
   if (!impNow) {
-    try {
-      const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
-      if (set1?.maintenance) {
-        return { allowed: false, reason: 'maintenance', profile: p, maintenance_msg: set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }
-      }
-    } catch (e) { }
+    if (set1?.maintenance) {
+      return { allowed: false, reason: 'maintenance', profile: p, maintenance_msg: set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }
+    }
     if (p.maintenance) {
       return { allowed: false, reason: 'maintenance', profile: p, maintenance_msg: p.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }
     }
@@ -153,7 +154,6 @@ export async function getEffectiveOwnerId(): Promise<string> {
   return user.id
 }
 
-// ⭐ BADLA - Role bhi 2 minute yaad rakho
 export async function getMyRole(supabase: any) {
   const yaad = yaadPadho('role_yaad')
   if (yaad) return yaad
@@ -165,8 +165,11 @@ export async function getMyRole(supabase: any) {
 async function getMyRoleAsli(supabase: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { role: 'guest', email: '', name: '', shopIds: [], userId: '' }
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', user.id).is('deleted_at', null)
+  // ⭐ BADLA - Profile aur dukaan ek saath, jawab wahi
+  const [{ data: profile }, { data: myShops }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).single(),
+    supabase.from('shops').select('id').eq('owner_id', user.id).is('deleted_at', null),
+  ])
   const myShopIds = (myShops || []).map((s: any) => s.id)
 
   if (profile?.role === 'super_admin') {
