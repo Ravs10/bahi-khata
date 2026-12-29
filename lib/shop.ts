@@ -1,6 +1,5 @@
 import { supabase } from './supabase'
 
-// ⭐ NAYA - Check ka jawab yaad rakho. 0 matlab band, har baar taaza check
 const YAAD_MS = 0
 function yaadPadho(key: string) {
   try {
@@ -18,7 +17,6 @@ export function yaadSaafKaro() {
   try { sessionStorage.removeItem('plan_yaad'); sessionStorage.removeItem('role_yaad') } catch (e) { }
 }
 
-// 👑 SUPER ADMIN GUARD - Plan Check - Trial / Block / Expired
 export async function checkPlan() {
   const impKey = typeof window !== 'undefined' ? (localStorage.getItem('impersonate_shop_id') || '') : ''
   const yaad = yaadPadho('plan_yaad')
@@ -31,7 +29,6 @@ export async function checkPlan() {
 async function checkPlanAsli() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { allowed: false }
-  // ⭐ BADLA - Profile aur maintenance ek saath, jawab wahi
   const [{ data: p }, { data: set1 }] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     supabase.from('app_settings').select('*').eq('id', 1).single(),
@@ -81,9 +78,21 @@ export function getCurrentShopName() {
   if (localStorage.getItem('impersonate_shop_name')) return localStorage.getItem('impersonate_shop_name') || 'My Shop'
   return localStorage.getItem('current_shop_name') || 'My Shop'
 }
+// ⭐ NAYA - Dukaan ki category, placeholder isi se badlega
+export function getCurrentShopType() {
+  if (typeof window === 'undefined') return 'Kirana'
+  if (localStorage.getItem('impersonate_shop_id')) return localStorage.getItem('impersonate_shop_type') || 'Kirana'
+  return localStorage.getItem('current_shop_type') || 'Kirana'
+}
 export function isImpersonating() {
   if (typeof window === 'undefined') return false
   return !!localStorage.getItem('impersonate_shop_id')
+}
+// ⭐ NAYA - Dekhne wala kaam na kare, har save se pehle ye lagao
+export function rokImpersonate(kaam = 'Ye kaam') {
+  if (!isImpersonating()) return false
+  alert(`👁️ Tum sirf dekh rahe ho.\n\n${kaam} yaha se nahi hoga, warna asli dukaan ka hisaab badal jayega.\n\nPehle upar laal patti se ← Wapas Jao dabao.`)
+  return true
 }
 export function getImpersonatedOwnerEmail() {
   if (typeof window === 'undefined') return ''
@@ -98,22 +107,30 @@ export async function saveShopToDatabase(shopId: string) {
   } catch (e) { }
 }
 
-async function applyShop(name: string, id: string) {
+async function applyShop(name: string, id: string, type?: string) {
   localStorage.setItem('current_shop_name', name)
   localStorage.setItem('current_shop_id', id)
+  if (type) localStorage.setItem('current_shop_type', type)
+  else {
+    try {
+      const { data } = await supabase.from('shops').select('shop_type').eq('id', id).single()
+      localStorage.setItem('current_shop_type', data?.shop_type || 'Kirana')
+    } catch (e) { localStorage.setItem('current_shop_type', 'Kirana') }
+  }
   yaadSaafKaro()
   await saveShopToDatabase(id)
 }
 
-export async function setCurrentShop(name: string, id: string) {
-  if (isImpersonating()) { alert('👁️ Tu Impersonate me hai - Pehle Wapas Super Admin pe Jao!'); return }
-  await applyShop(name, id)
+export async function setCurrentShop(name: string, id: string, type?: string) {
+  if (isImpersonating()) { alert('👁️ Tum Impersonate me ho - Pehle Wapas Super Admin pe Jao!'); return }
+  await applyShop(name, id, type)
   window.location.href = '/'
 }
 
 export async function clearCurrentShop() {
-  localStorage.removeItem('current_shop_id')
-  localStorage.removeItem('current_shop_name')
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith('current_shop_')).forEach(k => localStorage.removeItem(k))
+  } catch (e) { }
   yaadSaafKaro()
   await saveShopToDatabase('')
 }
@@ -124,17 +141,26 @@ export async function exitToOwnerDashboard() {
   window.location.href = my.role === 'super_admin' ? '/super-admin' : '/all-shops'
 }
 
-export function startImpersonate(shopName: string, shopId: string, ownerEmail: string) {
+export async function startImpersonate(shopName: string, shopId: string, ownerEmail: string, shopType?: string) {
   localStorage.setItem('impersonate_shop_id', shopId)
   localStorage.setItem('impersonate_shop_name', shopName)
   localStorage.setItem('impersonate_owner', ownerEmail)
+  if (shopType) localStorage.setItem('impersonate_shop_type', shopType)
+  else {
+    try {
+      const { data } = await supabase.from('shops').select('shop_type').eq('id', shopId).single()
+      localStorage.setItem('impersonate_shop_type', data?.shop_type || 'Kirana')
+    } catch (e) { localStorage.setItem('impersonate_shop_type', 'Kirana') }
+  }
   yaadSaafKaro()
   window.location.href = '/'
 }
 export function stopImpersonate() {
-  localStorage.removeItem('impersonate_shop_id')
-  localStorage.removeItem('impersonate_shop_name')
-  localStorage.removeItem('impersonate_owner')
+  try {
+    Object.keys(localStorage)
+      .filter(k => k.startsWith('impersonate_') || k.startsWith('current_shop_'))
+      .forEach(k => localStorage.removeItem(k))
+  } catch (e) { }
   yaadSaafKaro()
   window.location.href = '/super-admin'
 }
@@ -142,10 +168,12 @@ export function stopImpersonate() {
 export async function getEffectiveOwnerId(): Promise<string> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return ''
-  const impShopId = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
-  if (!impShopId) return user.id
-  const { data: shopRow } = await supabase.from('shops').select('owner_id').eq('id', impShopId).single()
-  if (shopRow?.owner_id) return shopRow.owner_id
+  // ⭐ BADLA - Manager Staff ho ya Super Admin, entry dukaan ke Owner ke naam par
+  const shopId = getCurrentShopId()
+  if (shopId) {
+    const { data: shopRow } = await supabase.from('shops').select('owner_id').eq('id', shopId).single()
+    if (shopRow?.owner_id) return shopRow.owner_id
+  }
   const impEmail = typeof window !== 'undefined' ? localStorage.getItem('impersonate_owner') || '' : ''
   if (impEmail) {
     const { data: prof } = await supabase.from('profiles').select('id').eq('email', impEmail).single()
@@ -165,24 +193,14 @@ export async function getMyRole(supabase: any) {
 async function getMyRoleAsli(supabase: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { role: 'guest', email: '', name: '', shopIds: [], userId: '' }
-  // ⭐ BADLA - Profile aur dukaan ek saath, jawab wahi
   const [{ data: profile }, { data: myShops }] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     supabase.from('shops').select('id').eq('owner_id', user.id).is('deleted_at', null),
   ])
   const myShopIds = (myShops || []).map((s: any) => s.id)
-
   if (profile?.role === 'super_admin') {
-    return {
-      role: 'super_admin',
-      email: profile?.email || user.email,
-      name: profile?.full_name || user.email,
-      shopIds: myShopIds,
-      userId: user.id,
-      savedShopId: profile?.current_shop_id || '',
-    }
+    return { role: 'super_admin', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: myShopIds, userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
-
   if (myShopIds.length > 0) {
     return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: myShopIds, userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
@@ -191,6 +209,15 @@ async function getMyRoleAsli(supabase: any) {
     return { role: members[0].role || 'manager', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [members[0].shop_id], userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
   return { role: profile?.role || 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id, savedShopId: profile?.current_shop_id || '' }
+}
+
+async function shopLagao(supabase: any, id: string) {
+  const { data: shop } = await supabase.from('shops').select('shop_name, shop_type').eq('id', id).single()
+  if (!shop) return false
+  localStorage.setItem('current_shop_name', shop.shop_name)
+  localStorage.setItem('current_shop_id', id)
+  localStorage.setItem('current_shop_type', shop.shop_type || 'Kirana')
+  return true
 }
 
 export async function fixShopForCurrentUser(supabase: any) {
@@ -204,16 +231,9 @@ export async function fixShopForCurrentUser(supabase: any) {
       return
     }
     const cur = getCurrentShopId()
-    if (cur && my.shopIds.includes(cur)) return
+    if (cur && my.shopIds.includes(cur)) { if (!localStorage.getItem('current_shop_type')) await shopLagao(supabase, cur); return }
     const saved = my.savedShopId || ''
-    if (!cur && saved && my.shopIds.includes(saved) && path === '/') {
-      const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', saved).single()
-      if (shop) {
-        localStorage.setItem('current_shop_name', shop.shop_name)
-        localStorage.setItem('current_shop_id', saved)
-      }
-      return
-    }
+    if (!cur && saved && my.shopIds.includes(saved) && path === '/') { await shopLagao(supabase, saved); return }
     if (cur) await clearCurrentShop()
     return
   }
@@ -229,42 +249,32 @@ export async function fixShopForCurrentUser(supabase: any) {
         return
       }
       const cur = getCurrentShopId()
-      if (cur && my.shopIds.includes(cur)) return
+      if (cur && my.shopIds.includes(cur)) { if (!localStorage.getItem('current_shop_type')) await shopLagao(supabase, cur); return }
       const saved = my.savedShopId || ''
-      if (saved && my.shopIds.includes(saved)) {
-        const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', saved).single()
-        if (shop) {
-          localStorage.setItem('current_shop_name', shop.shop_name)
-          localStorage.setItem('current_shop_id', saved)
-        }
-        return
-      }
+      if (saved && my.shopIds.includes(saved)) { await shopLagao(supabase, saved); return }
       if (cur) await clearCurrentShop()
       return
     }
-
     const savedId = my.savedShopId || ''
     if (savedId && my.shopIds.includes(savedId)) {
       if (getCurrentShopId() !== savedId) {
-        const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', savedId).single()
-        if (shop) {
-          localStorage.setItem('current_shop_name', shop.shop_name)
-          localStorage.setItem('current_shop_id', savedId)
+        if (await shopLagao(supabase, savedId)) {
           if (typeof window !== 'undefined' && !sessionStorage.getItem('shop_synced')) {
             sessionStorage.setItem('shop_synced', '1')
             window.location.reload()
           }
         }
-      }
+      } else if (!localStorage.getItem('current_shop_type')) await shopLagao(supabase, savedId)
       return
     }
     const curId = getCurrentShopId()
     if (curId && my.shopIds.includes(curId)) {
+      if (!localStorage.getItem('current_shop_type')) await shopLagao(supabase, curId)
       if (savedId !== curId) await saveShopToDatabase(curId)
       return
     }
-    const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
-    if (shop) await applyShop(shop.shop_name, my.shopIds[0])
+    const { data: shop } = await supabase.from('shops').select('shop_name, shop_type').eq('id', my.shopIds[0]).single()
+    if (shop) await applyShop(shop.shop_name, my.shopIds[0], shop.shop_type)
     return
   }
 
@@ -273,10 +283,11 @@ export async function fixShopForCurrentUser(supabase: any) {
     return
   }
   if (getCurrentShopId() !== my.shopIds[0]) {
-    const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', my.shopIds[0]).single()
-    if (shop) await applyShop(shop.shop_name, my.shopIds[0])
-  } else if (my.savedShopId !== my.shopIds[0]) {
-    await saveShopToDatabase(my.shopIds[0])
+    const { data: shop } = await supabase.from('shops').select('shop_name, shop_type').eq('id', my.shopIds[0]).single()
+    if (shop) await applyShop(shop.shop_name, my.shopIds[0], shop.shop_type)
+  } else {
+    if (!localStorage.getItem('current_shop_type')) await shopLagao(supabase, my.shopIds[0])
+    if (my.savedShopId !== my.shopIds[0]) await saveShopToDatabase(my.shopIds[0])
   }
 }
 
@@ -285,18 +296,10 @@ export async function landingPathAfterLogin(): Promise<string> {
     yaadSaafKaro()
     if (isImpersonating()) return '/'
     const my: any = await getMyRole(supabase)
-    if (my.role === 'super_admin') {
-      await clearCurrentShop()
-      return '/super-admin'
-    }
-    if (my.role === 'owner' && my.shopIds.length > 1) {
-      await clearCurrentShop()
-      return '/all-shops'
-    }
+    if (my.role === 'super_admin') { await clearCurrentShop(); return '/super-admin' }
+    if (my.role === 'owner' && my.shopIds.length > 1) { await clearCurrentShop(); return '/all-shops' }
     return '/'
-  } catch (e) {
-    return '/'
-  }
+  } catch (e) { return '/' }
 }
 
 export function ownerDisplayName(name?: string, email?: string) {
