@@ -43,26 +43,40 @@ export default function Ledger() {
   }
   useEffect(() => { load() }, [])
 
-  function isUpiBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && (r.note || '').toLowerCase().includes('upi') }
-  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('bill') && !(r.note || '').toLowerCase().includes('upi') }
+  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
+  // Pehle Cash+UPI ka cash hissa UPI me gin jata tha.
+  function isUpiBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().startsWith('upi bill') }
+  function isCashBill(r: any) { return r.type === 'jama' && (r.note || '').toLowerCase().includes('cash bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && (r.note || '').toLowerCase().includes('bill') }
   function isBill(r: any) { return isCashBill(r) || isUpiBill(r) || isCreditBill(r) }
   function isUpiJama(r: any) { return String(r.note || '').startsWith('UPI Jama') }
   function isReturnCancel(r: any) { const n = String(r.note || ''); return n.startsWith('Return') || n.startsWith('Cancel') }
   function isProtected(r: any) { return isBill(r) || isUpiJama(r) || isReturnCancel(r) }
+  // ⭐ NAYA - UPI se kitna khareeda, sirf dikhane ke liye. Baki wala hisaab alag hai.
+  function upiKhareed(rows: any[]) {
+    const aaya = rows.filter((x: any) => isUpiBill(x) || isUpiJama(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const ulta = rows.filter((x: any) => String(x.note || '').toLowerCase().startsWith('cancel upi')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    return aaya - ulta
+  }
 
   function balance(customerId: string) {
     const rows = ledger.filter((x: any) => x.customer_id === customerId)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
     const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const cashSales = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const upiSales = rows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const upiSales = upiKhareed(rows)
     return { udhaar, jama, cashSales, upiSales, paidSales: cashSales + upiSales, baki: udhaar - jama, rows }
   }
 
   function noteTheekHai(note: string) {
-    if ((note || '').toLowerCase().includes('bill')) {
+    const n = (note || '').trim().toLowerCase()
+    if (n.includes('bill')) {
       alert('⚠️ Note me "bill" shabd mat likho.\n\nApp bill wali line ko bikri maan leta hai, isse Profit galat ho jayega. "Maal diya" ya "Paisa mila" jaisa kuch likh do.')
+      return false
+    }
+    // ⭐ NAYA - Ye shabd app khud likhta hai, haath se likhe toh hisaab bigdega
+    if (n.startsWith('upi jama') || n.startsWith('return') || n.startsWith('cancel')) {
+      alert('⚠️ Note ki shuruaat me "UPI Jama", "Return" ya "Cancel" mat likho.\n\nYe shabd app khud likhta hai, haath se likha toh Cash Milan aur Profit galat ho jayega. UPI se paisa aaya hai toh sirf "UPI" likh do.')
       return false
     }
     return true
@@ -221,7 +235,7 @@ export default function Ledger() {
       <div className="top-stats">
         <div style={{ background: 'linear-gradient(135deg,#dc2626,#b91c1c)', color: '#fff', padding: 16, borderRadius: 14 }}><small style={{ opacity: 0.9 }}>Kul Lena Hai</small><h2 style={{ margin: '4px 0 0', fontSize: 28 }}>₹{totalBaki.toLocaleString('en-IN')}</h2><small style={{ opacity: 0.8 }}>{pendingCount} graahak pending • Advance ₹{totalAdvance.toLocaleString('en-IN')} ({advanceCount})</small></div>
         <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Kul Udhaar Diya</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#dc2626' }}>₹{totalUdhaar.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Graahako ki Cash bikri ₹{totalCashSales.toLocaleString('en-IN')} • UPI ₹{totalUpiSales.toLocaleString('en-IN')} (baki me nahi)</small></div>
-        <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Kul Jama Aaya (Purana Udhaar)</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#16a34a' }}>₹{totalJama.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash aur UPI bill isme nahi gine</small></div>
+        <div style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>Kul Jama Aaya (Purana Udhaar)</small><h2 style={{ margin: '4px 0 0', fontSize: 28, color: '#16a34a' }}>₹{totalJama.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash bill isme nahi gina, UPI Jama isme hai</small></div>
       </div>
 
       {pendingCount > 0 && (
@@ -279,7 +293,7 @@ export default function Ledger() {
                 <button onClick={doJama} disabled={busy} style={{ background: '#16a34a', color: '#fff', padding: '12px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳' : '✅ Receive'}</button>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 6 }}>
-                <input className="input" placeholder="Note (optional) - Ex: Cash at Shop" value={jamaNote} onChange={e => setJamaNote(e.target.value)} />
+                <input className="input" placeholder="Note (optional) - UPI se aaya toh UPI likho" value={jamaNote} onChange={e => setJamaNote(e.target.value)} />
                 <input className="input" type="date" value={jamaDate} max={aajIST()} onChange={e => setJamaDate(e.target.value)} />
               </div>
               <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
@@ -320,6 +334,9 @@ export default function Ledger() {
                 const upi = isUpiBill(r)
                 const cred = isCreditBill(r)
                 const bill = isProtected(r)
+                const n = String(r.note || '')
+                // ⭐ BADLA - Return aur Cancel par sahi naam
+                const naam = n.startsWith('Return') ? '↩️ Return' : n.startsWith('Cancel') ? '🚫 Cancel' : cash ? '💵 Cash Sale' : upi ? '📱 UPI Sale' : cred ? '🔴 Credit Sale' : isUpiJama(r) ? '📷 UPI Jama' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'
                 return (
                   <div key={r.id} style={{ background: cash || upi ? '#f0fdf4' : r.type === 'udhaar' ? '#fef2f2' : '#f0fdf4', borderLeft: `4px solid ${upi ? '#0284c7' : cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#16a34a'}`, padding: '10px 8px', borderRadius: 8, marginBottom: 6 }}>
                     {editingId === r.id ? (
@@ -335,7 +352,7 @@ export default function Ledger() {
                     ) : (
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <div style={{ fontSize: 13, minWidth: 0 }}>
-                          <b>{cash ? '💵 Cash Sale' : upi ? '📱 UPI Sale' : cred ? '🔴 Credit Sale' : isUpiJama(r) ? '📷 UPI Jama' : r.type === 'udhaar' ? '🔴 Credit' : '🟢 Received (Old Due)'}</b>
+                          <b>{naam}</b>
                           <br /><small style={{ color: '#64748b' }}>{dikhaoTime(r.created_at)}</small>
                           <br /><small style={{ color: '#334155' }}>{r.note || ''}</small>
                           {bill && <><br /><small style={{ color: '#94a3b8' }}>🧾 Bill wali line, sudhar Billing se hoga</small></>}
@@ -374,15 +391,15 @@ export default function Ledger() {
           <h2 style={{ margin: '0 0 4px' }}>📖 Credit Ledger - Complete User Guide</h2>
           <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Kis graahak se kitna lena hai, ye yaha hai.</p>
 
-          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Baki = Udhaar - Jama.</b> Cash aur UPI se becha maal baki me nahi aata, kyunki paisa mil chuka hai. Wo alag dikhta hai.</div></div>
+          <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Baki = Udhaar - Jama.</b> Cash aur UPI se becha maal baki me nahi aata, kyunki paisa mil chuka hai. Wo alag dikhta hai. Cash+UPI wale bill ka cash hissa Cash me aur UPI hissa UPI me gina jayega.</div></div>
           <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar laal dabba <b>kul lena hai</b> batata hai. Kisi ka advance pada hai toh wo alag likha aayega, lene wale me se ghata nahi hoga, kyunki wo dusre graahak ka paisa hai.</div></div>
           <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Graahak ke dabbe par <b>tap</b> karo, uska poora hisaab khul jayega. Sabse zyada baki wala sabse upar rehta hai. Naam ya phone se dhoondh bhi sakte ho.</div></div>
-          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🟢 Paisa aaya</b> toh rakam likh ke <b>✅ Receive</b> dabao. Neeche pehle hi dikh jayega jama ke baad baki kitna bachega. Poora baki aaya hai toh <b>Full</b> wala button dabaa do.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🟢 Paisa aaya</b> toh rakam likh ke <b>✅ Receive</b> dabao. Neeche pehle hi dikh jayega jama ke baad baki kitna bachega. Poora baki aaya hai toh <b>Full</b> wala button dabaa do. UPI se aaya hai toh note me <b>UPI</b> likh do, warna Cash Milan me galla zyada dikhega.</div></div>
           <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Baki se zyada paisa aa gaya toh app pehle poochhega, kyunki bacha hua <b>advance</b> ban jayega. Advance neele rang me dikhega aur agle udhaar me apne aap kat jayega.</div></div>
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📅 Tareekh</b> aaj ki apne aap aayegi. Paisa kal mila tha aur aaj daal rahe ho toh kal ki tareekh chuno, warna Cash Milan aur Profit ka mahina bigdega.</div></div>
           <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ Add Udhaar</b> sirf tab use karo jab bina bill ke udhaar diya ho, jaise purana baki chadhana hai. Maal becha hai toh <b>Billing se bill kaato</b>, udhaar apne aap jud jayega, stock bhi ghatega aur bikri bhi gini jayegi. Yaha haath se dala udhaar bikri me nahi gina jata.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Note me <b>"bill"</b> shabd mat likho. App bill wali line ko bikri maan leta hai, isliye wo rok dega. "Maal diya" likh do.</div></div>
-          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche <b>📜 History</b> me har line dikhegi. Upar ke button se sirf Cash, sirf UPI, sirf Udhaar ya sirf Jama dekh sakte ho. QR se aaya paisa <b>📷 UPI Jama</b> likha aayega aur UPI wale button me milega.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Note me <b>"bill"</b> shabd mat likho, aur shuruaat me <b>"UPI Jama", "Return" ya "Cancel"</b> bhi mat likho. Ye shabd app khud likhta hai, isliye wo rok dega. "Maal diya" ya sirf "UPI" likh do.</div></div>
+          <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche <b>📜 History</b> me har line dikhegi. Upar ke button se sirf Cash, sirf UPI, sirf Udhaar ya sirf Jama dekh sakte ho. QR se aaya paisa <b>📷 UPI Jama</b> likha aayega aur UPI wale button me milega. Maal wapas aaya toh <b>↩️ Return</b> aur bill kata toh <b>🚫 Cancel</b> likha aayega.</div></div>
           <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Haath se daali line <b>✏️ edit</b> aur <b>🗑️ delete</b> ho sakti hai. <b>Bill wali line nahi hogi</b>, us par button hi nahi hai. <b>UPI Jama, Return aur Cancel wali line bhi yaha se nahi badlegi.</b> Bill galat kata hai ya maal wapas aaya hai toh Billing page se karo, waha stock bhi theek hoga.</div></div>
           <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬</b> dabane se graahak ko WhatsApp par baki ka message taiyaar milega. <b>📞</b> se seedha call lagegi. Baki nahi hai toh app reminder bhejne se rok dega.</div></div>
 
