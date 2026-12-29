@@ -2,8 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { checkFeature } from '../../lib/shop'
-// ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
-import { istMonth } from '../../lib/ist'
+import { istMonth, prevMonthOf } from '../../lib/ist'
 
 export default function ShopProfitGraph() {
   const [shops, setShops] = useState<any[]>([])
@@ -11,15 +10,13 @@ export default function ShopProfitGraph() {
   const [expenses, setExpenses] = useState<any[]>([])
   const [products, setProducts] = useState<any[]>([])
   const [valuations, setValuations] = useState<any[]>([])
+  const [soldCost, setSoldCost] = useState<any>({})
   const [monthsBack, setMonthsBack] = useState(6)
-  // ⭐ NAYA - Band Screen ke liye
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [showGuide, setShowGuide] = useState(false)
 
   async function load() {
-    // ⭐ LEVEL 3 - Maintenance + Profit Feature Check - URL se ghusne pe bhi band
-    // ⭐ Band hai toh sirf Band wali screen, page nahi dikhega
     const chk: any = await checkFeature('profit')
     if (!chk.allowed) {
       if (chk.reason === 'maintenance') { setBlocked({ title: '🛠️ Maintenance Mode', msg: chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }); setChecking(false); return }
@@ -35,20 +32,42 @@ export default function ShopProfitGraph() {
     const shopIds = (s || []).map((x: any) => x.id)
     const { data: l } = await supabase.from('ledger').select('*').eq('owner_id', user.id)
     const { data: e } = await supabase.from('expenses').select('*').eq('owner_id', user.id)
-    // ⭐ NAYA - Pada maal bhi lao, bina iske munafa Profit page se nahi milta tha
     const { data: p } = shopIds.length ? await supabase.from('products').select('*').in('shop_id', shopIds) : { data: [] }
     const { data: v } = shopIds.length ? await supabase.from('stock_valuations').select('*').in('shop_id', shopIds) : { data: [] }
     setShops(s || []); setLedger(l || []); setExpenses(e || []); setProducts(p || []); setValuations(v || [])
+
+    // ⭐ NAYA - Biki hui cheez ki laagat, pehle mahine ke munafe ke liye
+    try {
+      const buyMap: any = {}
+      ;(p || []).forEach((x: any) => { buyMap[x.id] = Number(x.buy_price || 0) })
+      const { data: sal } = shopIds.length ? await supabase.from('sales').select('id, shop_id, created_at').in('shop_id', shopIds) : { data: [] }
+      if (sal && sal.length) {
+        const saleInfo: any = {}
+        sal.forEach((x: any) => { saleInfo[x.id] = { shop: x.shop_id, month: istMonth(x.created_at) } })
+        const { data: items } = await supabase.from('sale_items').select('*').in('sale_id', sal.map((x: any) => x.id))
+        const byKey: any = {}
+        ;(items || []).forEach((it: any) => {
+          const info = saleInfo[it.sale_id]
+          if (!info) return
+          const key = `${info.shop}|${info.month}`
+          byKey[key] = (byKey[key] || 0) + Number(it.qty || 0) * (Number(it.cost_price) || buyMap[it.product_id] || 0)
+        })
+        setSoldCost(byKey)
+      }
+    } catch (err) { }
   }
   useEffect(() => { load() }, [])
 
   const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
   function isUlta(r: any) { const n = noteOf(r); return n.startsWith('cancel') || n.startsWith('return') }
   function isBill(r: any) { return !isUlta(r) && noteOf(r).includes('bill') }
-  function isCashBill(r: any) { return r.type === 'jama' && isBill(r) }
+  // ⭐ BADLA - Cash Bill wala hi cash hai
+  function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') && !isUlta(r) }
+  function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
+  const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
+  const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
 
-  // ⭐ BADLA - Mahina Bharat ke time par, aur 31 tareekh par mahina fislega nahi
   function getMonths() {
     const arr = []
     const nowKey = istMonth(new Date())
@@ -67,25 +86,31 @@ export default function ShopProfitGraph() {
 
   const colors = ['#16a34a', '#0284c7', '#7c3aed', '#ea580c', '#dc2626', '#eab308']
   const perShopMonth = shops.map((s: any, si: number) => {
-    // ⭐ NAYA - Is mahine ka bacha maal stock se, kharid daam par
-    const abhiStockValue = products.filter((p: any) => p.shop_id === s.id)
-      .reduce((a: number, p: any) => a + Number(p.stock || 0) * Number(p.buy_price || 0), 0)
+    const abhiStockValue = Math.round(products.filter((p: any) => p.shop_id === s.id)
+      .reduce((a: number, p: any) => a + Number(p.stock || 0) * Number(p.buy_price || 0), 0))
     const rows = months.map((m: any) => {
       const mLedger = ledger.filter((x: any) => x.shop_id === s.id && x.created_at && istMonth(x.created_at) === m.key)
       const cash = mLedger.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+      const upi = mLedger.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const cred = mLedger.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-      // ⭐ NAYA - Cancel aur Return bikri se ghatenge
       const cancelCredit = mLedger.filter((x: any) => noteOf(x).startsWith('cancel jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const returnCredit = mLedger.filter((x: any) => noteOf(x).startsWith('return jama')).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const ultaCash = mLedger.filter((x: any) => isUlta(x) && Number(x.amount) < 0).reduce((a: number, b: any) => a + Number(b.amount), 0)
-      const sale = cash + cred - cancelCredit - returnCredit + ultaCash
-      const exp = expenses.filter((x: any) => x.shop_id === s.id && x.created_at && istMonth(x.created_at) === m.key).reduce((a: number, b: any) => a + Number(b.amount), 0)
-      // ⭐ NAYA - Munafa Profit page wala: Sale - Kharcha + Bacha Maal - Shuruaat Ka Maal
+      const sale = cash + upi + cred - cancelCredit - returnCredit + ultaCash
+      const mExp = expenses.filter((x: any) => x.shop_id === s.id && x.created_at && istMonth(x.created_at) === m.key)
+      const purchase = mExp.filter((x: any) => isPurchase(x.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+      // ⭐ BADLA - Ghar ke liye nikala paisa munafe me nahi katega
+      const exp = mExp.filter((x: any) => !isPurchase(x.category) && !isDrawing(x.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
       const val = valuations.find((v: any) => v.shop_id === s.id && v.month === m.key)
-      const opening = Number(val?.opening_stock || 0)
+      const prevVal = valuations.find((v: any) => v.shop_id === s.id && v.month === prevMonthOf(m.key))
+      const opening = prevVal ? Number(prevVal.closing_stock) || 0 : Number(val?.opening_stock || 0)
       const closing = m.key === thisMonthKey ? abhiStockValue : Number(val?.closing_stock || 0)
       const stockPakka = m.key === thisMonthKey || !!val
-      const profit = sale - exp + closing - opening
+      // ⭐ BADLA - Pehle mahine Shuruaat ka Stock 0 hota hai, laagat biki cheez se.
+      // Warna pada maal poora munafa ban jata tha.
+      const pehlaMahina = !prevVal && opening === 0
+      const cogs = pehlaMahina ? Math.round(soldCost[`${s.id}|${m.key}`] || 0) : opening + purchase - closing
+      const profit = sale - cogs - exp
       return { ...m, sale, exp, profit, cash, cred, opening, closing, stockPakka }
     })
     const totalSale = rows.reduce((a: number, b: any) => a + b.sale, 0)
@@ -107,8 +132,8 @@ export default function ShopProfitGraph() {
   }, perShopMonth[0])
 
   function shareGraph() {
-    const lines = perShopMonth.map((s: any) => `🏪 ${s.shop_name}\nTotal Sale: ₹${s.totalSale.toLocaleString('en-IN')} | Profit: ₹${s.totalProfit.toLocaleString('en-IN')} | Best: ${s.bestMonth?.label} (₹${Number(s.bestMonth?.sale || 0).toLocaleString('en-IN')})`).join('\n\n')
-    const msg = `📊 *SHOP-WISE PROFIT GRAPH*\nLast ${monthsBack} Months\n----------------------\n${lines}\n----------------------\n*TOTAL Sale: ₹${totalAllSale.toLocaleString('en-IN')} | Profit: ₹${totalAllProfit.toLocaleString('en-IN')}*\n\nThank You 🙏`
+    const lines = perShopMonth.map((s: any) => `🏪 ${s.shop_name}\nTotal Sale: ₹${s.totalSale.toLocaleString('en-IN')} | Profit: ₹${Math.round(s.totalProfit).toLocaleString('en-IN')} | Best: ${s.bestMonth?.label} (₹${Number(s.bestMonth?.sale || 0).toLocaleString('en-IN')})`).join('\n\n')
+    const msg = `📊 *SHOP-WISE PROFIT GRAPH*\nLast ${monthsBack} Months\n----------------------\n${lines}\n----------------------\n*TOTAL Sale: ₹${totalAllSale.toLocaleString('en-IN')} | Profit: ₹${Math.round(totalAllProfit).toLocaleString('en-IN')}*\n\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
@@ -118,7 +143,6 @@ export default function ShopProfitGraph() {
     window.location.href = '/'
   }
 
-  // ⭐ Check pura hone tak page mat dikhao
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
@@ -127,7 +151,6 @@ export default function ShopProfitGraph() {
     )
   }
 
-  // ⭐ Band hai toh sirf ye screen, page bilkul nahi
   if (blocked) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -167,7 +190,7 @@ export default function ShopProfitGraph() {
         <div style={{ background: 'linear-gradient(135deg,#16a34a,#15803d)', color: '#fff', padding: 18, borderRadius: 16, marginTop: 14 }}>
           <small style={{ opacity: 0.9 }}>🏆 IS MAHINE KA WINNER + TOTAL</small>
           <h2 style={{ margin: '6px 0 2px' }}>🏪 {thisMonthWinner?.shop_name} - Is Mahine ₹{Number(thisMonthWinner?.rows.find((r: any) => r.key === thisMonthKey)?.sale || 0).toLocaleString('en-IN')} Sale</h2>
-          <p style={{ margin: 0, fontSize: 13, opacity: 0.9 }}>Total - {monthsBack} Mahine me Sab Dukaan Milake Sale ₹{totalAllSale.toLocaleString('en-IN')} • Profit ₹{totalAllProfit.toLocaleString('en-IN')} • Best Dukaan: {perShopMonth[0]?.shop_name} (₹{perShopMonth[0]?.totalSale.toLocaleString('en-IN')})</p>
+          <p style={{ margin: 0, fontSize: 13, opacity: 0.9 }}>Total - {monthsBack} Mahine me Sab Dukaan Milake Sale ₹{totalAllSale.toLocaleString('en-IN')} • Profit ₹{Math.round(totalAllProfit).toLocaleString('en-IN')} • Best Dukaan: {perShopMonth[0]?.shop_name} (₹{perShopMonth[0]?.totalSale.toLocaleString('en-IN')})</p>
         </div>
       )}
 
@@ -232,7 +255,7 @@ export default function ShopProfitGraph() {
 
           <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar se <b>3, 6 ya 12 mahine</b> chuno. Mahina India ke time se gina jata hai.</div></div>
           <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Lamba bar matlab zyada bikri.</b> Har dukaan ka apna rang hai, upar rang ke saath naam likha hai.</div></div>
-          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Bar ke saamne <b>Profit</b> likha hai. Ye Profit page wala hi hisaab hai: bikri, kharcha ghata ke, aur <b>pada maal</b> jod ghata ke. Isliye maal kharidne wale mahine me ghata nahi dikhega.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Bar ke saamne <b>Profit</b> likha hai. Ye Profit page wala hi hisaab hai: bikri, laagat aur kharcha. <b>Ghar ke liye nikala paisa</b> munafe me nahi kat-ta. Pehle mahine me laagat biki hui cheez ke kharid daam se nikalti hai.</div></div>
           <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Profit ke peeche <b>*</b> hai toh us mahine ka pada maal save nahi hai, munafa andaza hai. Profit page par wo mahina khol doge toh save ho jayega.</div></div>
           <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar hare dabbe me <b>is mahine ka winner</b> hai, sabse zyada bikri wali dukaan. Neeche har dukaan ka <b>Best Month</b> bhi likha hai.</div></div>
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Open Shop</b> dabane se wo dukaan khul jayegi. <b>💬 Share Graph</b> se hisaab WhatsApp par jayega.</div></div>
