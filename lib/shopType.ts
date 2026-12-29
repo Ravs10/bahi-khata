@@ -1,4 +1,4 @@
-import { getCurrentShopType } from './shop'
+import { getCurrentShopType, getCurrentShopName } from './shop'
 
 const DATA: any = {
   'Kirana': { item: 'Aata 5kg', item2: 'Daal 1kg', customer: 'Ramesh Bhaiya', unit: 'kg', search: 'Aata, Daal, Chawal', offer: 'Diwali par sab saaman par 10% chhoot' },
@@ -14,7 +14,6 @@ const DATA: any = {
 
 function pehchano(type: string) {
   const t = String(type || '').trim().toLowerCase()
-  if (!t) return 'Kirana'
   if (t.includes('medical') || t.includes('pharma') || t.includes('dawai')) return 'Medical'
   if (t.includes('kapda') || t.includes('cloth') || t.includes('garment')) return 'Kapda / Cloth'
   if (t.includes('mobile') || t.includes('phone')) return 'Mobile'
@@ -23,11 +22,17 @@ function pehchano(type: string) {
   if (t.includes('bakery') || t.includes('cake')) return 'Bakery'
   if (t.includes('general')) return 'General Store'
   if (t.includes('kirana') || t.includes('grocery')) return 'Kirana'
-  return 'Other'
+  return ''
 }
 
 export function shopTypeData(type?: string) {
-  return DATA[pehchano(type || getCurrentShopType())]
+  const category = pehchano(type || getCurrentShopType())
+  // ⭐ Category Kirana aaye par dukaan ke naam me kuch aur ho, toh naam wala lo
+  if (!category || category === 'Kirana') {
+    const naamWali = pehchano(getCurrentShopName())
+    if (naamWali && naamWali !== 'Kirana') return DATA[naamWali]
+  }
+  return DATA[category || 'Kirana']
 }
 export function itemExample() { return shopTypeData().item }
 export function customerExample() { return shopTypeData().customer }
