@@ -59,8 +59,6 @@ export default function AllShops() {
   const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
   function isUlta(r: any) { const n = noteOf(r); return n.startsWith('cancel') || n.startsWith('return') }
   function isBill(r: any) { return !isUlta(r) && noteOf(r).includes('bill') }
-  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
-  // Pehle Cash+UPI ka cash hissa yaha UPI me gin jata tha.
   function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
   function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
@@ -98,7 +96,6 @@ export default function AllShops() {
     const ultaCash = sum(shopLedger.filter((x: any) => isUlta(x) && Number(x.amount) < 0))
     const cashInHand = cashSales + oldCash + ultaCash
     const totalExpense = sum(shopExpenses)
-    // ⭐ NAYA - Ghar ke liye nikala paisa munafe me nahi katega
     const profitExpense = sum(shopExpenses.filter((x: any) => !isDrawing(x.category)))
     const stockValue = shopProducts.reduce((a: number, b: any) => a + Number(b.price) * Number(b.stock), 0)
     const stockBuyValue = shopProducts.reduce((a: number, b: any) => a + Number(b.buy_price || 0) * Number(b.stock), 0)
@@ -168,7 +165,8 @@ export default function AllShops() {
     const msg = `👑 *${ownerDashboardTitle(ownerName, ownerEmail).toUpperCase()} - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ${rs(total.sales)} | Paise Aaye: ${rs(paiseAaye)} | Kharcha: ${rs(total.expense)} | Pending: ${rs(total.pending)} | Supplier Dena: ${rs(total.supplierDue)}${total.profit === null ? '' : ` | Profit: ${rs(total.profit)}`} | Cash In Hand: ${rs(total.cashInHand)}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
-  async function goToShop(shopName: string, shopId: string) { setBusy('enter-' + shopId); await setCurrentShop(shopName, shopId) }
+  // ⭐ BADLA - Category bhi saath bhejo, placeholder usi se badlega
+  async function goToShop(s: any) { setBusy('enter-' + s.id); await setCurrentShop(s.shop_name, s.id, s.shop_type || 'Kirana') }
   async function doBackup(s: any) {
     setMenuId(''); setBusy('backup-' + s.id)
     try { const b: any = await downloadShopBackup(s.id); alert(`💾 ${s.shop_name} ka backup utar gaya\n\nProducts: ${b.products.length} | Customers: ${b.customers.length} | Ledger: ${b.ledger.length}\n\nFile sambhal kar rakho, isi se dukaan wapas khadi hogi.`) }
@@ -237,7 +235,7 @@ export default function AllShops() {
   const guide: [string, string[]][] = [
     ['👑 Apni Jagah Aur Dukaan', [
       'Login karte hi tum yahi aaoge, kisi dukaan ke andar nahi. Upar header me tumhara naam dikhega, dukaan ka nahi.',
-      '🚪 Enter Shop dabao tabhi us dukaan ke andar jaoge. Wahan upar wapas aane wala button milega, dabate hi yaha aa jaoge.',
+      '🚪 Enter Shop dabao tabhi us dukaan ke andar jaoge. Category bhi saath jayegi, isliye andar placeholder usi dukaan ke hisaab ke aayenge, Medical me Paracetamol aur Hardware me Keel. Wahan upar wapas aane wala button milega.',
       'Ek dukaan wale owner aur staff ko ye page nahi milta, woh seedha apni dukaan me jaate hai.',
     ]],
     ['📊 Haal Kaise Padhe', [
@@ -259,8 +257,7 @@ export default function AllShops() {
     ]],
   ]
   let guideNo = 0
-
-  return (
+    return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, paddingBottom: 96, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
       <style>{`
         * { box-sizing:border-box; }
@@ -456,7 +453,7 @@ export default function AllShops() {
               <small style={{ color: '#64748b' }}>{s.productCount} Products • {s.customerCount} Customers • {s.bills} Bills • Stock Value {rs(s.stockValue)} {s.lowCount > 0 && `• 🔴 ${s.lowCount} Low Stock`}</small>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', position: 'relative' }}>
-              <button onClick={() => goToShop(s.shop_name, s.id)} disabled={busy === 'enter-' + s.id} className="btn" style={{ background: '#0f172a', color: '#fff', padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
+              <button onClick={() => goToShop(s)} disabled={busy === 'enter-' + s.id} className="btn" style={{ background: '#0f172a', color: '#fff', padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
                 {busy === 'enter-' + s.id ? <><span className="spin">⏳</span> Khul raha hai</> : '🚪 Enter Shop →'}
               </button>
               <button onClick={() => setMenuId(menuId === s.id ? '' : s.id)} className="dots" style={{ background: '#f1f5f9', color: '#0f172a', width: 40, height: 40, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 18, lineHeight: 1 }}>⋮</button>
@@ -495,7 +492,7 @@ export default function AllShops() {
             <div key={s.id} className="trash-card" style={{ background: 'linear-gradient(135deg,#fff,#fef2f2)', border: '1px dashed #fca5a5', padding: 14, borderRadius: 14, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div style={{ minWidth: 0 }}>
                 <b style={{ fontSize: 16, color: '#991b1b' }}>🗑️ {s.shop_name}</b><br />
-                <small style={{ color: '#64748b' }}>{s.shop_type} • {s.address || s.phone || ''}{s.deleted_at ? ` • Trash me gaya ${new Date(s.deleted_at).toLocaleDateString('en-IN')}` : ''}</small>
+                <small style={{ color: '#64748b' }}>{s.shop_type} • {s.address || s.phone || ''}{s.deleted_at ? ` • Trash me gaya ${new Date(s.deleted_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}</small>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button onClick={() => doBackup(s)} disabled={busy === 'backup-' + s.id} className="btn" style={{ background: '#f0fdf4', color: '#166534', padding: '10px 14px', borderRadius: 10, border: '1px solid #bbf7d0', fontWeight: 'bold' }}>{busy === 'backup-' + s.id ? '⏳' : '⬇️ Backup'}</button>
