@@ -116,14 +116,14 @@ export default function huBilling() {
     } catch (e) { }
   }, [lastBill, cancelled])
 
-  // ⭐ BADLA - Cash aur UPI alag alag, pehle UPI bhi Cash me gin jaati thi
+  // ⭐ Cash aur UPI bills ko note ke exact prefix/pattern se alag pehchano
   function isUpiBill(r: any) {
     const n = (r.note || '').toLowerCase()
-    return r.type === 'jama' && n.includes('bill') && n.includes('upi')
+    return r.type === 'jama' && n.startsWith('upi bill')
   }
   function isCashBill(r: any) {
     const n = (r.note || '').toLowerCase()
-    return r.type === 'jama' && n.includes('bill') && !n.includes('upi')
+    return r.type === 'jama' && n.includes('cash bill')
   }
   function isPaidBill(r: any) { return isCashBill(r) || isUpiBill(r) }
   function isCreditBill(r: any) {
