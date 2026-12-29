@@ -2,8 +2,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId } from '../../lib/shop'
+import { shopTypeData } from '../../lib/shopType'
 
 export default function Customers() {
+  const [ex, setEx] = useState<any>(shopTypeData())
   const [customers, setCustomers] = useState<any[]>([])
   const [ledger, setLedger] = useState<any[]>([])
   const [name, setName] = useState('')
@@ -35,6 +37,17 @@ export default function Customers() {
   async function load() {
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
+    if (shopId) {
+      const { data: dukaan } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
+      if (dukaan) {
+        setEx({ ...shopTypeData(dukaan.shop_type, dukaan.shop_name) })
+        setShopName(dukaan.shop_name || getCurrentShopName())
+        try {
+          localStorage.setItem('current_shop_name', dukaan.shop_name || '')
+          localStorage.setItem('current_shop_type', dukaan.shop_type || 'Kirana')
+        } catch (e) { }
+      }
+    }
     const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     const { data: l } = await supabase.from('ledger').select('*').eq('shop_id', shopId).order('created_at', { ascending: false })
     setCustomers(c || []); setLedger(l || [])
@@ -42,7 +55,6 @@ export default function Customers() {
   useEffect(() => { load() }, [])
 
   const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
-  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi
   function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
   function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') }
   function isCreditBill(r: any) {
@@ -50,7 +62,6 @@ export default function Customers() {
     return r.type === 'udhaar' && n.includes('bill') && !n.startsWith('cancel') && !n.startsWith('return')
   }
   function isBill(r: any) { return isCashBill(r) || isUpiBill(r) || isCreditBill(r) }
-  // ⭐ NAYA - Cash+UPI ka cash hissa kharid me dobara nahi ginega
   const isPartial = (r: any) => isCashBill(r) && noteOf(r).includes('(partial)')
 
   function balance(cid: string) {
@@ -199,6 +210,7 @@ export default function Customers() {
   const withPhoneCount = enriched.filter((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10).length === 10).length
 
   const OFFER_TEMPLATES = [
+    { label: '🏪 Dukaan Ka Offer', text: ex.offer },
     { label: '🎉 Diwali Offer', text: 'Diwali ki shubhkamnaye! 🪔\nAaj se Diwali tak sab saaman par *10% chhoot*.\nJaldi aaiye, stock seemit hai!' },
     { label: '🎨 Holi Offer', text: 'Holi ki shubhkamnaye! 🎨\nRang, gulaal aur mithaas par *khaas chhoot*.\nAaj hi le jaiye!' },
     { label: '📦 Naya Maal Aaya', text: 'Dukaan par *naya maal* aa gaya hai! 📦\nTaza stock, sahi daam.\nEk baar ho jaiye.' },
@@ -260,9 +272,8 @@ export default function Customers() {
   const recordFirst = recordRows.length ? recordRows[recordRows.length - 1]?.created_at : null
   const tareekh = (d: string) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
   const samay = (d: string) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })
-
-  return (
-    <div className="page-wrap">
+    return (
+    <div className="page-wrap" key={ex.customer + shopName}>
       <style>{`
         * { box-sizing: border-box; }
         body { margin:0; background:#eef2f7; overflow-x:hidden; }
@@ -350,7 +361,7 @@ export default function Customers() {
             <textarea
               className="input"
               rows={5}
-              placeholder={'Offer likho...\nEx: Aaj sab saaman par 10% chhoot!'}
+              placeholder={'Offer likho...\nEx: ' + ex.offer}
               value={offerText}
               onChange={e => setOfferText(e.target.value)}
               style={{ resize: 'vertical', lineHeight: 1.6 }}
@@ -482,7 +493,7 @@ export default function Customers() {
           </div>
           {showAdd && (
             <div className="slide-up" style={{ display: 'grid', gap: 10 }}>
-              <input className="input" placeholder="Customer Name - Ex: Ramesh" value={name} onChange={e => setName(e.target.value)} />
+              <input key={ex.customer} className="input" placeholder={`Customer Name - Ex: ${ex.customer}`} value={name} onChange={e => setName(e.target.value)} />
               <input className="input" placeholder="Phone - 10 ank ka, +91 bhi chalega" type="tel" inputMode="numeric" value={phone} onChange={e => setPhone(e.target.value)} />
               {phone.trim() && !phoneSahiHai(phone) && (
                 <p className="slide-up" style={{ margin: 0, fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>📱 Phone number poora 10 ank ka hona chahiye. +91 wala bhi chalega.</p>
@@ -583,9 +594,8 @@ export default function Customers() {
             </div>
           )}
         </div>
-      </div>
-
-      <div className="anim cust-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
+      </div
+              <div className="anim cust-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Is Page ko Kaise Use Kare - Step to Step Guide</b>
           <button onClick={() => setShowGuide(!showGuide)} className="small-btn" style={{ padding: '8px 13px', borderRadius: 20, background: '#0f172a', color: '#fff', fontSize: 12 }}>
@@ -597,7 +607,7 @@ export default function Customers() {
           <div className="slide-up" style={{ marginTop: 8 }}>
 
             <h3 style={{ margin: '16px 0 4px', fontSize: 15 }}>➕ Naya Customer Add Karna</h3>
-            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ New Customer</b> wale dabbe me grahak ka <b>naam</b> likho, jaise Ramesh Bhaiya.</div></div>
+            <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>➕ New Customer</b> wale dabbe me grahak ka <b>naam</b> likho, jaise {ex.customer}.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uska <b>10 ank ka WhatsApp number</b> likho. Number zaroor lo, bina number ke bill aur offer WhatsApp par nahi jayega. <b>+91</b> laga ke likho ya bina, dono chalega aur app use 10 ank ka karke rakhega. Number aadha likha toh neeche laal me likha aayega aur graahak nahi banega.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Ek dukaan me ek number ka ek hi graahak hoga.</b> Wahi number dobara daala toh neeche likha aayega ki ye number kis graahak ka hai, aur naya nahi banega. Usi purane wale ko chuno. Isse ek hi graahak ke do khaate nahi banenge aur udhaar do jagah nahi batega. Haan, wahi graahak dusri dukaan se bhi saaman le sakta hai, waha uska number chalega.</div></div>
             <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>+ Add Customer</b> dabao. Ho gaya. Button dabate hi uspar <b>⏳ Ruko, ho raha hai...</b> likha aayega, isliye galti se do baar dab jaye toh bhi do graahak nahi banenge.<br /><small style={{ color: '#64748b' }}>💡 Billing ke time naam-number bharne se bhi customer apne aap ban jaata hai. Dono jagah se chalega.</small></div></div>
@@ -624,7 +634,7 @@ export default function Customers() {
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>📣 Offer Bhejna - Sab Customer ko</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar <b>📣 Offer Banao</b> dabao.</div></div>
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar se taiyaar namuna chuno, jaise <b>🎉 Diwali Offer</b>, ya khud apna offer likho. Namuna chunne ke baad use badal bhi sakte ho.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar se taiyaar namuna chuno. Pehla wala <b>🏪 Dukaan Ka Offer</b> tumhari dukaan ki category ke hisaab se bana hai, jaise {ex.offer} Ya <b>🎉 Diwali Offer</b> chuno, ya khud apna offer likho. Namuna chunne ke baad use badal bhi sakte ho.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Chuno kisko bhejna hai: <b>👥 Sabko</b>, <b>🔴 Sirf Udhaar Walo ko</b>, ya <b>🏆 Top 20 Grahak ko</b>. Neeche likha aayega kitno ko jayega.</div></div>
             <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>🚀 Shuru Karo</b> dabao. Pehle customer ka naam aayega.</div></div>
             <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 WhatsApp Bhejo</b> dabao. WhatsApp khulega, message likha hoga uske naam ke saath. Waha bhejne wala button dabao.</div></div>
