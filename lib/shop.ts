@@ -1,7 +1,34 @@
 import { supabase } from './supabase'
 
+// ⭐ NAYA - Check ka jawab 2 minute yaad rakho, har page par net par mat jao
+const YAAD_MS = 2 * 60 * 1000
+function yaadPadho(key: string) {
+  try {
+    const raw = sessionStorage.getItem(key)
+    if (!raw) return null
+    const j = JSON.parse(raw)
+    if (Date.now() - j.time > YAAD_MS) return null
+    return j.data
+  } catch (e) { return null }
+}
+function yaadRakho(key: string, data: any) {
+  try { sessionStorage.setItem(key, JSON.stringify({ time: Date.now(), data })) } catch (e) { }
+}
+export function yaadSaafKaro() {
+  try { sessionStorage.removeItem('plan_yaad'); sessionStorage.removeItem('role_yaad') } catch (e) { }
+}
+
 // 👑 SUPER ADMIN GUARD - Plan Check - Trial / Block / Expired
 export async function checkPlan() {
+  const impKey = typeof window !== 'undefined' ? (localStorage.getItem('impersonate_shop_id') || '') : ''
+  const yaad = yaadPadho('plan_yaad')
+  if (yaad && yaad.impKey === impKey) return yaad.result
+  const result: any = await checkPlanAsli()
+  yaadRakho('plan_yaad', { impKey, result })
+  return result
+}
+
+async function checkPlanAsli() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { allowed: false }
   const { data: p } = await supabase.from('profiles').select('*').eq('id', user.id).single()
@@ -73,6 +100,7 @@ export async function saveShopToDatabase(shopId: string) {
 async function applyShop(name: string, id: string) {
   localStorage.setItem('current_shop_name', name)
   localStorage.setItem('current_shop_id', id)
+  yaadSaafKaro()
   await saveShopToDatabase(id)
 }
 
@@ -85,11 +113,10 @@ export async function setCurrentShop(name: string, id: string) {
 export async function clearCurrentShop() {
   localStorage.removeItem('current_shop_id')
   localStorage.removeItem('current_shop_name')
+  yaadSaafKaro()
   await saveShopToDatabase('')
 }
 
-// ⬅️ Dukaan chhod kar apni jagah par wapas
-// Super admin apne panel par, multi shop owner apne dashboard par
 export async function exitToOwnerDashboard() {
   const my: any = await getMyRole(supabase)
   await clearCurrentShop()
@@ -100,12 +127,14 @@ export function startImpersonate(shopName: string, shopId: string, ownerEmail: s
   localStorage.setItem('impersonate_shop_id', shopId)
   localStorage.setItem('impersonate_shop_name', shopName)
   localStorage.setItem('impersonate_owner', ownerEmail)
+  yaadSaafKaro()
   window.location.href = '/'
 }
 export function stopImpersonate() {
   localStorage.removeItem('impersonate_shop_id')
   localStorage.removeItem('impersonate_shop_name')
   localStorage.removeItem('impersonate_owner')
+  yaadSaafKaro()
   window.location.href = '/super-admin'
 }
 
@@ -124,13 +153,19 @@ export async function getEffectiveOwnerId(): Promise<string> {
   return user.id
 }
 
+// ⭐ BADLA - Role bhi 2 minute yaad rakho
 export async function getMyRole(supabase: any) {
+  const yaad = yaadPadho('role_yaad')
+  if (yaad) return yaad
+  const result: any = await getMyRoleAsli(supabase)
+  if (result && result.userId) yaadRakho('role_yaad', result)
+  return result
+}
+
+async function getMyRoleAsli(supabase: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { role: 'guest', email: '', name: '', shopIds: [], userId: '' }
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-
-  // 👑 Super admin ki apni dukaan bhi ho sakti hai, woh bhi ginni hai
-  // Warna app ko lagta hai uski koi dukaan hi nahi
   const { data: myShops } = await supabase.from('shops').select('id').eq('owner_id', user.id).is('deleted_at', null)
   const myShopIds = (myShops || []).map((s: any) => s.id)
 
@@ -145,7 +180,6 @@ export async function getMyRole(supabase: any) {
     }
   }
 
-  // 🔒 RULE: Agar khud Owner hai -> Hamesha Owner hi rahega
   if (myShopIds.length > 0) {
     return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: myShopIds, userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
@@ -161,17 +195,13 @@ export async function fixShopForCurrentUser(supabase: any) {
   const my: any = await getMyRole(supabase)
   const path = typeof window !== 'undefined' ? window.location.pathname : ''
 
-  // 👑 SUPER ADMIN - Uski jagah Super Admin panel hai, dukaan nahi
   if (my.role === 'super_admin') {
-    // Panel par hai matlab kisi dukaan me nahi hai
     if (path.startsWith('/super-admin')) {
       if (getCurrentShopId() || my.savedShopId) await clearCurrentShop()
       return
     }
-    // Apni dukaan me Enter dabakar gaya hai toh wahi rehne do
     const cur = getCurrentShopId()
     if (cur && my.shopIds.includes(cur)) return
-    // Phone me nahi, Database me hai - dusre phone par chuni thi
     const saved = my.savedShopId || ''
     if (!cur && saved && my.shopIds.includes(saved) && path === '/') {
       const { data: shop } = await supabase.from('shops').select('shop_name').eq('id', saved).single()
@@ -181,8 +211,6 @@ export async function fixShopForCurrentUser(supabase: any) {
       }
       return
     }
-    // Kisi aur ki dukaan padi hai ya purani galat hai - saaf kar do
-    // Apni dukaan apne aap kabhi nahi chunenge
     if (cur) await clearCurrentShop()
     return
   }
@@ -212,7 +240,6 @@ export async function fixShopForCurrentUser(supabase: any) {
       return
     }
 
-    // ⭐ EK DUKAAN WALA OWNER - Seedha apni dukaan me
     const savedId = my.savedShopId || ''
     if (savedId && my.shopIds.includes(savedId)) {
       if (getCurrentShopId() !== savedId) {
@@ -238,7 +265,6 @@ export async function fixShopForCurrentUser(supabase: any) {
     return
   }
 
-  // Manager / Staff - Sirf Apni 1 Shop
   if (my.shopIds.length === 0) {
     if (getCurrentShopId()) await clearCurrentShop()
     return
@@ -251,11 +277,9 @@ export async function fixShopForCurrentUser(supabase: any) {
   }
 }
 
-// ⭐ Login ke baad kaha land kare
-// Super admin apne panel par, multi shop owner apne dashboard par
-// Baki sab apni dukaan ke Dashboard par
 export async function landingPathAfterLogin(): Promise<string> {
   try {
+    yaadSaafKaro()
     if (isImpersonating()) return '/'
     const my: any = await getMyRole(supabase)
     if (my.role === 'super_admin') {
