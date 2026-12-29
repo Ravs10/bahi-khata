@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId } from '../../lib/shop'
 import { logActivity } from '../../lib/activity'
-// ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
 import { aajIST, istMonth, tareekhSave, dikhaoTareekh } from '../../lib/ist'
 
 export default function Suppliers() {
@@ -28,11 +27,12 @@ export default function Suppliers() {
   const [note, setNote] = useState('')
   const [amount, setAmount] = useState('')
   const [paidNow, setPaidNow] = useState('')
+  const [paidMode, setPaidMode] = useState<'cash' | 'upi'>('cash')
   const [payAmount, setPayAmount] = useState('')
+  const [payMode, setPayMode] = useState<'cash' | 'upi'>('cash')
   const [purProduct, setPurProduct] = useState('')
   const [purQty, setPurQty] = useState('')
   const [purSearch, setPurSearch] = useState('')
-  // ⭐ NAYA - Bill ki tareekh aur kharid daam badalna hai ya nahi
   const [purDate, setPurDate] = useState(aajIST())
   const [payDate, setPayDate] = useState(aajIST())
   const [updateBuy, setUpdateBuy] = useState(true)
@@ -72,17 +72,19 @@ export default function Suppliers() {
     .reduce((a: number, b: any) => a + Number(b.amount), 0)
 
   function saafNote(n: string) {
-    return (n || '').replace(/\s*\[Stock:[^\]]*\]\s*$/, '').trim()
+    return (n || '').replace(/\s*\[Stock:[^\]]*\]/g, '').replace(/\s*\[Pay:UPI\]/gi, '').trim()
   }
   function stockNishan(n: string) {
     const m = (n || '').match(/\[Stock:([^:]+):([\d.]+)\]/)
     return m ? { productId: m[1], qty: Number(m[2]) } : null
   }
+  // ⭐ NAYA - UPI se diya paisa note me nishan ke saath, galla kam na dikhe
+  const upiSeDiya = (n: string) => /\[pay:upi\]/i.test(n || '') || /\(upi\)/i.test(n || '')
 
-  // ⭐ NAYA - Dusra supplier kholo toh purani rakam saaf, galat jagah save na ho jaye
   function dabbaKholo(id: string) {
     setOpenId(openId === id ? null : id)
     setBillNo(''); setNote(''); setAmount(''); setPaidNow(''); setPayAmount('')
+    setPaidMode('cash'); setPayMode('cash')
     setPurProduct(''); setPurQty(''); setPurSearch('')
     setPurDate(aajIST()); setPayDate(aajIST()); setUpdateBuy(true)
   }
@@ -103,7 +105,6 @@ export default function Suppliers() {
     } finally { setBusy(false) }
   }
 
-  // ⭐ BADLA - Hisaab wala Supplier delete nahi hoga, warna Profit me uska Purchase pada reh jata tha
   async function delSupplier(s: any) {
     if (busy) return
     const b = balanceOf(s.id)
@@ -137,10 +138,10 @@ export default function Suppliers() {
     try {
       const shopId = getCurrentShopId()
       const ownerId = await getEffectiveOwnerId()
-      // Note me haath se [Stock:...] likha ho toh hata do, ye nishan app ka hai
-      const noteSaaf = note.trim().replace(/\[Stock:[^\]]*\]/g, '').trim()
+      const noteSaaf = note.trim().replace(/\[Stock:[^\]]*\]/g, '').replace(/\[Pay:[^\]]*\]/gi, '').trim()
       const noteText = noteSaaf || (prod ? `${prod.name} x${qty}` : '')
-      const noteSave = prod ? `${noteText} [Stock:${prod.id}:${qty}]` : noteText
+      let noteSave = prod ? `${noteText} [Stock:${prod.id}:${qty}]` : noteText
+      if (paidMode === 'upi' && Number(paidNow) > 0) noteSave = `${noteSave} [Pay:UPI]`.trim()
       const kab = tareekhSave(purDate)
 
       const { data: pur, error } = await supabase.from('purchases').insert([{
@@ -156,20 +157,16 @@ export default function Suppliers() {
         amount: Number(amount), shop_id: shopId, owner_id: ownerId, created_at: kab,
       }])
       if (e2) {
-        // ⭐ Profit me nahi gaya toh Purchase bhi wapas, aadha hisaab nahi bachega
         await supabase.from('purchases').delete().eq('id', pur.id).eq('shop_id', shopId)
         return alert('⚠️ Purchase save nahi hua, Profit me line nahi gayi: ' + e2.message + '\n\nKuch bhi save nahi hua hai, dobara try karo.')
       }
 
       let stockMsg = ''
       if (prod && qty > 0) {
-        // Taaza stock padho, purana wala galat ho sakta hai
         const { data: taaza } = await supabase.from('products').select('*').eq('id', prod.id).eq('shop_id', shopId).single()
         const abhiStock = Number(taaza?.stock ?? prod.stock)
         const puranaDaam = Number(taaza?.buy_price ?? prod.buy_price ?? 0)
         const ekKaDaam = Math.round((Number(amount) / qty) * 100) / 100
-        // ⭐ BADLA - Kharid daam ausat hoga. Pada maal asal keemat par gina jayega,
-        // naye daam par poora stock ginne se munafa zyada dikh jata tha.
         const ausatDaam = abhiStock > 0 && puranaDaam > 0
           ? Math.round(((abhiStock * puranaDaam + Number(amount)) / (abhiStock + qty)) * 100) / 100
           : ekKaDaam
@@ -182,7 +179,7 @@ export default function Suppliers() {
       }
 
       try { await logActivity('Maal Kharida', `${s.name} - ₹${amount}${noteText ? ` - ${noteText}` : ''}`) } catch (e) { }
-      setBillNo(''); setNote(''); setAmount(''); setPaidNow('')
+      setBillNo(''); setNote(''); setAmount(''); setPaidNow(''); setPaidMode('cash')
       setPurProduct(''); setPurQty(''); setPurSearch(''); setPurDate(aajIST())
       alert(`✅ Purchase save ho gaya - Profit me bhi chala gaya${stockMsg}`)
       load()
@@ -201,17 +198,16 @@ export default function Suppliers() {
       const ownerId = await getEffectiveOwnerId()
       const { error } = await supabase.from('supplier_payments').insert([{
         shop_id: getCurrentShopId(), owner_id: ownerId, supplier_id: s.id,
-        amount: Number(payAmount), note: 'Payment diya', created_at: tareekhSave(payDate),
+        amount: Number(payAmount), note: payMode === 'upi' ? 'Payment diya [Pay:UPI]' : 'Payment diya', created_at: tareekhSave(payDate),
       }])
       if (error) return alert(error.message)
       try { await logActivity('Supplier Ko Paisa Diya', `${s.name} - ₹${payAmount}`) } catch (e) { }
-      setPayAmount(''); setPayDate(aajIST())
-      alert('✅ Payment save ho gaya - Dena ghat gaya, Profit par asar nahi padega')
+      setPayAmount(''); setPayMode('cash'); setPayDate(aajIST())
+      alert(`✅ Payment save ho gaya - Dena ghat gaya, Profit par asar nahi padega${payMode === 'upi' ? '\n📱 UPI se diya hai, galla kam nahi dikhega' : ''}`)
       load()
     } finally { setBusy(false) }
   }
 
-  // ⭐ NAYA - Galat payment delete
   async function delPayment(p: any) {
     if (busy) return
     if (!confirm(`₹${Number(p.amount).toLocaleString('en-IN')} wala payment delete kar de?\n\nSupplier ko dena utna badh jayega. Profit par asar nahi padega.`)) return
@@ -262,7 +258,6 @@ export default function Suppliers() {
         const abhiDaam = Number(taaza?.buy_price ?? prod.buy_price ?? 0)
         const bachaStock = Math.max(0, abhiStock - nishan.qty)
         const badlav: any = { stock: bachaStock }
-        // ⭐ NAYA - Ausat daam ulta karo, taaki pada maal asal keemat par rahe
         if (bachaStock > 0 && abhiDaam > 0) {
           const bachiKeemat = abhiStock * abhiDaam - Number(p.amount)
           if (bachiKeemat > 0) badlav.buy_price = Math.round((bachiKeemat / bachaStock) * 100) / 100
@@ -272,8 +267,6 @@ export default function Suppliers() {
           .eq('id', prod.id).eq('shop_id', shopId)
       }
 
-      // ⭐ NAYA - Purane mahine ka Purchase hata toh save wala pada maal bhi ghatao,
-      // warna pichhle mahine ka munafa jhootha zyada aur is mahine ka kam dikhega
       const purMonth = istMonth(p.created_at)
       const { data: vals } = await supabase.from('stock_valuations').select('*').eq('shop_id', shopId)
       if (vals) {
@@ -300,6 +293,13 @@ export default function Suppliers() {
   const filtered = suppliers.filter((s: any) =>
     (s.name || '').toLowerCase().includes(search.toLowerCase()) ||
     (s.phone || '').includes(search)
+  )
+
+  const modeButtons = (mode: 'cash' | 'upi', setMode: any) => (
+    <div style={{ display: 'flex', gap: 8 }}>
+      <button onClick={() => setMode('cash')} style={{ flex: 1, padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', background: mode === 'cash' ? '#16a34a' : '#f1f5f9', color: mode === 'cash' ? '#fff' : '#0f172a' }}>💵 Cash - Galle se</button>
+      <button onClick={() => setMode('upi')} style={{ flex: 1, padding: 11, borderRadius: 10, border: 'none', fontWeight: 'bold', cursor: 'pointer', background: mode === 'upi' ? '#0284c7' : '#f1f5f9', color: mode === 'upi' ? '#fff' : '#0f172a' }}>📱 UPI - Bank se</button>
+    </div>
   )
 
   if (checking) return <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div></div>
@@ -459,6 +459,12 @@ export default function Suppliers() {
                     <input className="sup-input" type="number" placeholder="Maal ki Keemat ₹" value={amount} onChange={e => setAmount(e.target.value)} />
                     <input className="sup-input" type="number" placeholder="Abhi kitna diya ₹ (0 bhi chalega)" value={paidNow} onChange={e => setPaidNow(e.target.value)} />
                   </div>
+                  {Number(paidNow) > 0 && (
+                    <div>
+                      <small style={{ color: '#64748b', fontWeight: 'bold' }}>💰 Diya hua paisa kaise diya</small>
+                      <div style={{ marginTop: 4 }}>{modeButtons(paidMode, setPaidMode)}</div>
+                    </div>
+                  )}
                   <div>
                     <small style={{ color: '#64748b', fontWeight: 'bold' }}>📅 Bill ki Tareekh</small>
                     <input className="sup-input" type="date" value={purDate} max={aajIST()} onChange={e => setPurDate(e.target.value)} style={{ marginTop: 4 }} />
@@ -532,6 +538,11 @@ export default function Suppliers() {
                     <button onClick={() => addPayment(s)} disabled={busy} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: '12px 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', flexShrink: 0, opacity: busy ? 0.6 : 1 }}>{busy ? '⏳' : '✅ Diya'}</button>
                   </div>
                   <div>
+                    <small style={{ color: '#64748b', fontWeight: 'bold' }}>💰 Paisa kaise diya</small>
+                    <div style={{ marginTop: 4 }}>{modeButtons(payMode, setPayMode)}</div>
+                    <small style={{ color: '#94a3b8' }}>UPI chuna toh galla kam nahi dikhega.</small>
+                  </div>
+                  <div>
                     <small style={{ color: '#64748b', fontWeight: 'bold' }}>📅 Paisa dene ki Tareekh</small>
                     <input className="sup-input" type="date" value={payDate} max={aajIST()} onChange={e => setPayDate(e.target.value)} style={{ marginTop: 4 }} />
                   </div>
@@ -543,7 +554,7 @@ export default function Suppliers() {
                     const prod = nishan ? products.find((x: any) => x.id === nishan.productId) : null
                     return (
                       <div key={p.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: '#f5f3ff', padding: '8px 10px', borderRadius: 8 }}>
-                        <span style={{ fontSize: 13 }}>📦 {saafNote(p.note) || 'Maal'}{p.bill_no ? ` • Bill ${p.bill_no}` : ''}<br /><small style={{ color: '#64748b' }}>{dikhaoTareekh(p.created_at)} • Diya ₹{Number(p.paid || 0).toLocaleString('en-IN')}{prod ? ` • 📦 Stock +${nishan!.qty}` : ''}</small></span>
+                        <span style={{ fontSize: 13 }}>📦 {saafNote(p.note) || 'Maal'}{p.bill_no ? ` • Bill ${p.bill_no}` : ''}<br /><small style={{ color: '#64748b' }}>{dikhaoTareekh(p.created_at)} • Diya ₹{Number(p.paid || 0).toLocaleString('en-IN')}{upiSeDiya(p.note) ? ' 📱 UPI se' : ''}{prod ? ` • 📦 Stock +${nishan!.qty}` : ''}</small></span>
                         <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
                           <b style={{ color: '#7c3aed' }}>₹{Number(p.amount).toLocaleString('en-IN')}</b>
                           <button onClick={() => delPurchase(p)} className="btn-hover" style={{ background: 'none', border: 'none' }}>🗑️</button>
@@ -553,7 +564,7 @@ export default function Suppliers() {
                   })}
                   {myPayments.map((p: any) => (
                     <div key={p.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: '#f0fdf4', padding: '8px 10px', borderRadius: 8 }}>
-                      <span style={{ fontSize: 13 }}>💵 Payment diya<br /><small style={{ color: '#64748b' }}>{dikhaoTareekh(p.created_at)}</small></span>
+                      <span style={{ fontSize: 13 }}>💵 Payment diya{upiSeDiya(p.note) ? ' 📱' : ''}<br /><small style={{ color: '#64748b' }}>{dikhaoTareekh(p.created_at)}{upiSeDiya(p.note) ? ' • UPI se diya' : ''}</small></span>
                       <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
                         <b style={{ color: '#16a34a' }}>-₹{Number(p.amount).toLocaleString('en-IN')}</b>
                         <button onClick={() => delPayment(p)} className="btn-hover" style={{ background: 'none', border: 'none' }}>🗑️</button>
@@ -592,28 +603,29 @@ export default function Suppliers() {
             <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Supplier ke dabbe me <b>📦 Maal / Payment</b> dabao, neeche khul jayega. Dusra supplier khologe toh pehle wali rakam saaf ho jayegi, galat jagah save nahi hogi.</div></div>
             <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bill No</b> hai toh daal do, nahi hai toh khaali chhod do. <b>Kya liya</b> me likh do jaise "Aata 50kg".</div></div>
             <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Maal ki Keemat</b> poori likho, jitne ka bill hai. <b>Abhi kitna diya</b> me utna likho jitna usi time de diya. Kuch nahi diya toh khaali chhod do. Diya hua keemat se zyada likha toh app rok dega. Neeche likha aayega dena kitna badhega.</div></div>
-            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📅 Bill ki Tareekh</b> aaj ki apne aap aayegi. Purana bill aaj daal rahe ho toh usi ki tareekh chuno, warna is mahine ka munafa kam aur purane mahine ka zyada dikhega.</div></div>
-            <div className="guide-step"><div className="guide-num green-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Stock bhi badhana hai?</b> wala hara dabba. Ek saaman aaya hai toh use dhoondh ke <b>tap</b> karo, phir likho kitna aaya. Neeche dikh jayega stock kitne se kitna ho jayega. Save karte hi stock badh jayega.</div></div>
-            <div className="guide-step"><div className="guide-num green-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kharid daam ausat hoga.</b> Pehle 10 kilo ₹80 wala pada hai aur 10 kilo ₹100 wala aaya, toh daam ₹90 ho jayega. Isse pada maal ₹1,800 ka gina jayega, asal jitna hai utna hi, aur munafa sahi rahega. Bill me aur saaman bhi hai toh ye hisaab galat hoga, tab tick hata do.</div></div>
-            <div className="guide-step"><div className="guide-num green-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Bahut saaman ek saath aaya hai toh hara dabba <b>khaali chhod do</b>. Sirf keemat daal ke save kar do, aur stock Stock page se badha lena. Saaman list me nahi mil raha toh wo abhi Stock me bana hi nahi hai, pehle waha banao.</div></div>
-            <div className="guide-step"><div className="guide-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✅ Purchase Save Karo</b> dabate hi teen kaam honge: supplier ka dena badh jayega, Profit me keemat kat jayegi, aur saaman chuna tha toh stock aur kharid daam badal jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💰 Diya hua paisa kaise diya</b> ye bhi chuno, Cash ya UPI. UPI chuna toh galla kam nahi dikhega, kyunki paisa bank se gaya hai.</div></div>
+            <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📅 Bill ki Tareekh</b> aaj ki apne aap aayegi. Purana bill aaj daal rahe ho toh usi ki tareekh chuno, warna is mahine ka munafa kam aur purane mahine ka zyada dikhega.</div></div>
+            <div className="guide-step"><div className="guide-num green-num">13</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📦 Stock bhi badhana hai?</b> wala hara dabba. Ek saaman aaya hai toh use dhoondh ke <b>tap</b> karo, phir likho kitna aaya. Neeche dikh jayega stock kitne se kitna ho jayega. Save karte hi stock badh jayega.</div></div>
+            <div className="guide-step"><div className="guide-num green-num">14</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Kharid daam ausat hoga.</b> Pehle 10 kilo ₹80 wala pada hai aur 10 kilo ₹100 wala aaya, toh daam ₹90 ho jayega. Isse pada maal ₹1,800 ka gina jayega, asal jitna hai utna hi, aur munafa sahi rahega. Bill me aur saaman bhi hai toh ye hisaab galat hoga, tab tick hata do.</div></div>
+            <div className="guide-step"><div className="guide-num green-num">15</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Bahut saaman ek saath aaya hai toh hara dabba <b>khaali chhod do</b>. Sirf keemat daal ke save kar do, aur stock Stock page se badha lena. Saaman list me nahi mil raha toh wo abhi Stock me bana hi nahi hai, pehle waha banao.</div></div>
+            <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>✅ Purchase Save Karo</b> dabate hi teen kaam honge: supplier ka dena badh jayega, Profit me keemat kat jayegi, aur saaman chuna tha toh stock aur kharid daam badal jayega.</div></div>
 
             <div className="guide-head">💵 Paisa Diya Toh (Payment)</div>
-            <div className="guide-step"><div className="guide-num">16</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Baad me supplier ko paisa do toh <b>💵 Paisa Diya</b> wale khane me rakam aur tareekh daal ke <b>✅ Diya</b> dabao. Dena bacha ghat jayega. Dena se zyada de rahe ho toh app pehle poochhega, kyunki bacha hua advance ban jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek baat samajh lo: <b>payment dene se Profit nahi badalta.</b> Maal ki keemat Purchase dalte hi kat gayi thi. Payment sirf dena ghatata hai.</div></div>
-            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Supplier ko cash diya hai toh raat ko <b>💵 Cash Milan</b> me wo apne aap ghat jayega. UPI se diya hai toh Cash Milan me UPI wale khane me utna likh dena, warna galla kam dikhega.</div></div>
+            <div className="guide-step"><div className="guide-num">17</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Baad me supplier ko paisa do toh <b>💵 Paisa Diya</b> wale khane me rakam, <b>Cash ya UPI</b> aur tareekh daal ke <b>✅ Diya</b> dabao. Dena bacha ghat jayega. Dena se zyada de rahe ho toh app pehle poochhega, kyunki bacha hua advance ban jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">18</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Ek baat samajh lo: <b>payment dene se Profit nahi badalta.</b> Maal ki keemat Purchase dalte hi kat gayi thi. Payment sirf dena ghatata hai.</div></div>
+            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Cash diya hai toh raat ko <b>💵 Cash Milan</b> me galla apne aap kam dikhega. UPI se diya hai toh galla kam nahi hoga, kyunki paisa bank se gaya hai. Isliye Cash ya UPI sahi chunna.</div></div>
 
             <div className="guide-head">🧾 Hisaab Aur Galti Sudharna</div>
-            <div className="guide-step"><div className="guide-num">19</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche <b>🧾 Hisaab</b> me saara liya diya dikhega. <b>Baingani</b> matlab maal liya, <b>hara</b> matlab paisa diya. Stock badhaya tha toh <b>📦 Stock +50</b> likha aayega.</div></div>
-            <div className="guide-step"><div className="guide-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat Purchase dal gaya toh uske saamne <b>🗑️</b> dabao. App pehle bata dega ki Profit se kitna hatega aur stock kitna ghatega. Haan karte hi teeno jagah se hat jayega aur kharid daam ausat se wapas ho jayega. Purane mahine ka Purchase delete kiya toh us mahine ka save wala pada maal bhi apne aap ghat jayega, taaki us mahine ka munafa galat na dikhe.</div></div>
-            <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat payment dal gaya toh uske saamne bhi <b>🗑️</b> hai. Delete karte hi dena utna badh jayega.</div></div>
-            <div className="guide-step"><div className="guide-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Hisaab wala supplier <b>delete nahi hoga</b>, app rok dega. Pehle uske saare Purchase aur Payment delete karo, tab hatega. Aise hi hata dene se Profit me uska maal pada reh jata tha.</div></div>
+            <div className="guide-step"><div className="guide-num">20</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche <b>🧾 Hisaab</b> me saara liya diya dikhega. <b>Baingani</b> matlab maal liya, <b>hara</b> matlab paisa diya. Stock badhaya tha toh <b>📦 Stock +50</b> likha aayega, UPI se diya tha toh <b>📱</b> likha aayega.</div></div>
+            <div className="guide-step"><div className="guide-num">21</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat Purchase dal gaya toh uske saamne <b>🗑️</b> dabao. App pehle bata dega ki Profit se kitna hatega aur stock kitna ghatega. Haan karte hi teeno jagah se hat jayega aur kharid daam ausat se wapas ho jayega. Purane mahine ka Purchase delete kiya toh us mahine ka save wala pada maal bhi apne aap ghat jayega, taaki us mahine ka munafa galat na dikhe.</div></div>
+            <div className="guide-step"><div className="guide-num">22</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Galat payment dal gaya toh uske saamne bhi <b>🗑️</b> hai. Delete karte hi dena utna badh jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">23</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Hisaab wala supplier <b>delete nahi hoga</b>, app rok dega. Pehle uske saare Purchase aur Payment delete karo, tab hatega. Aise hi hata dene se Profit me uska maal pada reh jata tha.</div></div>
 
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
               <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Maal aate hi Purchase daal do, chahe paisa diya ho ya na diya ho. Nahi dala toh Profit zyada dikhega aur dena bhi nahi dikhega.<br />
-                2. <b>Keemat poori</b> likho, diya hua alag khane me.<br />
+                2. <b>Keemat poori</b> likho, diya hua alag khane me, aur Cash ya UPI sahi chuno.<br />
                 3. Purana bill hai toh <b>tareekh</b> usi ki daalo.<br />
                 4. Wahi maal <b>Kharcha page par dobara mat dalna</b>. Purchase se Profit me pehle hi chala gaya hai.<br />
                 5. Galti ho jaye toh Purchase ya payment delete kar do, hisaab apne aap theek ho jayega.
