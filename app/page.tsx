@@ -2,10 +2,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate } from '../lib/shop'
-import { istDate, aajIST, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
+import { istDate, istMonth, aajIST, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
 
 export default function Home() {
-  const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0 })
+  const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0, monthProfit: 0, monthSales: 0, monthMargin: 0 })
   const [lowCount, setLowCount] = useState(0)
   const [lowNames, setLowNames] = useState<string[]>([])
   const [shopName, setShopName] = useState('My Shop')
@@ -24,9 +24,7 @@ export default function Home() {
   const [showPlanReminder, setShowPlanReminder] = useState(false)
   const [closedExpiry, setClosedExpiry] = useState('')
   const [showGuide, setShowGuide] = useState(false)
-  // 🚪 Pahredaar - Pakka hone tak Dashboard mat dikhao, warna khaali ₹0 wala jhalakta hai
   const [checking, setChecking] = useState(true)
-  // 🟠 Faltu stock me fasa paisa
   const [faltu, setFaltu] = useState<any>({ count: 0, paisa: 0, dead: 0 })
 
   useEffect(() => {
@@ -155,15 +153,20 @@ export default function Home() {
 
       const ledger = led || []
       const note = (x: any) => (x.note || '').toLowerCase()
-      const isUpiBill = (x: any) => x.type === 'jama' && note(x).includes('bill') && note(x).includes('upi')
-      const isCashBill = (x: any) => x.type === 'jama' && note(x).includes('bill') && !note(x).includes('upi')
+      // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
+      // Pehle Cash+UPI ka cash hissa UPI Sales me gin jata tha.
+      const isUpiBill = (x: any) => x.type === 'jama' && note(x).startsWith('upi bill')
+      const isCashBill = (x: any) => x.type === 'jama' && note(x).includes('cash bill')
       const isCreditBill = (x: any) => x.type === 'udhaar' && note(x).includes('bill')
+      const isUpiJama = (x: any) => note(x).startsWith('upi jama')
+      const isCancelReturn = (x: any) => note(x).startsWith('cancel') || note(x).startsWith('return')
       const total = (rows: any[]) => rows.reduce((a: number, b: any) => a + Number(b.amount), 0)
+      const ultaUdhaar = (rows: any[]) => total(rows.filter((x: any) => note(x).startsWith('cancel jama') || note(x).startsWith('return jama')))
 
       const cashSales = total(ledger.filter(isCashBill))
       const upiSales = total(ledger.filter(isUpiBill))
       const creditSales = total(ledger.filter(isCreditBill))
-      const oldCollection = total(ledger.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)))
+      const oldCollection = total(ledger.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x) && !isCancelReturn(x)))
       const udhaar = total(ledger.filter((x: any) => x.type === 'udhaar'))
 
       let pending = 0, pendingCount = 0
@@ -175,19 +178,57 @@ export default function Home() {
 
       const today = istDate(new Date())
       const todayRows = ledger.filter((x: any) => x.created_at && istDate(x.created_at) === today)
+      // ⭐ BADLA - Aaj UPI se kitna aaya, UPI Jama se. Pehle Cash+UPI ka cash gin jata tha.
+      const todayUpi = total(todayRows.filter((x: any) => isUpiBill(x) || isUpiJama(x)))
+        - total(todayRows.filter((x: any) => note(x).startsWith('cancel upi')))
+
+      // ⭐ NAYA - Is mahine ka Profit, Profit page jaisa hi hisaab
+      let monthProfit = 0, monthSales = 0, monthMargin = 0
+      try {
+        const mahina = mahinaIST()
+        const monthRows = ledger.filter((x: any) => x.created_at && istMonth(x.created_at) === mahina)
+        monthSales = total(monthRows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x))) - ultaUdhaar(monthRows)
+        const { data: exp } = await supabase.from('expenses').select('*').eq('shop_id', shopId)
+        const monthExp = (exp || []).filter((x: any) => x.created_at && istMonth(x.created_at) === mahina)
+        const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
+        const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
+        const purchase = monthExp.filter((e: any) => isPurchase(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+        const operatingExp = monthExp.filter((e: any) => !isPurchase(e.category) && !isDrawing(e.category)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+        const closing = Math.round((pro || []).reduce((sum: number, x: any) => sum + Number(x.stock || 0) * Number(x.buy_price || 0), 0))
+        const { data: vals } = await supabase.from('stock_valuations').select('*').eq('shop_id', shopId)
+        const prevRow = (vals || []).find((x: any) => x.month === prevMonthOf(mahina))
+        const thisRow = (vals || []).find((x: any) => x.month === mahina)
+        const opening = prevRow ? Number(prevRow.closing_stock) || 0 : (Number(thisRow?.opening_stock) || 0)
+        let cogs = 0
+        if (!prevRow && opening === 0) {
+          const buyMap: any = {}
+          ;(pro || []).forEach((x: any) => { buyMap[x.id] = Number(x.buy_price || 0) })
+          const { data: sal } = await supabase.from('sales').select('id, created_at').eq('shop_id', shopId)
+          const mahineWali = (sal || []).filter((s: any) => istMonth(s.created_at) === mahina)
+          if (mahineWali.length) {
+            const { data: items } = await supabase.from('sale_items').select('*').in('sale_id', mahineWali.map((s: any) => s.id))
+            cogs = Math.round((items || []).reduce((a: number, it: any) => a + Number(it.qty || 0) * (Number(it.cost_price) || buyMap[it.product_id] || 0), 0))
+          }
+        } else {
+          cogs = opening + purchase - closing
+        }
+        monthProfit = monthSales - cogs - operatingExp
+        monthMargin = monthSales > 0 ? Math.round((monthProfit / monthSales) * 100) : 0
+      } catch (e) { }
 
       setStats({
         products: pro?.length || 0, customers: cus?.length || 0, udhaar, jama: oldCollection,
         cashSales, upiSales, creditSales, oldCollection, pending, pendingCount,
-        todaySales: total(todayRows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x))),
+        todaySales: total(todayRows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x))) - ultaUdhaar(todayRows),
         todayCash: total(todayRows.filter(isCashBill)),
-        todayUpi: total(todayRows.filter(isUpiBill)),
+        todayUpi,
+        monthProfit, monthSales, monthMargin,
+        totalSales: cashSales + upiSales + creditSales - ultaUdhaar(ledger),
       })
       const lows = (pro || []).filter((p: any) => Number(p.stock) <= 5)
       setLowCount(lows.length)
       setLowNames(lows.map((p: any) => `${p.name} (${p.stock})`))
 
-      // 🟠 FALTU STOCK - 30 din se zyada ka pada saaman, paisa fasa hai
       try {
         const d30 = new Date(aajIST() + 'T12:00:00+05:30')
         d30.setDate(d30.getDate() - 29)
@@ -312,7 +353,8 @@ export default function Home() {
     ['📊 Beech Wale Number Ke Dabbe', [
       'Har dabbe par tap kar sakte ho, wahi page khul jayega. 📦 Stock Items matlab kul kitne saaman hai, 👥 Customers matlab kul kitne graahak hai.',
       '🔴 Pending To Collect sabse kaam ka number hai, graahako se kul kitna lena hai. 🟢 Old Collection matlab purana udhaar jo ab tak vasool ho chuka hai.',
-      '💵 Cash Sales, 📱 UPI Sales aur 🔴 Credit Sales shuru se ab tak ka hai. Teeno jod ke 📈 Total Sales banta hai. 📅 Today Sales sirf aaj ka hai.',
+      '💵 Cash Sales, 📱 UPI Sales aur 🔴 Credit Sales shuru se ab tak ka hai. Cash+UPI wale bill ka cash hissa Cash me gina jayega. Teeno jod ke, cancel aur return ghata ke, 📈 Total Sales banta hai. 📅 Today Sales sirf aaj ka hai, usme UPI wala paisa UPI Jama se gina jata hai.',
+      '💰 Is Mahine Ka Profit wala dabba is mahine ka munafa batata hai, Profit page jaisa hi hisaab. Neeche margin aur is mahine ki bikri likhi aayegi. Munafa ghate me hoga toh dabba laal ho jayega. Tap karte hi Profit page khul jayega.',
       'Purana udhaar vasool hona bikri nahi hai. Wo paisa pehle hi bikri me gin liya gaya tha jab udhaar diya tha. Isliye Old Collection alag dikhaya hai.',
     ]],
     ['⚠️ Chetaavni Wale Dabbe', [
@@ -382,7 +424,9 @@ export default function Home() {
     { href: '/billing', show: features.billing, bg: '#fff', border: 'none', label: '💵 Cash Sales (All Time)', value: `₹${stats.cashSales}`, color: '#16a34a', sub: 'Cash me Maal becha', subColor: '#64748b' },
     { href: '/billing', show: features.billing, bg: '#fff', border: 'none', label: '📱 UPI Sales (All Time)', value: `₹${stats.upiSales || 0}`, color: '#0284c7', sub: 'UPI me Maal becha', subColor: '#64748b' },
     { href: '/billing', show: features.billing, bg: '#fff', border: 'none', label: '🔴 Credit Sales (All Time)', value: `₹${stats.creditSales}`, color: '#dc2626', sub: 'Udhaar me Maal becha', subColor: '#64748b' },
-    { href: '/profit', show: features.profit, bg: '#fff', border: 'none', label: '📈 Total Sales', value: `₹${stats.cashSales + (stats.upiSales || 0) + stats.creditSales}`, color: '#0f172a', sub: 'Cash + UPI + Credit Sale', subColor: '#64748b' },
+    { href: '/profit', show: features.profit, bg: '#fff', border: 'none', label: '📈 Total Sales', value: `₹${stats.totalSales ?? (stats.cashSales + (stats.upiSales || 0) + stats.creditSales)}`, color: '#0f172a', sub: 'Cash + UPI + Credit Sale', subColor: '#64748b' },
+    // ⭐ NAYA - Is mahine ka Profit wala dabba
+    { href: '/profit', show: features.profit, bg: stats.monthProfit >= 0 ? 'linear-gradient(135deg,#16a34a,#15803d)' : 'linear-gradient(135deg,#dc2626,#b91c1c)', border: 'none', label: '💰 Is Mahine Ka Profit', value: `₹${(stats.monthProfit || 0).toLocaleString('en-IN')}`, color: '#fff', sub: `${stats.monthProfit >= 0 ? '✅ Munafa' : '⚠️ Ghata'} • Margin ${stats.monthMargin || 0}% • Bikri ₹${(stats.monthSales || 0).toLocaleString('en-IN')} • Tap →`, subColor: 'rgba(255,255,255,0.88)', dark: true },
     { href: '/reports', show: features.reports, bg: '#0f172a', border: 'none', label: '📅 Today Sales', value: `₹${stats.todaySales}`, color: '#fff', sub: `Cash ₹${stats.todayCash} • UPI ₹${stats.todayUpi || 0} • Tap →`, subColor: 'rgba(255,255,255,0.8)', dark: true },
   ].filter((c: any) => c.show)
 
@@ -633,7 +677,7 @@ export default function Home() {
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
         <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done</p>
-        <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + UPI Sale ₹{stats.upiSales || 0} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.cashSales + (stats.upiSales || 0) + stats.creditSales} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
+        <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + UPI Sale ₹{stats.upiSales || 0} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.totalSales ?? (stats.cashSales + (stats.upiSales || 0) + stats.creditSales)} • Is Mahine Ka Profit ₹{(stats.monthProfit || 0).toLocaleString('en-IN')} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
       </div>
 
       <div className="menu-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 14 }}>
@@ -660,7 +704,7 @@ export default function Home() {
               <b style={{ fontSize: 14 }}>⚠️ Chhe baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Kaam shuru karne se pehle upar dukaan ka naam dekh lo, sahi dukaan me ho ya nahi.<br />
-                2. Roz subah do number dekho: Today Sales aur Pending.<br />
+                2. Roz subah teen number dekho: Today Sales, Pending aur Is Mahine Ka Profit.<br />
                 3. LOW STOCK wala laal dabba dikhe toh usi din maal mangao.<br />
                 4. Raat ko 💵 Cash Milan zaroor karo.<br />
                 5. Plan khatam hone wala laal dabba aaye toh usi din renew karo.<br />
