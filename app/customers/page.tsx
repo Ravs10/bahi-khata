@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId } from '../../lib/shop'
 
 export default function Customers() {
   const [customers, setCustomers] = useState<any[]>([])
@@ -22,7 +22,6 @@ export default function Customers() {
   const [showTop, setShowTop] = useState(true)
   const [topPeriod, setTopPeriod] = useState<'month' | 'quarter' | 'year'>('month')
   const [recordOf, setRecordOf] = useState<any>(null)
-  // ⭐ Offer bhejne ke liye
   const [showOffer, setShowOffer] = useState(false)
   const [offerText, setOfferText] = useState('')
   const [offerTo, setOfferTo] = useState<'all' | 'pending' | 'top'>('all')
@@ -30,8 +29,8 @@ export default function Customers() {
   const [offerIndex, setOfferIndex] = useState(0)
   const [offerDone, setOfferDone] = useState<string[]>([])
   const [showGuide, setShowGuide] = useState(false)
-  // ⭐ NAYA - Double click se do graahak na bane, button par taala
   const [savingCustomer, setSavingCustomer] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   async function load() {
     const shopId = getCurrentShopId()
@@ -42,30 +41,25 @@ export default function Customers() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ CHANGED - UPI bill alag, Cash bill alag
-  function isUpiBill(r: any) {
-    const n = (r.note || '').toLowerCase()
-    return r.type === 'jama' && n.includes('bill') && n.includes('upi')
-  }
-  function isCashBill(r: any) {
-    const n = (r.note || '').toLowerCase()
-    return r.type === 'jama' && n.includes('bill') && !n.includes('upi')
-  }
+  const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
+  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi
+  function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
+  function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') }
   function isCreditBill(r: any) {
-    const n = (r.note || '').toLowerCase()
-    return r.type === 'udhaar' && n.includes('bill')
+    const n = noteOf(r)
+    return r.type === 'udhaar' && n.includes('bill') && !n.startsWith('cancel') && !n.startsWith('return')
   }
   function isBill(r: any) { return isCashBill(r) || isUpiBill(r) || isCreditBill(r) }
+  // ⭐ NAYA - Cash+UPI ka cash hissa kharid me dobara nahi ginega
+  const isPartial = (r: any) => isCashBill(r) && noteOf(r).includes('(partial)')
 
   function balance(cid: string) {
     const rows = ledger.filter((x: any) => x.customer_id === cid)
     const udhaar = rows.filter((x: any) => x.type === 'udhaar').reduce((a: number, b: any) => a + Number(b.amount), 0)
-    // ⭐ CHANGED - UPI bill ko jama me nahi ginte
     const jama = rows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const bills = rows.filter((x: any) => isBill(x))
+    const bills = rows.filter((x: any) => isBill(x) && !isPartial(x))
     const shopping = bills.reduce((a: number, b: any) => a + Number(b.amount), 0)
-    const cashShopping = rows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
-    // ⭐ NAYA - UPI kharid alag
+    const cashShopping = rows.filter((x: any) => isCashBill(x) && !isPartial(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const upiShopping = rows.filter((x: any) => isUpiBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const creditShopping = rows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
     const lastBill = bills[0]?.created_at
@@ -78,11 +72,10 @@ export default function Customers() {
 
   function shoppingInPeriod(cid: string, days: number) {
     const from = Date.now() - days * 86400000
-    const rows = ledger.filter((x: any) => x.customer_id === cid && isBill(x) && new Date(x.created_at).getTime() >= from)
+    const rows = ledger.filter((x: any) => x.customer_id === cid && isBill(x) && !isPartial(x) && new Date(x.created_at).getTime() >= from)
     return { amount: rows.reduce((a: number, b: any) => a + Number(b.amount), 0), bills: rows.length }
   }
 
-  // ⭐ NAYA - Phone number saaf karo, +91 aur aage wala 0 hata do
   function saafPhone(v: string) {
     const ank = String(v || '').replace(/\D/g, '')
     if (!ank) return ''
@@ -92,7 +85,6 @@ export default function Customers() {
     const ank = String(v || '').replace(/\D/g, '')
     return ank.length >= 10 && ank.length <= 12
   }
-  // ⭐ NAYA - Is dukaan me ye number kisi aur graahak ka hai kya
   function numberWalaGrahak(v: string, chhodId?: string) {
     const clean = saafPhone(v)
     if (clean.length !== 10) return null
@@ -102,7 +94,6 @@ export default function Customers() {
   async function addCustomer() {
     if (savingCustomer) return
     if (!name.trim()) return alert('Enter Customer Name')
-    // ⭐ NAYA - Number daala hai toh poora 10 ank ka hona chahiye
     if (phone.trim() && !phoneSahiHai(phone)) {
       return alert('📱 Phone number poora 10 ank ka hona chahiye.\n\nAisa likho: 9876543210\n+91 wala bhi chalega: +91 98765 43210\n\nNahi daalna hai toh khaali chhod do.')
     }
@@ -110,26 +101,30 @@ export default function Customers() {
     const already = numberWalaGrahak(phone)
     if (already) return alert(`⚠️ Ye number pehle se ${already.name} ka hai!\n\nIs dukaan me ek number ka ek hi graahak hoga. Wahi customer list me hai, naya mat banao, usi ko chuno.\n\nAgar ye koi aur aadmi hai toh uska apna number daalo.`)
     setSavingCustomer(true)
-    const shopId = getCurrentShopId()
-    const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: cleanPhone || null, shop_id: shopId, owner_id: user?.id }])
-    setSavingCustomer(false)
-    if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai. Naya mat banao, purane wale ko chuno.' : error.message)
-    setName(''); setPhone(''); load()
-    alert('✅ Customer ban gaya')
+    try {
+      const shopId = getCurrentShopId()
+      const ownerId = await getEffectiveOwnerId()
+      const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: cleanPhone || null, shop_id: shopId, owner_id: ownerId }])
+      if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai. Naya mat banao, purane wale ko chuno.' : error.message)
+      setName(''); setPhone(''); load()
+      alert('✅ Customer ban gaya')
+    } finally { setSavingCustomer(false) }
   }
 
-  // ⭐ CHANGED - Delete protection: jiske naam par hisaab hai wo delete nahi hoga
   async function del(id: string, cname: string) {
+    if (busy) return
     const b = balance(id)
     if (b.total > 0) {
       return alert(`🚫 ${cname} delete nahi hoga.\n\nUske naam par ${b.total} hisaab ki entry hai${b.baki > 0 ? ` aur ₹${b.baki.toLocaleString('en-IN')} baki hai` : ''}.\n\nGraahak hataya toh uska purana hisaab bhi ud jayega, isliye app rok raha hai. Hisaab saaf ho jaye tab bhi purani entry rehti hai, isliye aise graahak ko hatane ki jagah list me rehne do.`)
     }
     if (!confirm(`Delete ${cname}? Uska koi hisaab nahi hai.`)) return
-    const { error } = await supabase.from('customers').delete().eq('id', id).eq('shop_id', getCurrentShopId())
-    if (error) return alert(error.message.includes('foreign key') ? `🚫 ${cname} delete nahi hoga, uske naam par hisaab ya bill hai.` : error.message)
-    load()
-    alert(`✅ ${cname} hat gaya`)
+    setBusy(true)
+    try {
+      const { error } = await supabase.from('customers').delete().eq('id', id).eq('shop_id', getCurrentShopId())
+      if (error) return alert(error.message.includes('foreign key') ? `🚫 ${cname} delete nahi hoga, uske naam par hisaab ya bill hai.` : error.message)
+      load()
+      alert(`✅ ${cname} hat gaya`)
+    } finally { setBusy(false) }
   }
 
   function startEdit(c: any) {
@@ -137,33 +132,40 @@ export default function Customers() {
   }
 
   async function saveEdit(id: string) {
+    if (busy) return
     if (!editName.trim()) return alert('Enter Name')
-    // ⭐ NAYA - Edit me bhi number ka wahi check
     if (editPhone.trim() && !phoneSahiHai(editPhone)) {
       return alert('📱 Phone number poora 10 ank ka hona chahiye.\n\nAisa likho: 9876543210\n+91 wala bhi chalega: +91 98765 43210\n\nNahi daalna hai toh khaali chhod do.')
     }
     const already = numberWalaGrahak(editPhone, id)
     if (already) return alert(`⚠️ Ye number pehle se ${already.name} ka hai!\n\nIs dukaan me ek number ka ek hi graahak hoga. Dusra number daalo, ya khaali chhod do.`)
-    const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: saafPhone(editPhone) || null }).eq('id', id).eq('shop_id', getCurrentShopId())
-    if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai.' : error.message)
-    setEditingId(null); load()
+    setBusy(true)
+    try {
+      const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: saafPhone(editPhone) || null }).eq('id', id).eq('shop_id', getCurrentShopId())
+      if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai.' : error.message)
+      setEditingId(null); load()
+    } finally { setBusy(false) }
   }
 
   async function savePay(c: any) {
+    if (busy) return
     if (!payAmount || Number(payAmount) <= 0) return alert('Enter Amount')
-    const shopId = getCurrentShopId()
-    const { data: { user } } = await supabase.auth.getUser()
-    const { error } = await supabase.from('ledger').insert([{
-      customer_id: c.id,
-      shop_id: shopId,
-      owner_id: user?.id,
-      type: payType,
-      amount: Number(payAmount),
-      note: payType === 'jama' ? `Payment Received - ${c.name}` : `Credit Given - ${c.name}`
-    }])
-    if (error) return alert(error.message)
-    setShowPay(null); setPayAmount(''); load()
-    alert(payType === 'jama' ? '✅ Payment Received!' : '🔴 Credit Added!')
+    setBusy(true)
+    try {
+      const shopId = getCurrentShopId()
+      const ownerId = await getEffectiveOwnerId()
+      const { error } = await supabase.from('ledger').insert([{
+        customer_id: c.id,
+        shop_id: shopId,
+        owner_id: ownerId,
+        type: payType,
+        amount: Number(payAmount),
+        note: payType === 'jama' ? `Payment Received - ${c.name}` : `Credit Given - ${c.name}`
+      }])
+      if (error) return alert(error.message)
+      setShowPay(null); setPayAmount(''); load()
+      alert(payType === 'jama' ? '✅ Payment Received!' : '🔴 Credit Added!')
+    } finally { setBusy(false) }
   }
 
   function callCustomer(phone: string) {
@@ -196,7 +198,6 @@ export default function Customers() {
   const noPhoneCount = enriched.filter((c: any) => !c.phone).length
   const withPhoneCount = enriched.filter((c: any) => String(c.phone || '').replace(/\D/g, '').slice(-10).length === 10).length
 
-  // ⭐ Taiyaar Offer ke namune
   const OFFER_TEMPLATES = [
     { label: '🎉 Diwali Offer', text: 'Diwali ki shubhkamnaye! 🪔\nAaj se Diwali tak sab saaman par *10% chhoot*.\nJaldi aaiye, stock seemit hai!' },
     { label: '🎨 Holi Offer', text: 'Holi ki shubhkamnaye! 🎨\nRang, gulaal aur mithaas par *khaas chhoot*.\nAaj hi le jaiye!' },
@@ -257,6 +258,8 @@ export default function Customers() {
   const recordBal = recordOf ? balance(recordOf.id) : null
   const recordMonth = recordOf ? shoppingInPeriod(recordOf.id, 30) : { amount: 0, bills: 0 }
   const recordFirst = recordRows.length ? recordRows[recordRows.length - 1]?.created_at : null
+  const tareekh = (d: string) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
+  const samay = (d: string) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })
 
   return (
     <div className="page-wrap">
@@ -328,7 +331,6 @@ export default function Customers() {
         </div>
       )}
 
-      {/* ⭐ Offer Bhejo */}
       <div className="anim cust-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📣 Offer Bhejo - Sab Customer ko</b>
@@ -422,7 +424,6 @@ export default function Customers() {
         )}
       </div>
 
-      {/* ⭐ Top Shopping Customer */}
       <div className="anim cust-card" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 16, borderRadius: 14, marginTop: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>🏆 Top Shopping Customer</b>
@@ -435,8 +436,7 @@ export default function Customers() {
         </div>
         {showTop && (
           <div className="slide-up" style={{ marginTop: 12 }}>
-            {/* ⭐ CHANGED - UPI bhi mention */}
-            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#92400e' }}>{periodLabel} me sabse zyada kharidne wale. Cash, UPI aur Udhaar teeno gina hai. Walk-in wale bill isme nahi aayenge.</p>
+            <p style={{ margin: '0 0 10px', fontSize: 12, color: '#92400e' }}>{periodLabel} me sabse zyada kharidne wale. Cash, UPI aur Udhaar teeno gina hai, Cash+UPI wala bill ek hi baar gina hai. Walk-in wale bill isme nahi aayenge.</p>
             {topList.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13, margin: 0 }}>Is samay me kisi naam wale customer ne kharid nahi ki.</p>}
             {topList.map((c: any, i: number) => (
               <div key={c.id} className="row-hover" style={{ marginBottom: 10, borderRadius: 8, padding: '4px 6px' }}>
@@ -453,7 +453,6 @@ export default function Customers() {
         )}
       </div>
 
-      {/* ⭐ Jo grahak aana band kar gaya */}
       {inactive.length > 0 && (
         <div className="anim cust-card" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 16, borderRadius: 14, marginTop: 12 }}>
           <b style={{ fontSize: 16 }}>😴 Jo Grahak Aana Band Kar Gaya ({inactive.length})</b>
@@ -534,20 +533,19 @@ export default function Customers() {
                           <p style={{ margin: 0, fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Ye number pehle se {numberWalaGrahak(editPhone, c.id).name} ka hai.</p>
                         )}
                         <div style={{ display: 'flex', gap: 8 }}>
-                          <button onClick={() => saveEdit(c.id)} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 10 }}>✅ Save</button>
+                          <button onClick={() => saveEdit(c.id)} disabled={busy} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 10, opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '✅ Save'}</button>
                           <button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>❌ Cancel</button>
                         </div>
                       </div>
                     ) : (
                       <>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
-                          <div style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>👤 {c.name}</b><div style={{ fontSize: 12, color: '#64748b' }}>{c.phone ? `📞 ${c.phone}` : '📵 No Phone - Add to send WhatsApp'}<br />{c.total} entries • Last: {c.last ? new Date(c.last).toLocaleDateString('en-IN') : 'No Entry'}{c.daysSince !== null && c.daysSince >= 30 ? ` • 😴 ${c.daysSince} din se nahi aaya` : ''}</div></div>
+                          <div style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>👤 {c.name}</b><div style={{ fontSize: 12, color: '#64748b' }}>{c.phone ? `📞 ${c.phone}` : '📵 No Phone - Add to send WhatsApp'}<br />{c.total} entries • Last: {c.last ? tareekh(c.last) : 'No Entry'}{c.daysSince !== null && c.daysSince >= 30 ? ` • 😴 ${c.daysSince} din se nahi aaya` : ''}</div></div>
                           <span style={{ fontSize: 11, background: s.bg, color: '#fff', padding: '4px 8px', borderRadius: 10, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{s.label}</span>
                         </div>
                         <div style={{ display: 'flex', gap: 8, fontSize: 12, color: '#64748b', marginTop: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, flexWrap: 'wrap' }}>
                           <span>Credit <b style={{ color: '#dc2626' }}>₹{c.udhaar.toLocaleString('en-IN')}</b></span><span>|</span><span>Received <b style={{ color: '#16a34a' }}>₹{c.jama.toLocaleString('en-IN')}</b></span><span>|</span><span>Balance <b style={{ color: s.text }}>₹{c.baki.toLocaleString('en-IN')}</b></span>
                         </div>
-                        {/* ⭐ CHANGED - UPI bhi dikhata hai */}
                         <div style={{ fontSize: 12, color: '#92400e', marginTop: 6, background: '#fffbeb', padding: '8px 10px', borderRadius: 8 }}>
                           🛒 Kul Kharid <b>₹{c.shopping.toLocaleString('en-IN')}</b> • {c.billCount} bill • Cash ₹{c.cashShopping.toLocaleString('en-IN')} • UPI ₹{(c.upiShopping || 0).toLocaleString('en-IN')} • Udhaar ₹{c.creditShopping.toLocaleString('en-IN')}
                         </div>
@@ -559,7 +557,7 @@ export default function Customers() {
                             </div>
                             <input className="input" type="number" placeholder="Amount ₹" value={payAmount} onChange={e => setPayAmount(e.target.value)} />
                             <div style={{ display: 'flex', gap: 6 }}>
-                              <button onClick={() => savePay(c)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: 10 }}>✅ Save</button>
+                              <button onClick={() => savePay(c)} disabled={busy} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: 10, opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '✅ Save'}</button>
                               <button onClick={() => setShowPay(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>Cancel</button>
                             </div>
                           </div>
@@ -574,7 +572,7 @@ export default function Customers() {
                         <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                           <button onClick={() => setRecordOf(c)} className="small-btn" style={{ flex: 1, minWidth: 120, background: '#7c3aed', color: '#fff', padding: '9px 6px', fontSize: 12 }}>📜 Poora Record</button>
                           <button onClick={() => startEdit(c)} className="small-btn" style={{ flex: 1, minWidth: 110, background: '#0f172a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>✏️ Edit Name / Phone</button>
-                          <button onClick={() => del(c.id, c.name)} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12 }}>🗑️ Remove</button>
+                          <button onClick={() => del(c.id, c.name)} disabled={busy} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12, opacity: busy ? 0.6 : 1 }}>🗑️ Remove</button>
                         </div>
                       </>
                     )}
@@ -587,7 +585,6 @@ export default function Customers() {
         </div>
       </div>
 
-      {/* ⭐ NAYA - Is Page ki Step to Step Guide */}
       <div className="anim cust-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <b style={{ fontSize: 16 }}>📖 Is Page ko Kaise Use Kare - Step to Step Guide</b>
@@ -613,12 +610,11 @@ export default function Customers() {
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>💵 Jama aur Udhaar Dalna</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Grahak ne <b>paisa diya</b> toh uske dabbe me <b>💵 + Jama</b> dabao.</div></div>
             <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Grahak ne <b>udhaar liya</b> aur bill nahi kata, toh <b>🔴 + Udhaar</b> dabao.<br /><small style={{ color: '#64748b' }}>💡 Agar bill kaat rahe ho toh yaha udhaar mat dalo, billing se hi Credit chuno. Warna do baar jud jayega.</small></div></div>
-            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Rakam likho aur <b>✅ Save</b> dabao. Baki apne aap badal jayega.</div></div>
+            <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Rakam likho aur <b>✅ Save</b> dabao. Baki apne aap badal jayega. Button do baar dab jaye toh bhi do entry nahi banegi.</div></div>
 
             <h3 style={{ margin: '18px 0 4px', fontSize: 15 }}>📜 Kisi Customer ka Poora Record Dekhna</h3>
             <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Uske dabbe me <b>📜 Poora Record</b> dabao.</div></div>
-            {/* ⭐ CHANGED - UPI kharid bhi list me */}
-            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar dikhega: <b>kul kharid, dena baki, pichhle 30 din ki kharid, cash kharid, UPI kharid, udhaar kharid, ek bill ka ausat</b>.</div></div>
+            <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar dikhega: <b>kul kharid, dena baki, pichhle 30 din ki kharid, cash kharid, UPI kharid, udhaar kharid, ek bill ka ausat</b>. Cash+UPI wala bill kul kharid me ek hi baar gina jayega.</div></div>
             <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche uski <b>saari history</b> tareekh ke saath: kab bill kata, kab udhaar liya, kab jama diya.</div></div>
             <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Wahi se <b>💬 WhatsApp par Hisaab Bhejo</b> ya <b>📞 Call</b> bhi kar sakte ho. Band karne ke liye <b>← Wapas Jao</b> dabao.</div></div>
 
@@ -664,7 +660,6 @@ export default function Customers() {
         )}
       </div>
 
-      {/* ⭐ Ek Customer ka Poora Record */}
       {recordOf && recordBal && (
         <div onClick={() => setRecordOf(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.72)', zIndex: 990, overflowY: 'auto', padding: 14 }}>
           <div onClick={e => e.stopPropagation()} className="pop" style={{ width: '100%', maxWidth: 720, margin: '24px auto 90px', background: '#fff', borderRadius: 18, padding: 18 }}>
@@ -673,8 +668,8 @@ export default function Customers() {
                 <h2 style={{ margin: 0, fontSize: 22 }}>👤 {recordOf.name}</h2>
                 <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
                   {recordOf.phone ? `📞 ${recordOf.phone}` : '📵 No Phone'}
-                  {recordFirst ? ` • Pehli baar ${new Date(recordFirst).toLocaleDateString('en-IN')}` : ''}
-                  {recordBal.lastBill ? ` • Aakhri kharid ${new Date(recordBal.lastBill).toLocaleDateString('en-IN')}` : ''}
+                  {recordFirst ? ` • Pehli baar ${tareekh(recordFirst)}` : ''}
+                  {recordBal.lastBill ? ` • Aakhri kharid ${tareekh(recordBal.lastBill)}` : ''}
                 </p>
               </div>
               <button onClick={() => setRecordOf(null)} className="small-btn" style={{ background: '#f1f5f9', width: 38, height: 38, borderRadius: 10, fontWeight: 'bold', flexShrink: 0 }}>✕</button>
@@ -701,7 +696,6 @@ export default function Customers() {
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#16a34a' }}>₹{recordBal.cashShopping.toLocaleString('en-IN')}</div>
                 <small style={{ color: '#64748b' }}>Nakad diya</small>
               </div>
-              {/* ⭐ NAYA - UPI Kharid dabba */}
               <div className="stat-card" style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: 12, borderRadius: 12 }}>
                 <small style={{ color: '#64748b' }}>📱 UPI Kharid</small>
                 <div style={{ fontSize: 20, fontWeight: 'bold', color: '#0284c7' }}>₹{(recordBal.upiShopping || 0).toLocaleString('en-IN')}</div>
@@ -737,7 +731,7 @@ export default function Customers() {
                       <b style={{ fontSize: 13, color: h.type === 'udhaar' ? '#dc2626' : '#16a34a' }}>
                         {cash ? '💵 Cash Bill' : upi ? '📱 UPI Bill' : cred ? '🔴 Udhaar Bill' : h.type === 'udhaar' ? '🔴 Udhaar Diya' : '🟢 Jama Mila'}
                       </b>
-                      <br /><small style={{ color: '#64748b' }}>{new Date(h.created_at).toLocaleDateString('en-IN')} {new Date(h.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</small>
+                      <br /><small style={{ color: '#64748b' }}>{tareekh(h.created_at)} {samay(h.created_at)}</small>
                       {h.note && <><br /><small style={{ wordBreak: 'break-word' }}>{h.note}</small></>}
                     </div>
                     <b style={{ color: h.type === 'udhaar' ? '#dc2626' : '#16a34a', flexShrink: 0 }}>₹{Number(h.amount).toLocaleString('en-IN')}</b>
