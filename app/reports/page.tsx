@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, checkFeature } from '../../lib/shop'
-// ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
 import { istDate, aajIST } from '../../lib/ist'
 
 export default function Reports() {
@@ -11,14 +10,11 @@ export default function Reports() {
   const [mode, setMode] = useState<'today' | 'yesterday' | 'custom'>('today')
   const [customDate, setCustomDate] = useState(() => aajIST())
   const [shopName, setShopName] = useState('Rav Kirana Store')
-  // ⭐ NAYA - Band Screen ke liye
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [showGuide, setShowGuide] = useState(false)
 
   async function load() {
-    // ⭐ LEVEL 3 - Maintenance + Reports Feature Check - URL se ghusne pe bhi band
-    // ⭐ Band hai toh sirf Band wali screen, page nahi dikhega
     const chk: any = await checkFeature('reports')
     if (!chk.allowed) {
       if (chk.reason === 'maintenance') { setBlocked({ title: '🛠️ Maintenance Mode', msg: chk.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' }); setChecking(false); return }
@@ -36,7 +32,6 @@ export default function Reports() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ BADLA - Tareekh Bharat ke time par, UTC par nahi
   function getDateStr(offset: number) {
     const d = new Date(aajIST() + 'T12:00:00+05:30')
     d.setDate(d.getDate() + offset)
@@ -44,14 +39,20 @@ export default function Reports() {
   }
 
   const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
-  // ⭐ NAYA - Cancel aur Return bikri nahi hai, wo bikri se ghatenge
   function isUlta(r: any) { const n = noteOf(r); return n.startsWith('cancel') || n.startsWith('return') }
   function isBill(r: any) { return !isUlta(r) && noteOf(r).includes('bill') }
-  // ⭐ BADLA - UPI bikri alag, pehle Cash me gin jaati thi aur galla jhootha dikhta tha
-  function isUpiBill(r: any) { return r.type === 'jama' && isBill(r) && noteOf(r).includes('upi') }
-  function isCashBill(r: any) { return r.type === 'jama' && isBill(r) && !noteOf(r).includes('upi') }
+  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
+  // Pehle Cash+UPI ka cash hissa UPI Sales me gin jata tha.
+  function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
+  function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') && !isUlta(r) }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
+  function isUpiJama(r: any) { return noteOf(r).startsWith('upi jama') }
   function isOldCollection(r: any) { return r.type === 'jama' && !isBill(r) && !isUlta(r) }
+  // ⭐ NAYA - UPI se kitna aaya, bill wala aur QR wala dono, cancel ghata ke
+  function upiAaya(rows: any[]) {
+    return rows.filter((x: any) => isUpiBill(x) || isUpiJama(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+      - rows.filter((x: any) => noteOf(x).startsWith('cancel upi')).reduce((a: number, b: any) => a + Number(b.amount), 0)
+  }
 
   const targetDate = mode === 'today' ? getDateStr(0) : mode === 'yesterday' ? getDateStr(-1) : customDate
   const dayRows = ledger.filter((x: any) => x.created_at && istDate(x.created_at) === targetDate)
@@ -59,46 +60,44 @@ export default function Reports() {
 
   const cashSales = sum(dayRows.filter((x: any) => isCashBill(x)))
   const upiSales = sum(dayRows.filter((x: any) => isUpiBill(x)))
+  const upiAayaAaj = upiAaya(dayRows)
   const creditSales = sum(dayRows.filter((x: any) => isCreditBill(x)))
   const otherUdhaar = sum(dayRows.filter((x: any) => x.type === 'udhaar' && !isCreditBill(x) && !isUlta(x)))
   const oldCollection = sum(dayRows.filter((x: any) => isOldCollection(x)))
   const oldCash = sum(dayRows.filter((x: any) => isOldCollection(x) && !noteOf(x).includes('upi')))
   const oldUpi = oldCollection - oldCash
-  // ⭐ NAYA - Cancel aur Return bikri se ghatenge, Profit jaisa hi niyam
   const cancelCredit = sum(dayRows.filter((x: any) => noteOf(x).startsWith('cancel jama')))
   const returnCredit = sum(dayRows.filter((x: any) => noteOf(x).startsWith('return jama')))
   const ultaCash = sum(dayRows.filter((x: any) => isUlta(x) && Number(x.amount) < 0))
 
   const totalSales = cashSales + upiSales + creditSales - cancelCredit - returnCredit + ultaCash
-  // ⭐ BADLA - Galle me sirf cash aayega, UPI bank me gaya hai
   const cashInHand = cashSales + oldCash + ultaCash
-  // ⭐ BADLA - Aadha paisa wala bill ek hi bill hai, do nahi
   const dayBills = dayRows.filter((x: any) => isBill(x) && !(isCashBill(x) && noteOf(x).includes('(partial)'))).length
 
   const perCustomer = customers.map((c: any) => {
     const rows = dayRows.filter((x: any) => x.customer_id === c.id)
     const cash = sum(rows.filter((x: any) => isCashBill(x)))
-    const upi = sum(rows.filter((x: any) => isUpiBill(x)))
+    const upi = upiAaya(rows)
+    const upiBill = sum(rows.filter((x: any) => isUpiBill(x)))
     const cred = sum(rows.filter((x: any) => isCreditBill(x)))
-    const coll = sum(rows.filter((x: any) => isOldCollection(x)))
+    const coll = sum(rows.filter((x: any) => isOldCollection(x) && !isUpiJama(x)))
     const wapas = sum(rows.filter((x: any) => noteOf(x).startsWith('cancel jama') || noteOf(x).startsWith('return jama'))) - sum(rows.filter((x: any) => isUlta(x) && Number(x.amount) < 0))
-    return { ...c, cash, upi, u: cred, j: coll, wapas, totalSale: cash + upi + cred - wapas, rows }
+    return { ...c, cash, upi, u: cred, j: coll, wapas, totalSale: cash + upiBill + cred - wapas, rows }
   }).filter((c: any) => c.cash !== 0 || c.upi !== 0 || c.u !== 0 || c.j !== 0 || c.wapas !== 0)
     .sort((a: any, b: any) => b.totalSale - a.totalSale)
 
   const walkInRows = dayRows.filter((x: any) => !x.customer_id)
   const walkInCash = sum(walkInRows.filter((x: any) => isCashBill(x)))
-  const walkInUpi = sum(walkInRows.filter((x: any) => isUpiBill(x)))
+  const walkInUpi = upiAaya(walkInRows)
   const walkInCredit = sum(walkInRows.filter((x: any) => isCreditBill(x)))
 
   const fmtDate = new Date(targetDate + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   function shareReport() {
-    const msg = `📊 *${shopName.toUpperCase()} - DAILY REPORT*\n📅 ${fmtDate}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n📱 UPI Sales: ₹${upiSales}\n🔴 Credit Sales: ₹${creditSales}${cancelCredit + returnCredit - ultaCash > 0 ? `\n↩️ Cancel/Return: -₹${cancelCredit + returnCredit - ultaCash}` : ''}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)${oldUpi > 0 ? `\n   Cash ₹${oldCash} + UPI ₹${oldUpi}` : ''}\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${dayBills}\n----------------------\nThank You 🙏`
+    const msg = `📊 *${shopName.toUpperCase()} - DAILY REPORT*\n📅 ${fmtDate}\n----------------------\n💵 Cash Sales: ₹${cashSales}\n📱 UPI Aaya: ₹${upiAayaAaj} (Bank me)\n🔴 Credit Sales: ₹${creditSales}${cancelCredit + returnCredit - ultaCash > 0 ? `\n↩️ Cancel/Return: -₹${cancelCredit + returnCredit - ultaCash}` : ''}\n*Total Sales: ₹${totalSales}*\n🟢 Old Collection: ₹${oldCollection} (Sale nahi)${oldUpi > 0 ? `\n   Cash ₹${oldCash} + UPI ₹${oldUpi}` : ''}\n💰 Cash In Hand: ₹${cashInHand}\n🧾 Bills: ${dayBills}\n----------------------\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
 
-  // ⭐ Check pura hone tak page mat dikhao
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
@@ -107,7 +106,6 @@ export default function Reports() {
     )
   }
 
-  // ⭐ Band hai toh sirf ye screen, page bilkul nahi
   if (blocked) {
     return (
       <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui', boxSizing: 'border-box' }}>
@@ -161,7 +159,7 @@ export default function Reports() {
 
       <div className="top-stats">
         <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>💵 Cash Sales</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{cashSales.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Cash me Maal becha</small></div>
-        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>📱 UPI Sales</small><h2 style={{ margin: '4px 0 0', color: '#0284c7' }}>₹{upiSales.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Bank me gaya, galle me nahi</small></div>
+        <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>📱 UPI Aaya</small><h2 style={{ margin: '4px 0 0', color: '#0284c7' }}>₹{upiAayaAaj.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Bank me gaya, galle me nahi</small></div>
         <div className="card anim" style={{ background: '#fff', padding: 16, borderRadius: 14 }}><small style={{ color: '#64748b' }}>🔴 Credit Sales</small><h2 style={{ margin: '4px 0 0', color: '#dc2626' }}>₹{creditSales.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Udhaar me Maal becha{otherUdhaar > 0 ? ` • Bina bill udhaar ₹${otherUdhaar.toLocaleString('en-IN')}` : ''}</small></div>
         <div className="card anim" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 16, borderRadius: 14 }}><small style={{ color: '#16a34a' }}>🟢 Old Collection</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{oldCollection.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Purana Udhaar wasool - Sale nahi{oldUpi > 0 ? ` • Cash ₹${oldCash.toLocaleString('en-IN')} + UPI ₹${oldUpi.toLocaleString('en-IN')}` : ''}</small></div>
         <div className="card anim" style={{ background: 'linear-gradient(135deg,#0f172a,#1e293b)', color: '#fff', padding: 16, borderRadius: 14 }}><small style={{ opacity: 0.8 }}>Total Sales (Cash + UPI + Credit)</small><h2 style={{ margin: '4px 0 0' }}>₹{totalSales.toLocaleString('en-IN')}</h2><small style={{ opacity: 0.8 }}>Bills: {dayBills} • Cash In Hand ₹{cashInHand.toLocaleString('en-IN')}{cancelCredit + returnCredit - ultaCash > 0 ? ` • Cancel/Return -₹${(cancelCredit + returnCredit - ultaCash).toLocaleString('en-IN')}` : ''}</small></div>
@@ -173,7 +171,7 @@ export default function Reports() {
           {walkInCash + walkInUpi + walkInCredit > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px dashed #ddd', background: '#f8fafc', borderRadius: 8, paddingLeft: 8, paddingRight: 8 }}>
               <div><b>🚶 Walk-in Customer</b><br /><small style={{ color: '#64748b' }}>Naam nahi chuna tha</small></div>
-              <div style={{ textAlign: 'right', fontSize: 13 }}><div style={{ color: '#16a34a' }}>Cash Sale ₹{walkInCash.toLocaleString('en-IN')}</div>{walkInUpi > 0 && <div style={{ color: '#0284c7' }}>UPI Sale ₹{walkInUpi.toLocaleString('en-IN')}</div>}<div style={{ color: '#dc2626' }}>Credit ₹{walkInCredit.toLocaleString('en-IN')}</div></div>
+              <div style={{ textAlign: 'right', fontSize: 13 }}><div style={{ color: '#16a34a' }}>Cash Sale ₹{walkInCash.toLocaleString('en-IN')}</div>{walkInUpi > 0 && <div style={{ color: '#0284c7' }}>UPI Aaya ₹{walkInUpi.toLocaleString('en-IN')}</div>}<div style={{ color: '#dc2626' }}>Credit ₹{walkInCredit.toLocaleString('en-IN')}</div></div>
             </div>
           )}
           {perCustomer.length === 0 && walkInCash + walkInUpi + walkInCredit === 0 && <p style={{ color: '#94a3b8', fontSize: 13 }}>No entry on this date.</p>}
@@ -182,7 +180,7 @@ export default function Reports() {
               <div><b>{c.name}</b><br /><small style={{ color: '#64748b' }}>{c.phone || ''} • {c.rows.length} entries • Sale ₹{c.totalSale.toLocaleString('en-IN')}</small></div>
               <div style={{ textAlign: 'right', fontSize: 13 }}>
                 <div style={{ color: '#16a34a' }}>Cash Sale ₹{c.cash.toLocaleString('en-IN')}</div>
-                {c.upi > 0 && <div style={{ color: '#0284c7' }}>UPI Sale ₹{c.upi.toLocaleString('en-IN')}</div>}
+                {c.upi > 0 && <div style={{ color: '#0284c7' }}>UPI Aaya ₹{c.upi.toLocaleString('en-IN')}</div>}
                 <div style={{ color: '#dc2626' }}>Credit ₹{c.u.toLocaleString('en-IN')}</div>
                 {c.wapas > 0 && <div style={{ color: '#d97706' }}>Cancel/Return -₹{c.wapas.toLocaleString('en-IN')}</div>}
                 {c.j > 0 && <div style={{ color: '#0284c7' }}>Old Collection ₹{c.j.toLocaleString('en-IN')}</div>}
@@ -200,8 +198,8 @@ export default function Reports() {
             const upi = isUpiBill(r)
             const cash = isCashBill(r)
             const cred = isCreditBill(r)
-            const label = ulta ? (noteOf(r).startsWith('cancel') ? '↩️ Cancel' : '↩️ Return') : upi ? '📱 UPI Sale' : cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : r.type === 'udhaar' ? '🔴 Other Udhaar' : noteOf(r).includes('upi') ? '🟢 Old Collection (UPI)' : '🟢 Old Collection'
-            const color = ulta ? '#d97706' : upi ? '#0284c7' : cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#0284c7'
+            const label = ulta ? (noteOf(r).startsWith('cancel') ? '↩️ Cancel' : '↩️ Return') : upi ? '📱 UPI Sale' : cash ? '💵 Cash Sale' : cred ? '🔴 Credit Sale' : isUpiJama(r) ? '📷 UPI Jama' : r.type === 'udhaar' ? '🔴 Other Udhaar' : noteOf(r).includes('upi') ? '🟢 Old Collection (UPI)' : '🟢 Old Collection'
+            const color = ulta ? '#d97706' : upi || isUpiJama(r) ? '#0284c7' : cash ? '#16a34a' : r.type === 'udhaar' ? '#dc2626' : '#0284c7'
             return (
               <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
                 <span>
@@ -225,12 +223,13 @@ export default function Reports() {
           <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 13 }}>Ek din ki bikri aur wasooli alag alag.</p>
 
           <div className="guide-step"><div className="guide-num">1</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar se din chuno: <b>Today</b>, <b>Yesterday</b> ya <b>Pick Date</b>. Din India ke time se gina jata hai, raat ki entry usi din me rahegi.</div></div>
-          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash Sales</b>, <b>UPI Sales</b> aur <b>Credit Sales</b> teen alag dabbe hai. Teeno jod ke Cancel aur Return ghata do toh <b>Total Sales</b> banta hai.</div></div>
-          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Old Collection</b> bikri nahi hai, purana udhaar wasool hai. Isliye Total Sales me nahi judta.</div></div>
-          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash In Hand</b> matlab galle me kitna cash aana chahiye: cash bikri aur cash wasooli, wapas diya paisa ghata ke. UPI isme nahi hai, wo bank me gaya hai. Kharcha aur supplier ko diya paisa isme se nahi ghata hai, uske liye <b>Cash Milan</b> dekho.</div></div>
-          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Aadha paisa wala bill ek hi bill</b> gina jayega, cash hissa aur udhaar hissa alag alag dabbe me jayega.</div></div>
-          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche left me graahak ke hisaab se aur right me din ki saari entry samay ke saath dikhegi. <b>↩️ Cancel</b> aur <b>↩️ Return</b> alag dikhenge.</div></div>
-          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 Share Report</b> se ye hisaab WhatsApp par bhej sakte ho.</div></div>
+          <div className="guide-step"><div className="guide-num">2</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash Sales</b> aur <b>Credit Sales</b> bikri hai. Cash+UPI wale bill ka cash hissa Cash me jayega, UPI hissa pehle Credit me katta hai. Dono jod ke Cancel aur Return ghata do toh <b>Total Sales</b> banta hai.</div></div>
+          <div className="guide-step"><div className="guide-num">3</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📱 UPI Aaya</b> matlab aaj UPI se kitna paisa bank me aaya, QR wala bhi isme hai. Ye bikri me alag se nahi judta, kyunki wo paisa Credit Sales me pehle hi gin liya gaya tha.</div></div>
+          <div className="guide-step"><div className="guide-num">4</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Old Collection</b> bikri nahi hai, purana udhaar wasool hai. Isliye Total Sales me nahi judta.</div></div>
+          <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash In Hand</b> matlab galle me kitna cash aana chahiye: cash bikri aur cash wasooli, wapas diya paisa ghata ke. UPI isme nahi hai, wo bank me gaya hai. Kharcha aur supplier ko diya paisa isme se nahi ghata hai, uske liye <b>Cash Milan</b> dekho.</div></div>
+          <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Aadha paisa wala bill ek hi bill</b> gina jayega, cash hissa aur udhaar hissa alag alag dabbe me jayega.</div></div>
+          <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche left me graahak ke hisaab se aur right me din ki saari entry samay ke saath dikhegi. <b>↩️ Cancel</b>, <b>↩️ Return</b> aur <b>📷 UPI Jama</b> alag dikhenge.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💬 Share Report</b> se ye hisaab WhatsApp par bhej sakte ho.</div></div>
 
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
             <b style={{ fontSize: 14 }}>⚠️ Do baat yaad rakho</b>
