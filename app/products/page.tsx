@@ -55,7 +55,8 @@ export default function Products() {
     setShopName(getCurrentShopName())
     // ⭐ NAYA - Category database se khud lao, purani padi ho toh bhi sahi aayegi
     if (shopId) {
-      const { data: dukaan } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
+const { data: dukaan, error: dukaanError } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
+alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop_type}\nExample: ${shopTypeData(dukaan?.shop_type, dukaan?.shop_name).item}\nError: ${dukaanError?.message || 'koi nahi'}`)
       if (dukaan) {
         const naya = shopTypeData(dukaan.shop_type, dukaan.shop_name)
         setEx(naya)
