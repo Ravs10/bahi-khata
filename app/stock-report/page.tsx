@@ -49,28 +49,35 @@ export default function StockReport() {
   const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
   function isUlta(r: any) { const n = noteOf(r); return n.startsWith('cancel') || n.startsWith('return') }
   function isBill(r: any) { return !isUlta(r) && noteOf(r).includes('bill') }
-  function isUpiBill(r: any) { return r.type === 'jama' && isBill(r) && noteOf(r).includes('upi') }
-  function isCashBill(r: any) { return r.type === 'jama' && isBill(r) && !noteOf(r).includes('upi') }
+  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
+  // Pehle Cash+UPI ka cash hissa UPI me gin jata tha aur bikri do baar judti thi.
+  function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
+  function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') && !isUlta(r) }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
+  // ⭐ NAYA - Cash+UPI wala bill, cash hissa aur UPI hissa alag alag
+  function isCashUpiCash(r: any) { return isCashBill(r) && noteOf(r).includes('(partial)') }
+  function isCashUpiUpi(r: any) { return isCreditBill(r) && noteOf(r).includes('cash+upi') }
 
   function parseItems(rows: any[]) {
     const map: any = {}
     const addToMap = (name: string, qty: number, row: any, sign = 1) => {
       if (!name || !qty) return
       if (!map[name]) map[name] = { name, qty: 0, bills: 0, cashQty: 0, upiQty: 0, creditQty: 0, wapasQty: 0 }
+      // ⭐ BADLA - Cash+UPI ke cash hisse se sirf Cash ginti badhegi,
+      // kul ginti aur bill ek hi baar, UPI wali line se.
+      if (sign > 0 && isCashUpiCash(row)) { map[name].cashQty += qty; return }
       map[name].qty += qty * sign
       if (sign > 0) map[name].bills += 1
       if (sign < 0) map[name].wapasQty += qty
       if (sign > 0 && isCashBill(row)) map[name].cashQty += qty
-      if (sign > 0 && isUpiBill(row)) map[name].upiQty += qty
-      if (sign > 0 && isCreditBill(row)) map[name].creditQty += qty
+      if (sign > 0 && (isUpiBill(row) || isCashUpiUpi(row))) map[name].upiQty += qty
+      if (sign > 0 && isCreditBill(row) && !isCashUpiUpi(row)) map[name].creditQty += qty
     }
     const prodNames = products.map((p: any) => p.name).filter(Boolean).sort((a: string, b: string) => b.length - a.length)
 
     rows.forEach((row: any) => {
       const ulta = isUlta(row)
       if (!isBill(row) && !ulta) return
-      if (isCashBill(row) && noteOf(row).includes('(partial)')) return
       const sign = ulta ? -1 : 1
       let after = row.note || ''
       after = after.replace(/^.*?bill(?:\s*\([^)]*\))?\s*-\s*/i, '')
@@ -125,8 +132,6 @@ export default function StockReport() {
   const lowItems = products.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   const outItems = products.filter((p: any) => Number(p.stock) <= 0)
 
-  // 🟠 FALTU STOCK KA HISAAB
-  // Roz ki bikri pichle 30 din se. Dukaan nayi hai toh jitne din ka data hai utne se.
   const pehlaBill = ledger.filter(isBill).map((x: any) => istDate(x.created_at)).sort()[0]
   const dataDin = pehlaBill
     ? Math.min(30, Math.max(1, Math.round((new Date(aajIST()).getTime() - new Date(pehlaBill).getTime()) / 86400000) + 1))
@@ -139,8 +144,6 @@ export default function StockReport() {
     .map((p: any) => {
       const stock = Number(p.stock)
       const bika30 = sold30[p.name] || 0
-      // ⭐ FIX - Saaman ki umar se hisaab, dukaan ki umar se nahi.
-      // Aaj dala hua maal kal faltu nahi dikhega.
       const umar = p.created_at
         ? Math.max(1, Math.round((new Date(aajIST()).getTime() - new Date(istDate(p.created_at)).getTime()) / 86400000) + 1)
         : dataDin
@@ -151,7 +154,6 @@ export default function StockReport() {
       const faltuQty = rozBikri > 0 ? Math.max(0, stock - rozBikri * 30) : stock
       const faltuPaisa = Math.round(faltuQty * kharid)
       const mangao = Math.max(0, Math.ceil(rozBikri * 15 - stock))
-      // ⭐ FIX - 15 din se kam purana saaman faltu me aayega hi nahi
       const halat = umar < 15 ? 'theek'
         : bika30 === 0 ? 'dead'
         : dinKaStock > 60 ? 'laal'
@@ -342,7 +344,7 @@ export default function StockReport() {
           <div className="guide-step"><div className="guide-num">5</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Fasa paisa <b>kharid daam</b> par gina hai. Kisi item ka kharid daam bhara nahi hai toh uska paisa zero dikhega, Stock page par jaake bhar do.</div></div>
           <div className="guide-step"><div className="guide-num">6</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Season wali cheez, jaise thand me heater, garmi me faltu dikhegi par woh faltu nahi hai. Use chhod ke baki par dhyan do.</div></div>
           <div className="guide-step"><div className="guide-num">7</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Neeche din chuno: <b>Today</b>, <b>Yesterday</b>, <b>Pick Date</b> ya <b>All Time</b>. List me sabse zyada bikne wala sabse upar hoga, aur har item ke neeche likha hoga kitne din ka stock pada hai aur aur kitna mangana hai.</div></div>
-          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Aadha paisa wala bill ek hi baar gina jayega.</b> Maal wapas aaya ya bill cancel hua toh ginti aur bikri dono ghat jayegi.</div></div>
+          <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Cash+UPI wala bill ek hi baar gina jayega.</b> Cash hissa Cash me aur UPI hissa UPI me dikhega. Maal wapas aaya ya bill cancel hua toh ginti aur bikri dono ghat jayegi.</div></div>
           <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Purana udhaar wasool</b> bikri nahi hai, isliye is report me nahi gina jata. Upar alag se likha aayega.</div></div>
           <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Upar laal dabba batata hai kitna saaman <b>kam ya khatam</b> hai. Use dabane se Stock page khul jayega.</div></div>
 
