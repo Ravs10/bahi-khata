@@ -24,5 +24,10 @@
     "autoprefixer": "10.4.20",
     "postcss": "8.4.40",
     "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "@aws-sdk/core": "3.982.3",
+    "@aws-sdk/credential-provider-ini": "3.974.3",
+    "@aws-sdk/nested-clients": "3.998.11"
   }
 }
