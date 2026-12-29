@@ -153,8 +153,6 @@ export default function Home() {
 
       const ledger = led || []
       const note = (x: any) => (x.note || '').toLowerCase()
-      // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
-      // Pehle Cash+UPI ka cash hissa UPI Sales me gin jata tha.
       const isUpiBill = (x: any) => x.type === 'jama' && note(x).startsWith('upi bill')
       const isCashBill = (x: any) => x.type === 'jama' && note(x).includes('cash bill')
       const isCreditBill = (x: any) => x.type === 'udhaar' && note(x).includes('bill')
@@ -162,6 +160,8 @@ export default function Home() {
       const isCancelReturn = (x: any) => note(x).startsWith('cancel') || note(x).startsWith('return')
       const total = (rows: any[]) => rows.reduce((a: number, b: any) => a + Number(b.amount), 0)
       const ultaUdhaar = (rows: any[]) => total(rows.filter((x: any) => note(x).startsWith('cancel jama') || note(x).startsWith('return jama')))
+      // ⭐ NAYA - Return aur Cancel me wapas gaya cash
+      const ultaCash = (rows: any[]) => rows.filter((x: any) => isCancelReturn(x) && Number(x.amount) < 0).reduce((a: number, b: any) => a + Math.abs(Number(b.amount)), 0)
 
       const cashSales = total(ledger.filter(isCashBill))
       const upiSales = total(ledger.filter(isUpiBill))
@@ -178,11 +178,9 @@ export default function Home() {
 
       const today = istDate(new Date())
       const todayRows = ledger.filter((x: any) => x.created_at && istDate(x.created_at) === today)
-      // ⭐ BADLA - Aaj UPI se kitna aaya, UPI Jama se. Pehle Cash+UPI ka cash gin jata tha.
       const todayUpi = total(todayRows.filter((x: any) => isUpiBill(x) || isUpiJama(x)))
         - total(todayRows.filter((x: any) => note(x).startsWith('cancel upi')))
 
-      // ⭐ NAYA - Is mahine ka Profit, Profit page jaisa hi hisaab
       let monthProfit = 0, monthSales = 0, monthMargin = 0
       try {
         const mahina = mahinaIST()
@@ -220,7 +218,8 @@ export default function Home() {
         products: pro?.length || 0, customers: cus?.length || 0, udhaar, jama: oldCollection,
         cashSales, upiSales, creditSales, oldCollection, pending, pendingCount,
         todaySales: total(todayRows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x))) - ultaUdhaar(todayRows),
-        todayCash: total(todayRows.filter(isCashBill)),
+        // ⭐ BADLA - Aaj wapas gaya cash ghata ke dikhao
+        todayCash: total(todayRows.filter(isCashBill)) - ultaCash(todayRows),
         todayUpi,
         monthProfit, monthSales, monthMargin,
         totalSales: cashSales + upiSales + creditSales - ultaUdhaar(ledger),
@@ -338,10 +337,10 @@ export default function Home() {
 
   const guide: [string, string[]][] = [
     ['🏪 Upar Wala Kaala Dabba', [
-      'Sabse upar hare rang me dukaan ka naam hai jis dukaan me tum abhi ho. Bill kaatne se pehle ye zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.',
+      'Sabse upar hare rang me dukaan ka naam hai jis dukaan me tum abhi ho. Neeche 📒 Bahi-Khata ERP aur A Complete Multi Shop ERP likha hai, matlab ek se zyada dukaan ek hi app me chal sakti hai. Bill kaatne se pehle dukaan ka naam zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.',
       '🏪 Switch Shop → dabane se dusri dukaan me ja sakte ho. Manager ko ye nahi dikhega, kyunki use sirf ek dukaan mili hai.',
       'Peeli patti batati hai tum kaun ho. 👑 OWNER matlab dukaan tumhari hai, 👔 MANAGER ya 👷 STAFF matlab tum kisi aur ki dukaan sambhal rahe ho.',
-      'Hara dabba 📅 Today Sales hai, aaj kul kitna becha aur usme cash kitna aur UPI kitna aaya. Laal dabba 🔴 Pending hai, graahako se kul kitna lena hai. Din India ke time se gina jata hai.',
+      'Hara dabba 📅 Today Sales hai, aaj kul kitna becha aur usme cash kitna aur UPI kitna aaya. Return ya Cancel me cash wapas gaya hai toh Cash utna kam dikhega. Laal dabba 🔴 Pending hai, graahako se kul kitna lena hai. Din India ke time se gina jata hai.',
       '🔔 Approval Pending wala safed dabba dikhe toh Manager ne kuch karne ki request bheji hai. Tap karke haan ya na karo. Bina tumhare haan ke wo kaam nahi hoga.',
     ]],
     ['💰 Plan Wale Dabbe', [
@@ -366,9 +365,9 @@ export default function Home() {
       '📦 Add Stock aur 📋 View Stock se saaman jodo aur dekho. 👥 Add Customer se graahak jodo.',
       '🧾 Billing roz ka sabse zyada use hone wala hai. Cash, UPI QR aur udhaar, teeno ka bill yahi katega.',
       '📒 Credit Ledger me har graahak ka udhaar aur jama dikhega. Kisi ne paise diye toh yahi jama karo.',
-      '🚚 Supplier / Purchase me likho maal kaha se aaya aur kis ko kitna dena hai. 💸 Kharcha me kiraya, bijli, tankhwah likho. Ye dono likhoge tabhi 💰 Monthly Profit sach dikhayega.',
+      '🚚 Supplier / Purchase me likho maal kaha se aaya aur kis ko kitna dena hai. 💸 Kharcha me kiraya, bijli, tankhwah likho. Dono me Cash ya UPI chunna hota hai. Ye likhoge tabhi 💰 Monthly Profit sach dikhayega.',
       'Pada maal apne aap save hota hai. Dashboard khulte hi app stock aur kharid daam se keemat nikaal ke save kar deta hai. Tumhe kuch bharna nahi hai, bas har saaman ka kharid daam Stock page par bhara hona chahiye.',
-      '💵 Cash Milan raat ko dukaan band karte time kholo. App batayega galle me kitna hona chahiye, tum gin ke likho kitna nikla.',
+      '💵 Cash Milan raat ko dukaan band karte time kholo. App batayega galle me kitna hona chahiye, tum gin ke likho kitna nikla. UPI se diya kharcha aur Supplier ka paisa app apne aap gin lega.',
       '📊 Daily Report din ka hisaab, 📦 Stock Report saaman ka hisaab, 📥 Download Report file me utaarne ke liye, 📊 All Shops Report saari dukaan ek saath, 📈 Shop Profit Graph munafa tasveer me.',
       '🏪 My Shops me dukaan banao, badlo, UPI ID daalo aur Manager Staff jodo. 💰 Pay / Renew se plan lo.',
       '👤 My Profile me apna naam, phone number aur address bharo, aur password badlo.',
@@ -425,7 +424,6 @@ export default function Home() {
     { href: '/billing', show: features.billing, bg: '#fff', border: 'none', label: '📱 UPI Sales (All Time)', value: `₹${stats.upiSales || 0}`, color: '#0284c7', sub: 'UPI me Maal becha', subColor: '#64748b' },
     { href: '/billing', show: features.billing, bg: '#fff', border: 'none', label: '🔴 Credit Sales (All Time)', value: `₹${stats.creditSales}`, color: '#dc2626', sub: 'Udhaar me Maal becha', subColor: '#64748b' },
     { href: '/profit', show: features.profit, bg: '#fff', border: 'none', label: '📈 Total Sales', value: `₹${stats.totalSales ?? (stats.cashSales + (stats.upiSales || 0) + stats.creditSales)}`, color: '#0f172a', sub: 'Cash + UPI + Credit Sale', subColor: '#64748b' },
-    // ⭐ NAYA - Is mahine ka Profit wala dabba
     { href: '/profit', show: features.profit, bg: stats.monthProfit >= 0 ? 'linear-gradient(135deg,#16a34a,#15803d)' : 'linear-gradient(135deg,#dc2626,#b91c1c)', border: 'none', label: '💰 Is Mahine Ka Profit', value: `₹${(stats.monthProfit || 0).toLocaleString('en-IN')}`, color: '#fff', sub: `${stats.monthProfit >= 0 ? '✅ Munafa' : '⚠️ Ghata'} • Margin ${stats.monthMargin || 0}% • Bikri ₹${(stats.monthSales || 0).toLocaleString('en-IN')} • Tap →`, subColor: 'rgba(255,255,255,0.88)', dark: true },
     { href: '/reports', show: features.reports, bg: '#0f172a', border: 'none', label: '📅 Today Sales', value: `₹${stats.todaySales}`, color: '#fff', sub: `Cash ₹${stats.todayCash} • UPI ₹${stats.todayUpi || 0} • Tap →`, subColor: 'rgba(255,255,255,0.8)', dark: true },
   ].filter((c: any) => c.show)
@@ -533,7 +531,7 @@ export default function Home() {
           {!isImp && <a href="/shop-setup" className="head-switch">🏪 Switch Shop →</a>}
         </div>
         <h1 style={{ margin: '16px 0 0', fontSize: 27, lineHeight: 1.15 }}>📒 Bahi-Khata ERP</h1>
-        <p className="break-text" style={{ margin: '5px 0 0', opacity: 0.85, fontSize: 14.5 }}>{shopName} - Complete Shop ERP</p>
+        <p className="break-text" style={{ margin: '5px 0 0', opacity: 0.85, fontSize: 14.5 }}>{shopName} - A Complete Multi Shop ERP</p>
         <div className="head-strip" style={{ background: myRole === 'super_admin' ? '#0f172a' : myRole === 'owner' ? '#f59e0b' : '#0284c7', border: myRole === 'super_admin' ? '1px solid rgba(255,255,255,0.35)' : 'none' }}>
           <span className="break-text" style={{ flex: 1, minWidth: 0 }}>{myRole === 'super_admin' ? '👑 SUPER ADMIN' : myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span style={{ whiteSpace: 'nowrap' }}>🏪 {shopName}</span>
