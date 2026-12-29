@@ -53,13 +53,11 @@ export default function Products() {
   async function load() {
     const shopId = getCurrentShopId()
     setShopName(getCurrentShopName())
-    // ⭐ NAYA - Category database se khud lao, purani padi ho toh bhi sahi aayegi
     if (shopId) {
-const { data: dukaan, error: dukaanError } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
-alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop_type}\nExample: ${shopTypeData(dukaan?.shop_type, dukaan?.shop_name).item}\nError: ${dukaanError?.message || 'koi nahi'}`)
+      const { data: dukaan } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
       if (dukaan) {
         const naya = shopTypeData(dukaan.shop_type, dukaan.shop_name)
-        setEx(naya)
+        setEx({ ...naya })
         setUnit(naya.unit)
         setEditUnit(naya.unit)
         setShopName(dukaan.shop_name || getCurrentShopName())
@@ -447,7 +445,7 @@ alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop
   let guideNo = 0
 
   return (
-    <div className="page-wrap">
+    <div className="page-wrap" key={ex.item}>
       <style>{`
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
         .page-wrap { min-height:100vh; width:100%; max-width:1280px; margin:0 auto; padding:16px; font-family:system-ui; }
@@ -500,7 +498,7 @@ alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Manager - {shopName}</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Edit, +/-, Delete - All Direct From List</p>
+      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Edit, +/-, Delete - TEST ex: {ex.item}</p>
 
       <div className="top-stats">
         <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Items</small><h2 style={{ margin: '4px 0 0' }}>{list.length}</h2></div>
@@ -563,7 +561,7 @@ alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop
                   </div>
                 </div>
                 {fromShopId === toShopId && <p style={{ fontSize: 12.5, color: '#dc2626', fontWeight: 'bold', margin: '8px 0 0' }}>⚠️ Dono dukaan ek hi hai, dusri chuno.</p>}
-                <input className="input" placeholder={`🔍 Saaman dhoondo - Ex: ${ex.search}`} value={transferSearch} onChange={e => setTransferSearch(e.target.value)} style={{ marginTop: 12 }} />
+                <input key={'tr-' + ex.search} className="input" placeholder={`🔍 Saaman dhoondo - Ex: ${ex.search}`} value={transferSearch} onChange={e => setTransferSearch(e.target.value)} style={{ marginTop: 12 }} />
                 <p style={{ fontSize: 12.5, color: '#64748b', margin: '8px 0' }}>Jo saaman bhejna hai uske saamne quantity likho. Kai saaman ek saath bhej sakte ho, sab ki quantity alag alag.</p>
                 <div style={{ display: 'grid', gap: 8, maxHeight: 340, overflowY: 'auto', paddingRight: 2 }}>
                   {fromProducts.filter((p: any) => p.name.toLowerCase().includes(transferSearch.toLowerCase())).map((p: any) => (
@@ -664,7 +662,7 @@ alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop
       <div className="layout">
         <div className="form-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, display: 'grid', gap: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
           <h3 style={{ margin: 0 }}>➕ New Item</h3>
-          <input className="input" placeholder={`Item Name - Ex: ${ex.item}`} value={name} onChange={e => setName(e.target.value)} />
+          <input key={'item-' + ex.item} className="input" placeholder={`Item Name - Ex: ${ex.item}`} value={name} onChange={e => setName(e.target.value)} />
           {name.trim() && naamWala(name) && <small style={{ color: '#dc2626', fontWeight: 'bold' }}>⚠️ Is naam ka saaman pehle se hai, stock {naamWala(name).stock} {naamWala(name).unit || 'pcs'}. Wahi hai toh naya mat banao.</small>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <input className="input" placeholder="Bechne Ka Daam ₹" type="number" value={price} onChange={e => setPrice(e.target.value)} />
@@ -695,7 +693,7 @@ alert(`TEST\nID: ${shopId}\nNaam: ${dukaan?.shop_name}\nCategory: ${dukaan?.shop
         </div>
 
         <div>
-          <input className="input" placeholder={`🔍 Search Item ya Barcode - Ex: ${ex.search}`} value={search} onChange={e => setSearch(e.target.value)} style={{ background: '#fff' }} />
+          <input key={'search-' + ex.search} className="input" placeholder={`🔍 Search Item ya Barcode - Ex: ${ex.search}`} value={search} onChange={e => setSearch(e.target.value)} style={{ background: '#fff' }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button onClick={() => setFilter('all')} className={`filter-btn ${filter === 'all' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>All ({list.length})</button>
             <button onClick={() => setFilter('low')} className={`filter-btn ${filter === 'low' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #fecaca', background: '#fef2f2', fontWeight: 'bold', color: '#dc2626' }}>🟠 Low ({lowList.length})</button>
