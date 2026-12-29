@@ -25,11 +25,11 @@ function pehchano(type: string) {
   return ''
 }
 
-export function shopTypeData(type?: string) {
+export function shopTypeData(type?: string, shopName?: string) {
   const category = pehchano(type || getCurrentShopType())
   // ⭐ Category Kirana aaye par dukaan ke naam me kuch aur ho, toh naam wala lo
   if (!category || category === 'Kirana') {
-    const naamWali = pehchano(getCurrentShopName())
+    const naamWali = pehchano(shopName || getCurrentShopName())
     if (naamWali && naamWali !== 'Kirana') return DATA[naamWali]
   }
   return DATA[category || 'Kirana']
