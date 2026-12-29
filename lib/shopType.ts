@@ -1,6 +1,5 @@
 import { getCurrentShopType } from './shop'
 
-// ⭐ Har category ke example, placeholder aur unit isi se aayega
 const DATA: any = {
   'Kirana': { item: 'Aata 5kg', item2: 'Daal 1kg', customer: 'Ramesh Bhaiya', unit: 'kg', search: 'Aata, Daal, Chawal', offer: 'Diwali par sab saaman par 10% chhoot' },
   'Medical': { item: 'Paracetamol 650', item2: 'Cough Syrup 100ml', customer: 'Sharma Ji', unit: 'strip', search: 'Paracetamol, Syrup, Tablet', offer: 'BP aur Sugar check bilkul muft' },
@@ -13,8 +12,22 @@ const DATA: any = {
   'Other': { item: 'Saaman ka Naam', item2: 'Dusra Saaman', customer: 'Customer ka Naam', unit: 'pcs', search: 'Saaman dhoondo', offer: 'Khaas offer, jaldi aaiye' },
 }
 
+function pehchano(type: string) {
+  const t = String(type || '').trim().toLowerCase()
+  if (!t) return 'Kirana'
+  if (t.includes('medical') || t.includes('pharma') || t.includes('dawai')) return 'Medical'
+  if (t.includes('kapda') || t.includes('cloth') || t.includes('garment')) return 'Kapda / Cloth'
+  if (t.includes('mobile') || t.includes('phone')) return 'Mobile'
+  if (t.includes('hardware') || t.includes('paint')) return 'Hardware'
+  if (t.includes('cosmetic') || t.includes('beauty')) return 'Cosmetic'
+  if (t.includes('bakery') || t.includes('cake')) return 'Bakery'
+  if (t.includes('general')) return 'General Store'
+  if (t.includes('kirana') || t.includes('grocery')) return 'Kirana'
+  return 'Other'
+}
+
 export function shopTypeData(type?: string) {
-  return DATA[type || getCurrentShopType()] || DATA['Kirana']
+  return DATA[pehchano(type || getCurrentShopType())]
 }
 export function itemExample() { return shopTypeData().item }
 export function customerExample() { return shopTypeData().customer }
