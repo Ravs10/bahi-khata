@@ -347,6 +347,13 @@ export default function huBilling() {
       const origPrice = m[4] ? Number(m[4]) : price
       return { id: prod?.id || 'old' + i, name: naam, qty, price, origPrice }
     }).filter((x: any) => x.name)
+    // ⭐ NAYA - Note se bill number nikalo, usi bill ki saari line jodo
+    const billNo = (note.match(/#(B\d+)/) || [])[1] || ''
+    const billRows = billNo ? ledger.filter((x: any) => String(x.note || '').includes('#' + billNo)) : [h]
+    const pehleCancel = billNo ? ledger.some((x: any) => String(x.note || '').startsWith('Cancel') && String(x.note || '').includes(billNo)) : false
+    const cashJod = billRows.filter((x: any) => isCashBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const creditJod = billRows.filter((x: any) => isCreditBill(x)).reduce((a: number, b: any) => a + Number(b.amount), 0)
+    const upiJamaJod = billNo ? ledger.filter((x: any) => String(x.note || '').startsWith('UPI Jama - ' + billNo)).reduce((a: number, b: any) => a + Number(b.amount), 0) : 0
     const amt = Math.abs(Number(h.amount) || 0)
     const cashBill = isCashBill(h)
     const upiBill = isUpiBill(h)
@@ -354,27 +361,28 @@ export default function huBilling() {
     const cust = h.customer_id ? customers.find((c: any) => c.id === h.customer_id) : null
     const bakiAbhi = cust ? custBalance(cust.id).baki : 0
     const bill = {
-      id: 'Purana-' + dikhaoTareekh(h.created_at),
+      id: billNo || 'Purana-' + dikhaoTareekh(h.created_at),
+      cancelHoSakta: !!billNo && !pehleCancel,
       date: new Date(h.created_at),
       customer: cust?.name || 'Walk-in Customer',
       phone: cust?.phone || '',
       custId: cust?.id || null,
       items: items.length > 0 ? items : [{ id: 'old0', name: note, qty: 1, price: amt, origPrice: amt }],
-      total: amt,
-      subtotal: amt,
+      total: billNo ? cashJod + creditJod : amt,
+      subtotal: billNo ? cashJod + creditJod : amt,
       discount: 0,
       mode: cashBill ? 'cash' : (upiBill || upiJama) ? 'upi' : 'udhaar',
-      cashPart: cashBill ? amt : 0,
-      creditPart: cashBill || upiBill || upiJama ? 0 : amt,
+      cashPart: billNo ? cashJod : cashBill ? amt : 0,
+      creditPart: billNo ? creditJod : cashBill || upiBill || upiJama ? 0 : amt,
       oldBaki: bakiAbhi,
       newBaki: bakiAbhi,
       shopName, shopPhone, shopAddress, shopUpi,
       purana: true,
     }
     setLastBill(bill)
-    setUpiPaid(upiJama || upiBill)
-    setPaidAmt(upiJama || upiBill ? amt : 0)
-    setCancelled(false)
+    setUpiPaid(billNo ? upiJamaJod > 0 : upiJama || upiBill)
+    setPaidAmt(billNo ? upiJamaJod : upiJama || upiBill ? amt : 0)
+    setCancelled(pehleCancel)
     setCustomAmt('')
     setQrMode('total')
     setTab('cart')
@@ -594,7 +602,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
   }
 
   async function cancelBill() {
-    if (!lastBill || cancelled || cancelling || lastBill.purana) return
+    if (!lastBill || cancelled || cancelling || (lastBill.purana && !lastBill.cancelHoSakta)) return
     if (imp) return alert('👁️ Impersonate me Bill cancel nahi kar sakte')
     const itemsText = lastBill.items.map((x: any) => `${x.name} x${x.qty}`).join(', ')
     if (!confirm(`❌ Bill ${lastBill.id} cancel kar du?\n\n${lastBill.customer} - ₹${lastBill.total}\n${itemsText}\n\n• Saara stock wapas badh jayega\n• Hisaab ulta ho jayega${upiPaid && paidAmt > 0 ? `\n• UPI se aaye ₹${paidAmt} bhi ulte ho jayenge, graahak ko wapas karne padenge` : ''}\n• History me Cancel likha dikhega\n\nPakka?`)) return
@@ -1162,7 +1170,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
           {lastBill.purana && (
             <div className="no-print slide-up" style={{ maxWidth: 400, margin: '0 auto', width: '100%', background: '#f0f9ff', border: '1px solid #bae6fd', color: '#075985', padding: 12, borderRadius: 12, textAlign: 'center', fontWeight: 'bold', fontSize: 13.5, lineHeight: 1.6 }}>
               📜 Ye purana bill hai - {dikhaoTareekh(lastBill.date)}<br />
-              <small style={{ fontWeight: 'normal' }}>WhatsApp par bhej sakte ho, photo bhej sakte ho, print kar sakte ho. Cancel nahi hoga, kyunki ye pehle kat chuka hai.</small>
+              <small style={{ fontWeight: 'normal' }}>{lastBill.cancelHoSakta ? 'Galat bill hai toh neeche ❌ Cancel wala button hai. Stock aur hisaab dono ulte ho jayenge.' : 'WhatsApp par bhej sakte ho, photo bhej sakte ho, print kar sakte ho. Is bill me number nahi hai, isliye Cancel nahi hoga.'}</small>
             </div>
           )}
           <div ref={billRef} className="print-bill bill-pop" style={{ background: '#fff', padding: 20, borderRadius: 14, maxWidth: 400, margin: '0 auto', width: '100%', position: 'relative', overflow: 'hidden' }}>
@@ -1346,7 +1354,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <button onClick={printBill} className="btn-hover" style={{ background: '#334155', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>
               🖨️ Print Bill
             </button>
-            {!cancelled && !lastBill.purana && (
+            {!cancelled && (!lastBill.purana || lastBill.cancelHoSakta) && (
               <button onClick={cancelBill} disabled={cancelling} className="cancel-btn" style={{ background: '#fff', color: '#dc2626', padding: 14, borderRadius: 12, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14, opacity: cancelling ? 0.6 : 1 }}>
                 {cancelling ? '⏳ Cancel ho raha hai...' : '❌ Galat Bill Kat Gaya? Cancel Karo'}
               </button>
