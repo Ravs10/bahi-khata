@@ -59,10 +59,13 @@ export default function AllShops() {
   const noteOf = (r: any) => String(r.note || '').trim().toLowerCase()
   function isUlta(r: any) { const n = noteOf(r); return n.startsWith('cancel') || n.startsWith('return') }
   function isBill(r: any) { return !isUlta(r) && noteOf(r).includes('bill') }
-  function isUpiBill(r: any) { return r.type === 'jama' && isBill(r) && noteOf(r).includes('upi') }
-  function isCashBill(r: any) { return r.type === 'jama' && isBill(r) && !noteOf(r).includes('upi') }
+  // ⭐ BADLA - Cash Bill se shuru ho toh cash, aage UPI likha ho tab bhi.
+  // Pehle Cash+UPI ka cash hissa yaha UPI me gin jata tha.
+  function isUpiBill(r: any) { return r.type === 'jama' && noteOf(r).startsWith('upi bill') }
+  function isCashBill(r: any) { return r.type === 'jama' && noteOf(r).includes('cash bill') }
   function isCreditBill(r: any) { return r.type === 'udhaar' && isBill(r) }
   function isOldCollection(r: any) { return r.type === 'jama' && !isBill(r) && !isUlta(r) }
+  const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
   const sum = (rows: any[]) => rows.reduce((a: number, b: any) => a + Number(b.amount), 0)
   function saleOf(rows: any[]) {
     return sum(rows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x)))
@@ -95,15 +98,17 @@ export default function AllShops() {
     const ultaCash = sum(shopLedger.filter((x: any) => isUlta(x) && Number(x.amount) < 0))
     const cashInHand = cashSales + oldCash + ultaCash
     const totalExpense = sum(shopExpenses)
+    // ⭐ NAYA - Ghar ke liye nikala paisa munafe me nahi katega
+    const profitExpense = sum(shopExpenses.filter((x: any) => !isDrawing(x.category)))
     const stockValue = shopProducts.reduce((a: number, b: any) => a + Number(b.price) * Number(b.stock), 0)
     const stockBuyValue = shopProducts.reduce((a: number, b: any) => a + Number(b.buy_price || 0) * Number(b.stock), 0)
     const lowCount = shopProducts.filter((p: any) => Number(p.stock) <= 5).length
     const val = valuations.find((v: any) => v.shop_id === s.id && v.month === istMonth(new Date()))
     let profit: number | null = null
-    if (mode === 'month') profit = totalSales - totalExpense + stockBuyValue - Number(val?.opening_stock || 0)
-    if (mode === 'all') profit = totalSales - totalExpense + stockBuyValue
+    if (mode === 'month') profit = totalSales - profitExpense + stockBuyValue - Number(val?.opening_stock || 0)
+    if (mode === 'all') profit = totalSales - profitExpense + stockBuyValue
     const monthLedger = ledger.filter((x: any) => x.shop_id === s.id && x.created_at && istMonth(x.created_at) === istMonth(new Date()))
-    const monthExp = sum(expenses.filter((x: any) => x.shop_id === s.id && x.created_at && istMonth(x.created_at) === istMonth(new Date())))
+    const monthExp = sum(expenses.filter((x: any) => x.shop_id === s.id && x.created_at && istMonth(x.created_at) === istMonth(new Date()) && !isDrawing(x.category)))
     const monthProfit = saleOf(monthLedger) - monthExp + stockBuyValue - Number(val?.opening_stock || 0)
     const purTotal = sum(purchases.filter((x: any) => x.shop_id === s.id))
     const purPaid = purchases.filter((x: any) => x.shop_id === s.id).reduce((a: number, b: any) => a + Number(b.paid || 0), 0)
@@ -240,8 +245,8 @@ export default function AllShops() {
       'Upar kaale dabbe me sab dukaan ka kul jod hai. Uske neeche aath dabbe hai. Upar ki kataar chune hue time ki hai: 💰 Total Sale, 💵 Paise Aaye, 🧾 Kharcha aur 📈 Profit. Neeche ki kataar kul haal hai jo tareekh se nahi badalta: 🔴 Total Pending, 🚚 Supplier Ko Dena, 📦 Stock Value aur 🧾 Bill Kate.',
       'Har dukaan ka apna rang hai, graph ke upar rang ke saath naam likha hai. Neeche har dukaan ki apni line hai, sabse zyada bikri wali sabse upar.',
       'Chaar graph hai: bikri kaun aage, is mahine ka munafa, paisa kaha se aaya Cash UPI ya Udhaar, aur pichhle 6 mahine kaun badh raha hai kaun gir raha hai. Bar asali hisaab se banta hai, chhoti dukaan ka bar chhota hi dikhega.',
-      'Sale me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. Neeche wali line me Cancel/Return alag se likha hai taaki jod mil jaye. Paise Aaye me wohi paisa hai jo sach me haath me aaya.',
-      'Munafa sirf mahine par dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Kharid daam nahi bhara hai toh dabbe me chetaavni likhi aayegi.',
+      'Sale me Cash, UPI aur Udhaar teeno hai, Cancel aur Return ghata ke. Cash+UPI wale bill ka cash hissa Cash me gina jayega. Neeche wali line me Cancel/Return alag se likha hai taaki jod mil jaye. Paise Aaye me wohi paisa hai jo sach me haath me aaya.',
+      'Munafa sirf mahine par dikhega, kyunki din ki shuruaat ka pada maal save nahi hota. Ghar ke liye nikala paisa munafe me nahi katega. Kharid daam nahi bhara hai toh dabbe me chetaavni likhi aayegi.',
       'Pending graahako se lena hai aur Supplier Dena supplier ko dena hai. Dono har dukaan ke alag hai, mix nahi hota.',
       'Cash In Hand me sirf cash hai, UPI bank me gaya hai. Kharcha isme se nahi ghata hai. Ye Bill Kate wale dabbe ke neeche likha hai.',
     ]],
