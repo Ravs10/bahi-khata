@@ -57,7 +57,7 @@ export default function Products() {
     if (shopId) {
       const { data: dukaan } = await supabase.from('shops').select('shop_name, shop_type').eq('id', shopId).single()
       if (dukaan) {
-        const naya = shopTypeData(dukaan.shop_type || dukaan.shop_name)
+        const naya = shopTypeData(dukaan.shop_type, dukaan.shop_name)
         setEx(naya)
         setUnit(naya.unit)
         setEditUnit(naya.unit)
