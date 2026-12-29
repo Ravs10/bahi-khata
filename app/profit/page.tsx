@@ -169,7 +169,7 @@ export default function Profit() {
   // Pehchan bill number se hogi. Pehle sirf graahak aur din dekha jata tha,
   // isliye us din purana paisa diya ho toh woh bhi aaj ki wasooli ban jata tha.
   const dinIST = (t: any) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  const billNoOf = (r: any) => { const m = String(r.note || '').match(/#([A-Za-z0-9]+)/); return m ? m[1].toLowerCase() : '' }
+  const billNoOf = (r: any) => { const m = String(r.note || '').match(/#?([A-Za-z]\d{4,})/); return m ? m[1].toLowerCase() : '' }
   const udhaarBillDin: any = {}
   ledger.filter((x: any) => isCreditBill(x)).forEach((x: any) => { const b = billNoOf(x); if (b) udhaarBillDin[b] = dinIST(x.created_at) })
   const jamaRows = monthRows.filter((x: any) => x.type === 'jama' && !isCashBill(x) && !isUpiBill(x) && !isCancel(x) && !isReturn(x))
