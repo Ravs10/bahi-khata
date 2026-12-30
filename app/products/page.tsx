@@ -25,6 +25,8 @@ export default function Products() {
   const [shopName, setShopName] = useState('Rav Kirana Store')
   const [barcode, setBarcode] = useState('')
   const [editBarcode, setEditBarcode] = useState('')
+  const [location, setLocation] = useState('')
+  const [editLocation, setEditLocation] = useState('')
   const [scanning, setScanning] = useState(false)
   const [scanFor, setScanFor] = useState<'new' | 'edit'>('new')
   const [scanMsg, setScanMsg] = useState('')
@@ -307,9 +309,9 @@ export default function Products() {
     try {
       const shopId = getCurrentShopId()
       const { data: { user } } = await supabase.auth.getUser()
-      const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), buy_price: buyPrice ? Number(buyPrice) : null, unit, stock: Number(stock || 0), barcode: code || null, shop_id: shopId, owner_id: ownerId || user?.id }])
+      const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), buy_price: buyPrice ? Number(buyPrice) : null, unit, stock: Number(stock || 0), barcode: code || null, location: location.trim() || null, shop_id: shopId, owner_id: ownerId || user?.id }])
       if (error) return alert(error.message)
-      setName(''); setPrice(''); setBuyPrice(''); setUnit(ex.unit); setStock(''); setBarcode(''); load()
+      setName(''); setPrice(''); setBuyPrice(''); setUnit(ex.unit); setStock(''); setBarcode(''); setLocation(''); load()
     } finally { setBusy(false) }
   }
 
@@ -349,7 +351,7 @@ export default function Products() {
   }
 
   function startEdit(p: any) {
-    setEditingId(p.id); setEditName(p.name); setEditPrice(String(p.price)); setEditBuyPrice(p.buy_price ? String(p.buy_price) : ''); setEditUnit(p.unit || ex.unit); setEditStock(String(p.stock)); setEditBarcode(p.barcode || '')
+    setEditingId(p.id); setEditName(p.name); setEditPrice(String(p.price)); setEditBuyPrice(p.buy_price ? String(p.buy_price) : ''); setEditUnit(p.unit || ex.unit); setEditStock(String(p.stock)); setEditBarcode(p.barcode || ''); setEditLocation(p.location || '')
   }
 
   async function saveEdit(id: string) {
@@ -367,7 +369,7 @@ export default function Products() {
     if (taken) return alert(`⚠️ Ye barcode pehle se "${taken.name}" me laga hai. Ek barcode do saaman ko nahi mil sakta.`)
     setBusy(true)
     try {
-      const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), buy_price: editBuyPrice ? Number(editBuyPrice) : null, unit: editUnit, stock: Number(editStock), barcode: code || null }).eq('id', id).eq('shop_id', getCurrentShopId())
+      const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), buy_price: editBuyPrice ? Number(editBuyPrice) : null, unit: editUnit, stock: Number(editStock), barcode: code || null, location: editLocation.trim() || null }).eq('id', id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
       setEditingId(null); load()
     } finally { setBusy(false) }
@@ -389,7 +391,7 @@ export default function Products() {
   const okList = list.filter((p: any) => Number(p.stock) > 5)
   const barcodeWale = list.filter((p: any) => String(p.barcode || '').trim()).length
 
-  let filtered = list.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()))
+  let filtered = list.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(search.toLowerCase().trim()))
   if (filter === 'low') filtered = filtered.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   if (filter === 'out') filtered = filtered.filter((p: any) => Number(p.stock) <= 0)
   if (filter === 'ok') filtered = filtered.filter((p: any) => Number(p.stock) > 5)
@@ -687,6 +689,8 @@ export default function Products() {
             <button onClick={() => startScan('new')} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: '0 16px', borderRadius: 10, border: 'none', fontWeight: 'bold', whiteSpace: 'nowrap' }}>📷 Scan</button>
           </div>
           {barcode.trim() && <small style={{ color: '#16a34a', fontWeight: 'bold' }}>🏷️ Barcode: {barcode.trim()}</small>}
+          <input className="input" placeholder="📍 Rakha kaha hai? (Optional) - Jaise: Dukaan Rack 3, baki Godown me" value={location} onChange={e => setLocation(e.target.value)} />
+          <small style={{ color: '#64748b' }}>📍 Jagah likh doge toh naye staff ko bina poochhe mil jayega. Search me godown ya rack 3 likhne se bhi ye saaman aa jayega. Khaali bhi chhod sakte ho.</small>
           <button onClick={add} disabled={busy} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '+ Add to Stock'}</button>
           <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🟢 Green = OK (6+) • 🟡 Yellow = Medium (6-10) • 🟠 Orange = Low (1-5) • 🔴 Red = Out (0)</p>
           <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🏷️ Barcode khaali chhod sakte ho. Bina packet wale saaman par barcode hota hi nahi. Unit dukaan ki category se pehle se aayi hai, badal sakte ho. Daam ek unit ka likho.</p>
@@ -733,6 +737,7 @@ export default function Products() {
                         <input className="input" value={editBarcode} onChange={e => setEditBarcode(e.target.value)} placeholder="🏷️ Barcode" style={{ flex: 1 }} />
                         <button onClick={() => startScan('edit')} className="small-btn" style={{ background: '#16a34a', color: '#fff', padding: '0 14px', whiteSpace: 'nowrap' }}>📷 Scan</button>
                       </div>
+                      <input className="input" value={editLocation} onChange={e => setEditLocation(e.target.value)} placeholder="📍 Rakha kaha hai? (Optional) - Jaise: Dukaan Rack 3, baki Godown me" />
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button onClick={() => saveEdit(p.id)} disabled={busy} className="small-btn" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 10, opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '✅ Save'}</button>
                         <button onClick={() => setEditingId(null)} className="small-btn" style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>❌ Cancel</button>
@@ -750,6 +755,7 @@ export default function Products() {
                               : `Kharid ₹${p.buy_price} • Munafa ₹${munafa} / ${p.unit || 'pcs'}${Number(p.price) > 0 ? ` (${Math.round((munafa / Number(p.price)) * 100)}%)` : ''} • Kul stock par ₹${(munafa * Number(p.stock)).toLocaleString('en-IN')}`}
                           </div>
                           <div style={{ fontSize: 11, color: p.barcode ? '#16a34a' : '#94a3b8', marginTop: 2 }}>{p.barcode ? `🏷️ Barcode: ${p.barcode}` : '🏷️ Barcode nahi hai'}</div>
+                          {p.location && <div style={{ fontSize: 12, color: '#7c3aed', fontWeight: 'bold', marginTop: 2 }}>📍 {p.location}</div>}
                         </div>
                         <span style={{ fontSize: 11, background: s.bg, color: '#fff', padding: '4px 8px', borderRadius: 10, fontWeight: 'bold', whiteSpace: 'nowrap' }}>{s.label}</span>
                       </div>
