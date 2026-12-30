@@ -30,7 +30,7 @@ export default function Ledger() {
   const [editNote, setEditNote] = useState('')
   const [editType, setEditType] = useState<'udhaar' | 'jama'>('udhaar')
   const [historyFilter, setHistoryFilter] = useState<'all' | 'udhaar' | 'jama' | 'cash' | 'upi'>('all')
-  const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [shopName, setShopName] = useState('My Shop')
   const [showGuide, setShowGuide] = useState(false)
   const [busy, setBusy] = useState(false)
 
