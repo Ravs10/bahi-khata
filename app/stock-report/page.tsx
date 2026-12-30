@@ -10,7 +10,7 @@ export default function StockReport() {
   const [mode, setMode] = useState<'today' | 'yesterday' | 'custom' | 'all'>('today')
   const [customDate, setCustomDate] = useState(() => aajIST())
   const [search, setSearch] = useState('')
-  const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [shopName, setShopName] = useState('My Shop')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [showGuide, setShowGuide] = useState(false)
