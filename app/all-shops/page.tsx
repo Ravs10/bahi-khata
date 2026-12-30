@@ -166,7 +166,7 @@ export default function AllShops() {
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
   // ⭐ BADLA - Category bhi saath bhejo, placeholder usi se badlega
-  async function goToShop(s: any) { setBusy('enter-' + s.id); await setCurrentShop(s.shop_name, s.id, s.shop_type || 'Kirana') }
+  async function goToShop(s: any) { setBusy('enter-' + s.id); await setCurrentShop(s.shop_name, s.id, s.shop_type || 'General Store') }
   async function doBackup(s: any) {
     setMenuId(''); setBusy('backup-' + s.id)
     try { const b: any = await downloadShopBackup(s.id); alert(`💾 ${s.shop_name} ka backup utar gaya\n\nProducts: ${b.products.length} | Customers: ${b.customers.length} | Ledger: ${b.ledger.length}\n\nFile sambhal kar rakho, isi se dukaan wapas khadi hogi.`) }
