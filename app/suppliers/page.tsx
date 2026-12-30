@@ -453,7 +453,7 @@ export default function Suppliers() {
                   <b style={{ fontSize: 14 }}>📦 Naya Maal Liya (Purchase)</b>
                   <div className="form-2">
                     <input className="sup-input" placeholder="Bill No (agar hai)" value={billNo} onChange={e => setBillNo(e.target.value)} />
-                    <input className="sup-input" placeholder="Kya liya? Ex: Aata 50kg" value={note} onChange={e => setNote(e.target.value)} />
+                    <input className="sup-input" placeholder="Maal ka naam, ginti ke saath" value={note} onChange={e => setNote(e.target.value)} />
                   </div>
                   <div className="form-2">
                     <input className="sup-input" type="number" placeholder="Maal ki Keemat ₹" value={amount} onChange={e => setAmount(e.target.value)} />
@@ -601,7 +601,7 @@ export default function Suppliers() {
 
             <div className="guide-head">📦 Maal Liya Toh (Purchase)</div>
             <div className="guide-step"><div className="guide-num">8</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}>Supplier ke dabbe me <b>📦 Maal / Payment</b> dabao, neeche khul jayega. Dusra supplier khologe toh pehle wali rakam saaf ho jayegi, galat jagah save nahi hogi.</div></div>
-            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bill No</b> hai toh daal do, nahi hai toh khaali chhod do. <b>Kya liya</b> me likh do jaise "Aata 50kg".</div></div>
+            <div className="guide-step"><div className="guide-num">9</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Bill No</b> hai toh daal do, nahi hai toh khaali chhod do. <b>Kya liya</b> me likh do jaise "Maal ka naam, ginti ke saath".</div></div>
             <div className="guide-step"><div className="guide-num">10</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>Maal ki Keemat</b> poori likho, jitne ka bill hai. <b>Abhi kitna diya</b> me utna likho jitna usi time de diya. Kuch nahi diya toh khaali chhod do. Diya hua keemat se zyada likha toh app rok dega. Neeche likha aayega dena kitna badhega.</div></div>
             <div className="guide-step"><div className="guide-num">11</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>💰 Diya hua paisa kaise diya</b> ye bhi chuno, Cash ya UPI. UPI chuna toh galla kam nahi dikhega, kyunki paisa bank se gaya hai.</div></div>
             <div className="guide-step"><div className="guide-num">12</div><div style={{ fontSize: 13.5, lineHeight: 1.65 }}><b>📅 Bill ki Tareekh</b> aaj ki apne aap aayegi. Purana bill aaj daal rahe ho toh usi ki tareekh chuno, warna is mahine ka munafa kam aur purane mahine ka zyada dikhega.</div></div>
