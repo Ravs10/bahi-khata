@@ -129,7 +129,7 @@ export default function Profile() {
     if (!currentPass) return alert('🔑 Pehle purana password likho')
     if (!passMajboot) {
       const bacha = passChecks.filter(c => !c.ok).map(c => '• ' + c.label).join('\n')
-      return alert(`🔑 Naya password majboot rakho. Ye bacha hai:\n\n${bacha}\n\nAisa rakho jaise: Dukaan@2026`)
+      return alert(`🔑 Naya password majboot rakho. Ye bacha hai:\n\n${bacha}\n\nAisa rakho jaise: Majboot@2026`)
     }
     if (newPass !== confirmPass) return alert('⚠️ Naya password dono jagah ek jaisa nahi hai. Dobara likho.')
     setPassSaving(true)
@@ -237,7 +237,7 @@ export default function Profile() {
           </p>
 
           <label className="label">👤 Tumhara Naam</label>
-          <input className="input" placeholder="Tumhara Naam - Jaise Rav" value={name} onChange={e => setName(e.target.value)} style={{ margin: '6px 0 12px' }} />
+          <input className="input" placeholder="Tumhara Poora Naam" value={name} onChange={e => setName(e.target.value)} style={{ margin: '6px 0 12px' }} />
 
           <label className="label">📱 Phone Number</label>
           <input className="input" type="tel" inputMode="numeric" placeholder="Phone Number - 9876543210" value={phone} onChange={e => setPhone(e.target.value)} style={{ margin: '6px 0 4px' }} />
@@ -254,11 +254,11 @@ export default function Profile() {
           <div className="two">
             <div>
               <label className="label">🏙️ Sheher</label>
-              <input className="input" placeholder="Sheher - Jaise Lucknow" value={city} onChange={e => setCity(e.target.value)} style={{ margin: '6px 0 12px' }} />
+              <input className="input" placeholder="Apna Sheher" value={city} onChange={e => setCity(e.target.value)} style={{ margin: '6px 0 12px' }} />
             </div>
             <div>
               <label className="label">🗺️ Rajya</label>
-              <input className="input" placeholder="Rajya - Jaise Uttar Pradesh" value={stateName} onChange={e => setStateName(e.target.value)} style={{ margin: '6px 0 12px' }} />
+              <input className="input" placeholder="Apna Rajya" value={stateName} onChange={e => setStateName(e.target.value)} style={{ margin: '6px 0 12px' }} />
             </div>
           </div>
 
@@ -297,7 +297,7 @@ export default function Profile() {
 
           <label className="label">🆕 Naya Password - Majboot Rakho</label>
           <div style={{ position: 'relative', margin: '6px 0 4px' }}>
-            <input className="input" type={showPass ? 'text' : 'password'} placeholder="Naya Password - Jaise Dukaan@2026" value={newPass} onChange={e => setNewPass(e.target.value)} style={{ paddingRight: 50, borderColor: newPass ? passRang : '#ddd' }} />
+            <input className="input" type={showPass ? 'text' : 'password'} placeholder="Naya Password - Jaise Majboot@2026" value={newPass} onChange={e => setNewPass(e.target.value)} style={{ paddingRight: 50, borderColor: newPass ? passRang : '#ddd' }} />
             <button onClick={() => setShowPass(!showPass)} className="btn" style={{ position: 'absolute', right: 6, top: 6, background: '#f1f5f9', border: 'none', padding: '6px 10px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 'bold' }}>{showPass ? '🙈 Hide' : '👁️ Show'}</button>
           </div>
 
@@ -318,7 +318,7 @@ export default function Profile() {
               ))}
             </div>
           ) : (
-            <p style={{ fontSize: 11, color: '#94a3b8', margin: '0 0 12px', lineHeight: 1.6 }}>Kam se kam 8 letter, ek bada akshar, ek chhota akshar, ek ank aur ek nishan. Jaise <b>Dukaan@2026</b></p>
+            <p style={{ fontSize: 11, color: '#94a3b8', margin: '0 0 12px', lineHeight: 1.6 }}>Kam se kam 8 letter, ek bada akshar, ek chhota akshar, ek ank aur ek nishan. Jaise <b>Majboot@2026</b></p>
           )}
 
           <label className="label">🆕 Naya Password Dobara Likho</label>
