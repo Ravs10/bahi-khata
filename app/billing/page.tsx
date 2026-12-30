@@ -5,6 +5,7 @@ import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonat
 import { logActivity } from '../../lib/activity'
 // ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
 import { dikhaoTareekh, dikhaoTime } from '../../lib/ist'
+import { exampleFor } from '../../lib/example'
 
 export default function huBilling() {
   const [products, setProducts] = useState<any[]>([])
@@ -23,6 +24,7 @@ export default function huBilling() {
   const [shopAddress, setShopAddress] = useState('')
   const [shopOwner, setShopOwner] = useState('')
   const [shopUpi, setShopUpi] = useState('')
+  const [shopType, setShopType] = useState('')
   const [sharing, setSharing] = useState(false)
   const [upiPaid, setUpiPaid] = useState(false)
   const [qrMode, setQrMode] = useState<'bill' | 'total' | 'custom'>('bill')
@@ -87,6 +89,7 @@ export default function huBilling() {
       setShopAddress(shopData.address || '')
       setShopOwner(shopData.owner_name || '')
       setShopUpi(shopData.upi_id || '')
+      setShopType(shopData.shop_type || '')
     }
     const { data: p } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name')
     const { data: c } = await supabase.from('customers').select('*').eq('shop_id', shopId).order('name')
@@ -183,6 +186,7 @@ export default function huBilling() {
     ? customers.find((c: any) => saafPhone(c.phone || '') === cleanWaPhone)
     : null
   const naamAlagHai = !!(existingByPhone && waName.trim() && waName.trim().toLowerCase() !== String(existingByPhone.name || '').trim().toLowerCase())
+  const ex = exampleFor(shopType)
 
   function qrAmount(bill: any) {
     if (!bill) return 0
@@ -871,7 +875,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
             <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 4 }}>🚶 Naya grahak hai? Naam-Number daal do</label>
             <p style={{ margin: '0 0 10px', fontSize: 12, color: '#64748b' }}>Grahak bataye toh bharo, na bataye toh khaali chhod do. Bill WhatsApp par jayega aur grahak save ho jayega. Number poora 10 ank ka ho, +91 wala bhi chalega.</p>
             <div className="walkin-2">
-              <input className="input" placeholder="Naam - Ex: Ramesh Bhaiya" value={waName} onChange={e => setWaName(e.target.value)} />
+              <input key={ex.customer} className="input" placeholder={`Naam - Ex: ${ex.customer}`} value={waName} onChange={e => setWaName(e.target.value)} />
               <input className="input" type="tel" inputMode="numeric" placeholder="WhatsApp Number - 9876543210" value={waPhone} onChange={e => setWaPhone(e.target.value)} />
             </div>
             {existingByPhone && (
