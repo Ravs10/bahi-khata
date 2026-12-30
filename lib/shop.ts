@@ -75,9 +75,9 @@ export function getCurrentShopName() {
   return localStorage.getItem('current_shop_name') || 'My Shop'
 }
 export function getCurrentShopType() {
-  if (typeof window === 'undefined') return 'Kirana'
-  if (localStorage.getItem('impersonate_shop_id')) return localStorage.getItem('impersonate_shop_type') || 'Kirana'
-  return localStorage.getItem('current_shop_type') || 'Kirana'
+  if (typeof window === 'undefined') return 'General Store'
+  if (localStorage.getItem('impersonate_shop_id')) return localStorage.getItem('impersonate_shop_type') || 'General Store'
+  return localStorage.getItem('current_shop_type') || 'General Store'
 }
 export function isImpersonating() {
   if (typeof window === 'undefined') return false
@@ -108,8 +108,8 @@ async function applyShop(name: string, id: string, type?: string) {
   else {
     try {
       const { data } = await supabase.from('shops').select('shop_type').eq('id', id).single()
-      localStorage.setItem('current_shop_type', data?.shop_type || 'Kirana')
-    } catch (e) { localStorage.setItem('current_shop_type', 'Kirana') }
+      localStorage.setItem('current_shop_type', data?.shop_type || 'General Store')
+    } catch (e) { localStorage.setItem('current_shop_type', 'General Store') }
   }
   yaadSaafKaro()
   await saveShopToDatabase(id)
@@ -143,8 +143,8 @@ export async function startImpersonate(shopName: string, shopId: string, ownerEm
   else {
     try {
       const { data } = await supabase.from('shops').select('shop_type').eq('id', shopId).single()
-      localStorage.setItem('impersonate_shop_type', data?.shop_type || 'Kirana')
-    } catch (e) { localStorage.setItem('impersonate_shop_type', 'Kirana') }
+      localStorage.setItem('impersonate_shop_type', data?.shop_type || 'General Store')
+    } catch (e) { localStorage.setItem('impersonate_shop_type', 'General Store') }
   }
   yaadSaafKaro()
   window.location.href = '/'
@@ -209,7 +209,7 @@ async function shopLagao(supabase: any, id: string) {
   if (!shop) return false
   localStorage.setItem('current_shop_name', shop.shop_name)
   localStorage.setItem('current_shop_id', id)
-  localStorage.setItem('current_shop_type', shop.shop_type || 'Kirana')
+  localStorage.setItem('current_shop_type', shop.shop_type || 'General Store')
   return true
 }
 
