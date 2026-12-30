@@ -27,12 +27,12 @@ function pehchano(type: string) {
 
 export function shopTypeData(type?: string, shopName?: string) {
   const category = pehchano(type || getCurrentShopType())
-  // ⭐ Category Kirana aaye par dukaan ke naam me kuch aur ho, toh naam wala lo
-  if (!category || category === 'Kirana') {
+  // ⭐ Category General Store aaye par dukaan ke naam me kuch aur ho, toh naam wala lo
+  if (!category || category === 'General Store') {
     const naamWali = pehchano(shopName || getCurrentShopName())
-    if (naamWali && naamWali !== 'Kirana') return DATA[naamWali]
+    if (naamWali && naamWali !== 'General Store') return DATA[naamWali]
   }
-  return DATA[category || 'Kirana']
+  return DATA[category || 'General Store']
 }
 export function itemExample() { return shopTypeData().item }
 export function customerExample() { return shopTypeData().customer }
