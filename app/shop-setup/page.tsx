@@ -191,9 +191,9 @@ export default function ShopSetup() {
   async function judSaktaHai(mail: string) {
     const rows = await personStatus(mail)
     const ownerRow = rows.find((r: any) => r.kya_hai === 'owner')
-    if (ownerRow) return `👑 ${mail} khud "${ownerRow.dukaan}" ka Owner hai.\n\nOwner kisi ke neeche nahi hota, use Manager ya Staff nahi bana sakte.`
+    if (ownerRow) return `👑 ${mail} khud ek dukaan ka Owner hai.\n\nOwner kisi ke neeche nahi hota, use Manager ya Staff nahi bana sakte.`
     const memberRow = rows.find((r: any) => r.kya_hai === 'member')
-    if (memberRow) return `⚠️ ${mail} pehle se "${memberRow.dukaan}" ka ${memberRow.role === 'manager' ? 'Manager 👔' : 'Staff 👷'} hai.\n\nEk aadmi sirf ek dukaan ka ho sakta hai. Pehle waha ka Owner use hataye, tab yaha judega.\n\nAgar wo tumhari hi dusri dukaan me hai toh Add mat karo, uske naam ke saamne 🔄 Transfer dabao.`
+    if (memberRow) return `⚠️ ${mail} pehle se kisi dukaan ka ${memberRow.role === 'manager' ? 'Manager 👔' : 'Staff 👷'} hai.\n\nEk aadmi sirf ek dukaan ka ho sakta hai. Pehle waha ka Owner use hataye, tab yaha judega.\n\nAgar wo tumhari hi dusri dukaan me hai toh Add mat karo, uske naam ke saamne 🔄 Transfer dabao.`
     return ''
   }
 
@@ -208,6 +208,8 @@ export default function ShopSetup() {
       if (rok) { setStaffMsg(''); return alert(rok) }
       const prof = await findUser(staffEmail)
       if (!prof) { setStaffMsg(''); return alert(`❌ ${staffEmail} se koi Account nahi mila! Pehle usko bolo - Signup kare`) }
+      setStaffMsg('')
+      if (!confirm(`👤 ${prof.full_name || 'Naam nahi bhara'}\n📧 ${prof.email || staffEmail.trim().toLowerCase()}\n\nKya yahi tumhara aadmi hai?\nIse ${shops.find((s: any) => s.id === staffShop)?.shop_name} ka ${staffRole === 'manager' ? 'Manager 👔' : 'Staff 👷'} bana du?`)) return
       const { error } = await supabase.from('shop_members').insert([{ shop_id: staffShop, user_id: prof.id, role: staffRole }])
       if (error) { setStaffMsg(''); return alert(error.message.includes('duplicate') || error.message.includes('shop_members_one_user') ? '⚠️ Ye aadmi pehle se kisi dukaan me hai. Ek aadmi sirf ek dukaan ka ho sakta hai.' : error.message) }
       setStaffMsg(''); setStaffEmail('')
@@ -389,8 +391,8 @@ export default function ShopSetup() {
       'Upar ✅ Approval button saari pending request ek jagah dikhata hai. Laal matlab pending hai, hara matlab sab saaf.',
     ]],
     ['👑 Kaun Kis Dukaan Ka Hoga - Pakke Niyam', 'ppl-num', [
-      'Owner kisi ke neeche nahi hota. Kisi Owner ko Manager ya Staff nahi bana sakte, app bata dega wo kis dukaan ka Owner hai.',
-      'Ek aadmi sirf ek dukaan ka Manager ya Staff hoga. Pehle se kahi hai toh dusri me nahi judega, app bata dega kaha hai. Ye rok database me hai.',
+      'Owner kisi ke neeche nahi hota. Kisi Owner ko Manager ya Staff nahi bana sakte, app use jodne se rok dega, dukaan ka naam nahi batayega.',
+      'Ek aadmi sirf ek dukaan ka Manager ya Staff hoga. Pehle se kahi hai toh dusri me nahi judega, app use jodne se rok dega, dukaan ka naam nahi batayega. Ye rok database me hai.',
       '🔄 Dusri Dukaan Bhejo sirf Owner karega. Dukaan aur role chuno, wo pehli se hat ke sirf dusri ka rahega.',
       '👔➡️👷 Staff Banao aur 👷➡️👔 Manager Banao sirf Owner karega, dukaan wahi rahegi.',
       'Remove ❌ se aadmi hat jayega aur data nahi dekhega, purana kaam email ke saath record me rahega. Manager Remove Request bhejega aur reason likhega.',
