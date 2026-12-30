@@ -186,7 +186,7 @@ export default function huBilling() {
     ? customers.find((c: any) => saafPhone(c.phone || '') === cleanWaPhone)
     : null
   const naamAlagHai = !!(existingByPhone && waName.trim() && waName.trim().toLowerCase() !== String(existingByPhone.name || '').trim().toLowerCase())
-  const ex = exampleFor(shopType)
+  const ex = shopTypeData(shopType, shopName)
 
   function qrAmount(bill: any) {
     if (!bill) return 0
