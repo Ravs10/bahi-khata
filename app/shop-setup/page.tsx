@@ -7,7 +7,7 @@ import { downloadShopBackup, trashShop } from '../../lib/backup'
 export default function ShopSetup() {
   const [shops, setShops] = useState<any[]>([])
   const [name, setName] = useState('')
-  const [type, setType] = useState('Kirana')
+  const [type, setType] = useState('General Store')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [owner, setOwner] = useState('')
@@ -100,7 +100,7 @@ export default function ShopSetup() {
   useEffect(() => { load() }, [])
 
   function resetForm() {
-    setName(''); setType('Kirana'); setPhone(''); setAddress(''); setOwner(''); setUpi(''); setEditingId(null)
+    setName(''); setType('General Store'); setPhone(''); setAddress(''); setOwner(''); setUpi(''); setEditingId(null)
   }
   function upiSahiHai(v: string) { return /^[a-z0-9._-]{2,}@[a-z]{2,}$/i.test(v.trim()) }
   function saafPhone(v: string) {
@@ -126,7 +126,7 @@ export default function ShopSetup() {
     }
     const cleanUpi = upi.trim().toLowerCase()
     if (cleanUpi && !upiSahiHai(cleanUpi)) {
-      return alert('📷 UPI ID sahi nahi lag rahi.\n\nAisi honi chahiye:\nrun4ravish@hdfcbank\n9876543210@paytm\nnaam@okhdfcbank\n\n⚠️ Galat UPI daal di toh graahak ke paise kisi aur ko chale jayenge!')
+      return alert('📷 UPI ID sahi nahi lag rahi.\n\nAisi honi chahiye:\ndukaan@okbank\n9876543210@paytm\nnaam@okhdfcbank\n\n⚠️ Galat UPI daal di toh graahak ke paise kisi aur ko chale jayenge!')
     }
     setSavingShop(true)
     try {
@@ -146,7 +146,7 @@ export default function ShopSetup() {
 
   function startEdit(s: any) {
     if (!isOwner) return alert('❌ Dukaan Edit sirf Owner kar sakta hai')
-    setEditingId(s.id); setName(s.shop_name || ''); setType(s.shop_type || 'Kirana')
+    setEditingId(s.id); setName(s.shop_name || ''); setType(s.shop_type || 'General Store')
     setPhone(s.phone || ''); setAddress(s.address || ''); setOwner(s.owner_name || ''); setUpi(s.upi_id || '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -370,7 +370,7 @@ export default function ShopSetup() {
       '🗑️ Trash Owner karega, Manager sirf Request bhejega aur reason likhega. Trash me dukaan kahin nahi dikhegi, staff bhi nahi ghusega, par data nahi udega. Backup lekar ya bina, dabba puchega. Wapas Owner Dashboard ke Trash se ↩️ Wapas Lao dabao, hamesha ke liye delete bhi wahi se naam type karke hota hai.',
     ]],
     ['📷 UPI Aur QR Wala Hissa', 'upi-num', [
-      'UPI ID dukaan banate ya Edit karte time baingani dabbe me daalo, jaise run4ravish@hdfcbank ya 9876543210@paytm. Ye wahi hai jo GPay, PhonePe ya Paytm me naam ke neeche hoti hai.',
+      'UPI ID dukaan banate ya Edit karte time baingani dabbe me daalo, jaise dukaan@okbank ya 9876543210@paytm. Ye wahi hai jo GPay, PhonePe ya Paytm me naam ke neeche hoti hai.',
       'UPI likhte hi laal ya hara bata dega sahi hai ya nahi. Galat par Save rok dega, kyunki galat UPI matlab graahak ke paise kisi aur ko.',
       'UPI daalne ke baad Billing me 💵 Cash, 📷 UPI, 🔴 Credit aayenge. UPI chuno toh bill par QR banega, rakam aur dukaan ka naam bhara milega, graahak ko sirf PIN daalna hai.',
       'Paise aaye toh bank ka message aayega, phir ✅ Paise Aa Gaye dabao, jama ho jayega aur bill par PAID likhega. Na aaye toh ❌ Nahi Aaye, Udhaar dabao, bill udhaar rahega aur QR wala bill WhatsApp par bhej do.',
@@ -525,9 +525,9 @@ export default function ShopSetup() {
               {phone.trim() && phoneSahiHai(phone) && <p className="slide-up" style={{ margin: '0 0 8px', fontSize: 12, color: '#166534', fontWeight: 'bold' }}>✅ Number sahi hai: {saafPhone(phone)}</p>}
               <div className="upi-box" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12, marginBottom: 10 }}>
                 <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 4 }}>📷 UPI ID (Bill par QR banega)</label>
-                <p style={{ margin: '0 0 8px', fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>Apni UPI ID daal do, jaise <b>run4ravish@hdfcbank</b> ya <b>9876543210@paytm</b>. Bill par QR apne aap banega aur graahak scan karke paise de dega. Nahi daalna hai toh khaali chhod do, Cash aur Credit waise hi chalega.</p>
-                <input className="shop-input upi-input" style={{ marginBottom: 0, fontWeight: 'bold' }} placeholder="Ex: run4ravish@hdfcbank" value={upi} onChange={e => setUpi(e.target.value.replace(/\s/g, ''))} autoCapitalize="none" autoCorrect="off" />
-                {upi && !upiSahiHai(upi) && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ UPI ID aisi honi chahiye: kuch@kuch, jaise run4ravish@hdfcbank</p>}
+                <p style={{ margin: '0 0 8px', fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>Apni UPI ID daal do, jaise <b>dukaan@okbank</b> ya <b>9876543210@paytm</b>. Bill par QR apne aap banega aur graahak scan karke paise de dega. Nahi daalna hai toh khaali chhod do, Cash aur Credit waise hi chalega.</p>
+                <input className="shop-input upi-input" style={{ marginBottom: 0, fontWeight: 'bold' }} placeholder="Ex: dukaan@okbank" value={upi} onChange={e => setUpi(e.target.value.replace(/\s/g, ''))} autoCapitalize="none" autoCorrect="off" />
+                {upi && !upiSahiHai(upi) && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ UPI ID aisi honi chahiye: kuch@kuch, jaise dukaan@okbank</p>}
                 {upi && upiSahiHai(upi) && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#166534', fontWeight: 'bold', lineHeight: 1.6 }}>✅ UPI sahi lag rahi hai. Save karne ke baad Billing page par ek bill kaat ke apne phone se QR scan karke naam zaroor dekh lena.</p>}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
