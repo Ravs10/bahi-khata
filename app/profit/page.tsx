@@ -47,7 +47,7 @@ export default function Profit() {
   const [payMode, setPayMode] = useState<'cash' | 'upi'>('cash')
   const [kharchaDate, setKharchaDate] = useState(aajIST())
   const [showAdd, setShowAdd] = useState(false)
-  const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [shopName, setShopName] = useState('My Shop')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [autoStock, setAutoStock] = useState<number | null>(null)
