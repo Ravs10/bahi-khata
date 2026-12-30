@@ -5,7 +5,7 @@ import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonat
 import { logActivity } from '../../lib/activity'
 // ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
 import { dikhaoTareekh, dikhaoTime } from '../../lib/ist'
-import { exampleFor } from '../../lib/example'
+import { shopTypeData } from '../../lib/shopType'
 
 export default function huBilling() {
   const [products, setProducts] = useState<any[]>([])
