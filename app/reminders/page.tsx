@@ -9,7 +9,7 @@ export default function Reminders() {
   const [search, setSearch] = useState('')
   const [sent, setSent] = useState<string[]>([])
   const [filter, setFilter] = useState<'all' | 'high' | 'old'>('all')
-  const [shopName, setShopName] = useState('Rav Kirana Store')
+  const [shopName, setShopName] = useState('My Shop')
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [showGuide, setShowGuide] = useState(false)
