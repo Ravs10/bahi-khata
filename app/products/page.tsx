@@ -498,7 +498,7 @@ export default function Products() {
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>📦 Stock Manager - {shopName}</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Edit, +/-, Delete - TEST ex: {ex.item}</p>
+      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Edit, +/-, Delete - Sab Yahi Se</p>
 
       <div className="top-stats">
         <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Items</small><h2 style={{ margin: '4px 0 0' }}>{list.length}</h2></div>
