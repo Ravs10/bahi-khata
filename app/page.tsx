@@ -5,7 +5,7 @@ import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole,
 import { istDate, istMonth, aajIST, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
 
 export default function Home() {
-  const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0, monthProfit: 0, monthSales: 0, monthMargin: 0 })
+  const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0, monthProfit: 0, monthSales: 0, monthMargin: 0, stockSellValue: 0, stockBuyValue: 0, stockMunafa: 0, binaBuyPrice: 0, outCount: 0 })
   const [lowCount, setLowCount] = useState(0)
   const [lowNames, setLowNames] = useState<string[]>([])
   const [shopName, setShopName] = useState('My Shop')
@@ -149,14 +149,14 @@ export default function Home() {
 
       const shopId = getCurrentShopId()
 
-      // ⭐ NAYA - Stock Transfer ki ghanti Dashboard par bhi
+      // ⭐ BADLA - Transfer ki ghanti dukaan se dhoondho, Owner se nahi
       try {
-        const { data: curShop } = await supabase.from('shops').select('owner_id').eq('id', shopId).single()
-        const malikId = curShop?.owner_id || effectiveOwnerId
-        if (malikId) {
-          const { data: tr } = await supabase.from('stock_transfers').select('*').eq('owner_id', malikId).eq('status', 'pending').order('created_at', { ascending: false })
+        const dukaanIds: string[] = [...new Set([...(my.shopIds || []), shopId].filter(Boolean))]
+        if (dukaanIds.length > 0) {
+          const { data: tr } = await supabase.from('stock_transfers').select('*')
+            .or(`from_shop_id.in.(${dukaanIds.join(',')}),to_shop_id.in.(${dukaanIds.join(',')})`)
+            .eq('status', 'pending').order('created_at', { ascending: false })
           const saari = tr || []
-          // Owner ko saari dukaan ki, Manager ko sirf apni dukaan se judi hui
           const meri = (my.role === 'owner' || my.role === 'super_admin')
             ? saari
             : saari.filter((t: any) => t.from_shop_id === shopId || t.to_shop_id === shopId)
@@ -230,16 +230,25 @@ export default function Home() {
         monthMargin = monthSales > 0 ? Math.round((monthProfit / monthSales) * 100) : 0
       } catch (e) { }
 
+      // ⭐ NAYA - Abhi dukaan me pade maal ki keemat
+      const zindaSaaman = (pro || []).filter((p: any) => !p.deleted_at)
+      const stockSellValue = Math.round(zindaSaaman.reduce((a: number, p: any) => a + Number(p.price || 0) * Number(p.stock || 0), 0))
+      const stockBuyValue = Math.round(zindaSaaman.reduce((a: number, p: any) => a + Number(p.buy_price || 0) * Number(p.stock || 0), 0))
+      const stockMunafa = Math.round(zindaSaaman.reduce((a: number, p: any) => a + (Number(p.buy_price) ? (Number(p.price || 0) - Number(p.buy_price)) * Number(p.stock || 0) : 0), 0))
+      const binaBuyPrice = zindaSaaman.filter((p: any) => Number(p.stock) > 0 && !Number(p.buy_price)).length
+      const outCount = zindaSaaman.filter((p: any) => Number(p.stock) <= 0).length
+
       setStats({
-        products: pro?.length || 0, customers: cus?.length || 0, udhaar, jama: oldCollection,
+        products: zindaSaaman.length, customers: cus?.length || 0, udhaar, jama: oldCollection,
         cashSales, upiSales, creditSales, oldCollection, pending, pendingCount,
         todaySales: total(todayRows.filter((x: any) => isCashBill(x) || isUpiBill(x) || isCreditBill(x))) - ultaUdhaar(todayRows),
         todayCash: total(todayRows.filter(isCashBill)) - ultaCash(todayRows),
         todayUpi,
         monthProfit, monthSales, monthMargin,
         totalSales: cashSales + upiSales + creditSales - ultaUdhaar(ledger),
+        stockSellValue, stockBuyValue, stockMunafa, binaBuyPrice, outCount,
       })
-      const lows = (pro || []).filter((p: any) => Number(p.stock) <= 5)
+      const lows = zindaSaaman.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
       setLowCount(lows.length)
       setLowNames(lows.map((p: any) => `${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} (${p.stock})`))
 
@@ -349,6 +358,7 @@ export default function Home() {
     (planDiff > 3 * 24 * 60 * 60 * 1000 && planDiff <= 30 * 24 * 60 * 60 * 1000 && (showPlanReminder || expiryBadalGayi))
   )
   const laalDabbaDikhe = !!planInfo && planInfo.role !== 'super_admin' && !!planInfo.plan_expiry && planDiff > 0 && planDaysLeft <= 3
+  const keematDikhe = myRole === 'owner' || myRole === 'manager' || myRole === 'super_admin'
 
   const guide: [string, string[]][] = [
     ['🏪 Upar Wala Kaala Dabba', [
@@ -357,7 +367,7 @@ export default function Home() {
       'Peeli patti batati hai tum kaun ho. 👑 OWNER matlab dukaan tumhari hai, 👔 MANAGER ya 👷 STAFF matlab tum kisi aur ki dukaan sambhal rahe ho.',
       'Hara dabba 📅 Today Sales hai, aaj kul kitna becha aur usme cash kitna aur UPI kitna aaya. Return ya Cancel me cash wapas gaya hai toh Cash utna kam dikhega. Laal dabba 🔴 Pending hai, graahako se kul kitna lena hai. Din India ke time se gina jata hai.',
       '🔔 Approval Pending wala safed dabba dikhe toh Manager ne kuch karne ki request bheji hai. Tap karke haan ya na karo. Bina tumhare haan ke wo kaam nahi hoga.',
-      'Uske neeche baingani dabba 🔔 Stock Transfer wala hai. Manager ne maal dusri dukaan bhejne ki request bheji hai toh yahi Dashboard par ghanti bajegi, Products page kholne ki zaroorat nahi. Kis dukaan se kis dukaan jaana hai wo bhi likha aayega. Tap karte hi Stock page khulega, waha 🔄 Stock Transfer khol ke Approve ya Reject karo. Maal tab tak nahi hilega jab tak Owner haan na kare. Manager ko bhi ye dabba dikhega taaki use pata rahe request abhi pending hai.',
+      'Uske neeche baingani dabba 🔔 Stock Transfer wala hai. Manager ne maal dusri dukaan bhejne ki request bheji hai toh yahi Dashboard par ghanti bajegi, Products page kholne ki zaroorat nahi. Kis dukaan se kis dukaan jaana hai wo bhi likha aayega. Tap karte hi Stock page khulega aur 🔄 Stock Transfer dabba khula milega, waha Approve ya Reject karo. Maal tab tak nahi hilega jab tak Owner haan na kare. Manager ko bhi ye dabba dikhega taaki use pata rahe request abhi pending hai.',
     ]],
     ['💰 Plan Wale Dabbe', [
       'Hara ya peela dabba plan ka hai, kitne din bache hai aur khatam hone ki tareekh. Ye aakhri 30 din me hi dikhta hai. ✕ dabaa ke band kar do toh 7 din baad phir yaad dilayega.',
@@ -371,6 +381,14 @@ export default function Home() {
       '💵 Cash Sales, 📱 UPI Sales aur 🔴 Credit Sales shuru se ab tak ka hai. Cash+UPI wale bill ka cash hissa Cash me gina jayega. Teeno jod ke, cancel aur return ghata ke, 📈 Total Sales banta hai. 📅 Today Sales sirf aaj ka hai, usme UPI wala paisa UPI Jama se gina jata hai.',
       '💰 Is Mahine Ka Profit wala dabba is mahine ka munafa batata hai, Profit page jaisa hi hisaab. Neeche margin aur is mahine ki bikri likhi aayegi. Munafa ghate me hoga toh dabba laal ho jayega. Tap karte hi Profit page khul jayega.',
       'Purana udhaar vasool hona bikri nahi hai. Wo paisa pehle hi bikri me gin liya gaya tha jab udhaar diya tha. Isliye Old Collection alag dikhaya hai.',
+    ]],
+    ['📦 Current Stock Value Wala Dabba', [
+      'Number wale dabbo ke neeche bada dabba hai 📦 Current Stock Value. Ye batata hai abhi is dukaan me kitne ka maal pada hai. Stock page kholne ki zaroorat nahi, Dashboard khulte hi dikh jata hai.',
+      'Bechne Par wali keemat hai bacha stock × bechne ka daam. Kharid Par wali hai bacha stock × kharid daam. Neeche poora stock bikne par kitna munafa hoga wo bhi likha hai. Saath me kul saaman, kitna Low hai aur kitna Khatam hai.',
+      'Ye keemat apne aap badalti hai. Bill kata toh kam, naya maal aaya toh zyada, dusri dukaan transfer kiya toh bhejne wali dukaan ki utni kam aur paane wali ki utni zyada. Kuch bharna nahi hai.',
+      'Owner aur Manager ko teeno keemat dikhegi, taaki discount dete time pata rahe kharid kitne ki hai. Staff ko keemat nahi dikhegi, use sirf ginti aur Low Khatam dikhega.',
+      '⚠️ wali line aaye toh kuch saaman ka kharid daam bhara hi nahi hai. Unki kharid keemat 0 gini jayegi, isliye Kharid Par wali keemat kam dikhegi aur munafa bhi kam. Tap karke Stock page par jaao aur ✏️ Edit se kharid daam bhar do.',
+      'Ye keemat sirf is dukaan ki hai jis me tum abhi ho. Saari dukaan ki ek saath dekhni hai toh 📊 All Shops Report kholo.',
     ]],
     ['⚠️ Chetaavni Wale Dabbe', [
       'Laal dabba 🔴 LOW STOCK ALERT aaye toh kuch saaman 5 ya usse kam bacha hai. Naam ke saath serial number bhi likha aayega. Hara dabba ✅ All Stock OK matlab sab theek hai.',
@@ -490,6 +508,9 @@ export default function Home() {
         .plan-laal:hover {transform:translateY(-3px) scale(1.01);box-shadow:0 12px 28px rgba(220,38,38,0.35)}
         .transfer-ghanti {animation:planSlide 0.45s ease,bainganiGlow 1.8s ease-in-out infinite;transition:all 0.25s ease}
         .transfer-ghanti:hover {transform:translateY(-3px) scale(1.01);box-shadow:0 12px 28px rgba(124,58,237,0.4)}
+        .stock-value {animation:fadeUp 0.55s ease both;transition:all 0.25s ease;cursor:pointer}
+        .stock-value:hover {transform:translateY(-4px) scale(1.01);box-shadow:0 16px 34px rgba(2,132,199,0.35)}
+        .stock-value:active {transform:scale(0.98)}
         .plan-close {transition:all 0.2s ease}
         .plan-close:hover {transform:scale(1.25) rotate(90deg);color:#dc2626 !important}
         .header {background-size:180% 180% !important;animation:slideDown 0.6s ease,headerGlow 9s ease infinite}
@@ -575,7 +596,7 @@ export default function Home() {
         <a href="/products?transfer=pending" style={{ textDecoration: 'none' }}>
           <div className="transfer-ghanti" style={{ background: 'linear-gradient(135deg,#7c3aed,#5b21b6)', color: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
             <b style={{ fontSize: 15 }}><span className="wiggle">🔔</span> 🚚 {transferPending.length} Stock Transfer Request Pending Hai!</b>
-            <div style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.65, opacity: 0.95 }}>
+            <div style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.65, opacity: 0.95, whiteSpace: 'pre-line' }}>
               {transferPending.slice(0, 3).map((t: any) => `📤 ${t.from_shop_name} ➡️ 📥 ${t.to_shop_name} (${t.requested_by})`).join('\n')}
               {transferPending.length > 3 ? `\n+${transferPending.length - 3} aur request` : ''}
             </div>
@@ -658,6 +679,45 @@ export default function Home() {
         ))}
       </div>
 
+      <a href="/products" style={{ textDecoration: 'none' }}>
+        <div className="stock-value" style={{ background: 'linear-gradient(135deg,#0284c7,#0369a1)', color: '#fff', padding: 16, borderRadius: 14, marginTop: 12, boxShadow: '0 12px 28px rgba(2,132,199,0.32)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <b style={{ fontSize: 16 }}>📦 Current Stock Value - {shopName}</b>
+            <small style={{ fontWeight: 'bold', opacity: 0.9 }}>Tap to View →</small>
+          </div>
+          {keematDikhe ? (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+                <div style={{ background: 'rgba(255,255,255,0.16)', borderRadius: 12, padding: 12 }}>
+                  <small style={{ opacity: 0.9 }}>🏷️ Bechne Par (Sale Value)</small>
+                  <div style={{ fontSize: 24, fontWeight: 900, marginTop: 2 }}>₹{(stats.stockSellValue || 0).toLocaleString('en-IN')}</div>
+                </div>
+                <div style={{ background: 'rgba(255,255,255,0.16)', borderRadius: 12, padding: 12 }}>
+                  <small style={{ opacity: 0.9 }}>🛒 Kharid Par (Purchase Value)</small>
+                  <div style={{ fontSize: 24, fontWeight: 900, marginTop: 2 }}>₹{(stats.stockBuyValue || 0).toLocaleString('en-IN')}</div>
+                </div>
+              </div>
+              <div style={{ fontSize: 13.5, fontWeight: 'bold', marginTop: 10, lineHeight: 1.65 }}>
+                💰 Poora stock bikne par munafa ₹{(stats.stockMunafa || 0).toLocaleString('en-IN')}
+                <br />
+                <span style={{ fontWeight: 'normal', opacity: 0.95 }}>{stats.products} saaman • {lowCount} Low • {stats.outCount || 0} Khatam</span>
+              </div>
+              {stats.binaBuyPrice > 0 && (
+                <div style={{ background: '#fffbeb', color: '#92400e', borderRadius: 10, padding: '9px 11px', marginTop: 10, fontSize: 12.5, fontWeight: 'bold', lineHeight: 1.6 }}>
+                  ⚠️ {stats.binaBuyPrice} saaman ka kharid daam nahi bhara hai, isliye kharid wali keemat aur munafa kam dikh raha hai. Tap karke Stock page par ✏️ Edit se bhar do.
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ fontSize: 14, fontWeight: 'bold', marginTop: 10, lineHeight: 1.7 }}>
+              {stats.products} saaman • {lowCount} Low • {stats.outCount || 0} Khatam
+              <br />
+              <small style={{ fontWeight: 'normal', opacity: 0.92 }}>Keemat Owner aur Manager ko dikhti hai.</small>
+            </div>
+          )}
+        </div>
+      </a>
+
       {lowCount > 0 ? (
         <a href="/products" style={{ textDecoration: 'none' }}>
           <div className="menu-card" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 14, borderRadius: 12, marginTop: 12 }}>
@@ -710,8 +770,9 @@ export default function Home() {
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
-        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done<br />✅ Serial Number - Done<br />✅ Stock Table Download Print Share - Done<br />✅ Transfer Ghanti Dashboard Par - Done</p>
+        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done<br />✅ Serial Number - Done<br />✅ Stock Table Download Print Share - Done<br />✅ Transfer Ghanti Dashboard Par - Done<br />✅ Current Stock Value Dashboard Par - Done</p>
         <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + UPI Sale ₹{stats.upiSales || 0} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.totalSales ?? (stats.cashSales + (stats.upiSales || 0) + stats.creditSales)} • Is Mahine Ka Profit ₹{(stats.monthProfit || 0).toLocaleString('en-IN')} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
+        {keematDikhe && <p style={{ margin: '4px 0 0', fontSize: 13, color: '#0369a1', fontWeight: 'bold' }}>📦 Stock Value: Bechne par ₹{(stats.stockSellValue || 0).toLocaleString('en-IN')} • Kharid par ₹{(stats.stockBuyValue || 0).toLocaleString('en-IN')} • Poora bikne par munafa ₹{(stats.stockMunafa || 0).toLocaleString('en-IN')}</p>}
       </div>
 
       <div className="menu-card" style={{ background: '#fff', border: '1px solid #e2e8f0', padding: 16, borderRadius: 14, marginTop: 14 }}>
@@ -735,15 +796,16 @@ export default function Home() {
               </div>
             ))}
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Saat baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Aath baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Kaam shuru karne se pehle upar dukaan ka naam dekh lo, sahi dukaan me ho ya nahi.<br />
-                2. Roz subah teen number dekho: Today Sales, Pending aur Is Mahine Ka Profit.<br />
+                2. Roz subah chaar number dekho: Today Sales, Pending, Is Mahine Ka Profit aur Current Stock Value.<br />
                 3. Baingani ghanti 🔔 dikhe toh transfer request pending hai, usi din faisla karo.<br />
                 4. LOW STOCK wala laal dabba dikhe toh usi din maal mangao.<br />
-                5. Raat ko 💵 Cash Milan zaroor karo.<br />
-                6. Plan khatam hone wala laal dabba aaye toh usi din renew karo.<br />
-                7. 👤 My Profile me number aur address bhar do.
+                5. Kharid daam har saaman ka bharo, warna Stock Value aur munafa dono kam dikhenge.<br />
+                6. Raat ko 💵 Cash Milan zaroor karo.<br />
+                7. Plan khatam hone wala laal dabba aaye toh usi din renew karo.<br />
+                8. 👤 My Profile me number aur address bhar do.
               </div>
             </div>
           </div>
