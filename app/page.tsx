@@ -749,7 +749,7 @@ export default function Home() {
           {n.offer && <div style={{ background: '#fff', color: '#dc2626', display: 'inline-block', padding: '4px 10px', borderRadius: 20, fontWeight: 'bold', fontSize: 12, marginTop: 6 }}>🎁 {n.offer}</div>}
           <div className="blink" style={{ fontSize: 13, fontWeight: 'bold', marginTop: 6 }}>{timeLeft(n.expires_at)}</div>
         </div>
-      ))
+      ))} 
             <div style={{ textAlign: 'center' }}>
         <span className="dash-title">✨ DASHBOARD ✨</span>
         <span className="dash-badge">● LIVE</span>
