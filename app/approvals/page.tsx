@@ -43,18 +43,23 @@ export default function Approvals() {
   const who = (id: string) => people[id]?.full_name || people[id]?.email || 'Manager'
   const when = (d: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
 
+  // ⭐ BADLA - Ghate wali bikri ka naam dono tarah se pehchano
+  function ghateWali(a: any) {
+    return a.action_type === 'sell_below_cost' || a.action_type === 'below_cost_sale'
+  }
+
   function actionLabel(a: any) {
     if (a.action_type === 'delete_shop') return `🗑️ Dukaan Trash Me Bhejo - ${a.action_data?.shop_name || shopName(a.shop_id)}`
     if (a.action_type === 'remove_staff') return `👔 Staff Hatao - ${a.action_data?.staff_name || ''}`
     if (a.action_type === 'delete_product') return `📦 Saaman Delete Karo - ${a.action_data?.product_name || ''}`
     if (a.action_type === 'change_buy_price') return `💰 Kharid Daam Badlo - ${a.action_data?.product_name || ''}`
-    if (a.action_type === 'below_cost_sale') return `🏷️ Kharid Se Neeche Becho - ${a.action_data?.product_name || ''}`
+    if (ghateWali(a)) return `🔴 Kharid Se Neeche Becho - Ghata ₹${a.action_data?.ghata ?? ''}`
     if (a.action_type === 'cancel_bill') return `🧾 Bill Cancel Karo - ₹${a.action_data?.amount || ''}`
     if (a.action_type === 'udhaar_maaf') return `📒 Udhaar Maaf Karo - ${a.action_data?.customer_name || ''} ₹${a.action_data?.amount || ''}`
     return `❓ ${a.action_type}`
   }
 
-  const JAANE_WALE = ['delete_shop', 'remove_staff', 'delete_product', 'change_buy_price']
+  const JAANE_WALE = ['delete_shop', 'remove_staff', 'delete_product', 'change_buy_price', 'sell_below_cost', 'below_cost_sale']
 
   async function approveAction(req: any) {
     if (busy) return
@@ -75,6 +80,10 @@ export default function Approvals() {
     if (req.action_type === 'change_buy_price') {
       if (!req.action_data?.product_id) return alert('⚠️ Is request me saaman ki pehchan hi nahi hai. Reject karke dobara bhejne bolo.')
       if (!confirm(`Pakka? ${req.action_data?.product_name || 'Saaman'} ka kharid daam badal du?\n\nPurana: ₹${req.action_data?.purana_buy_price || 'nahi bhara'}\nNaya: ₹${req.action_data?.naya_buy_price}\nBechna: ₹${req.action_data?.sell_price || '?'}\n\nIsse Stock Value aur munafa dono badal jayenge.`)) return
+    }
+    // ⭐ NAYA - Ghate me bechne ki ijazat
+    if (ghateWali(req)) {
+      if (!confirm(`Pakka? Ghate me bechne ki ijazat du?\n\nGraahak: ${req.action_data?.graahak || 'Walk-in Customer'}\nSaaman: ${req.action_data?.saaman || ''}\nBill: ₹${req.action_data?.bill_total ?? '?'} • Laagat: ₹${req.action_data?.kul_laagat ?? '?'} • Ghata: ₹${req.action_data?.ghata ?? '?'}\n\nApprove karte hi ${who(req.requested_by)} ko 30 minute ke andar ek baar ye bill kaatne ki ijazat mil jayegi.\n\nBill apne aap nahi katega, use dobara kaatna padega. 30 minute nikal gaye toh ijazat khatam, phir se request bhejni padegi.`)) return
     }
     setBusy(true)
     try {
@@ -101,6 +110,9 @@ export default function Approvals() {
           .eq('id', req.action_data.product_id).eq('shop_id', req.shop_id)
         if (error) return alert('Kharid daam nahi badla: ' + error.message + '\nRequest pending hi rahegi.')
         alert(`✅ Approve ho gaya - ${req.action_data?.product_name || 'Saaman'} ka kharid daam ₹${req.action_data?.naya_buy_price} ho gaya`)
+      }
+      if (ghateWali(req)) {
+        alert(`✅ Ijazat mil gayi - Ghata ₹${req.action_data?.ghata ?? ''}\n\n${who(req.requested_by)} ko bolo 30 minute ke andar wahi bill dobara kaate, is baar kat jayega.\n\nYe ijazat ek hi baar chalegi.`)
       }
       const { error } = await supabase.from('approval_requests').update({ status: 'approved' }).eq('id', req.id)
       if (error) return alert(error.message)
@@ -172,20 +184,41 @@ export default function Approvals() {
   }
 
   const total = approvals.length + staffRequests.length
-
-  const guide = [
-    'Ye page sirf Owner ko dikhega. Manager ya Staff kholega toh app use Dashboard par wapas bhej dega.',
-    'Upar laal dabba batata hai kitni request ruki hai. Hara dabba aaye toh koi request pending nahi hai.',
-    'Manager aur Staff bada kaam khud nahi kar sakte. Dukaan Trash me bhejna, Staff hatana, naya Manager Staff jodna, saaman delete karna aur kharid daam badalna, ye sab request banke yaha aayega.',
-    'Har request me likha hoga kaunsi dukaan hai, kisne bheji hai, kab bheji hai aur Reason kya hai. Reason padh ke hi faisla karo.',
-    'Saaman delete wali request me bacha hua stock bhi likha aayega. Stock zyada bacha hai toh soch lo, maal pada hai aur delete ho raha hai.',
-    'Kharid daam wali request me purana daam, naya daam aur bechne ka daam teeno dikhenge. Naya kharid daam bechne wale se zyada hai toh ghata hoga, mana kar do.',
-    '✅ Approve Karo dabate hi wo kaam ho jayega. Har kaam par app pehle poochhega. Dukaan Trash me jayegi, udegi nahi, Owner Dashboard ke Trash se wapas aa sakti hai.',
-    '❌ Reject Karo dabane se request khatam ho jayegi aur wo kaam nahi hoga. Manager ko bata dena ki kyu mana kiya.',
-    'Naya Manager ya Staff jodne wali request me uska email likha hoga. Us bande ne pehle app me Signup kiya hona chahiye, warna app bolega pehle Signup karne bolo. Wo khud Owner hai ya pehle se kisi dukaan me hai toh app approve nahi karega.',
-    'Wo banda pehle se dukaan me hai aur role badalna hai, toh Approve karte hi role badal jayega, do baar nahi judega.',
-    'Dashboard par 🔔 Approval Pending dikhe toh wahi se yaha aa sakte ho. Wahi request My Shops page par bhi dikhti hai, dono jagah se approve kar sakte ho, nateeja ek hi hoga.',
+    const guide: [string, string[]][] = [
+    ['🔔 Ye Page Kya Hai', [
+      'Ye page sirf Owner ko dikhega. Manager ya Staff kholega toh app use Dashboard par wapas bhej dega.',
+      'Upar laal dabba batata hai kitni request ruki hai. Hara dabba aaye toh koi request pending nahi hai.',
+      'Manager aur Staff bada kaam khud nahi kar sakte. Dukaan Trash me bhejna, Staff hatana, naya Manager Staff jodna, saaman delete karna, kharid daam badalna aur kharid se neeche bechna, ye sab request banke yaha aayega.',
+      'Har request me likha hoga kaunsi dukaan hai, kisne bheji hai, kab bheji hai aur Reason kya hai. Reason padh ke hi faisla karo.',
+    ]],
+    ['📦 Saaman Delete Aur 💰 Kharid Daam', [
+      'Saaman delete wali request me bacha hua stock bhi likha aayega. Stock zyada bacha hai toh soch lo, maal pada hai aur delete ho raha hai.',
+      'Kharid daam wali request me purana daam, naya daam aur bechne ka daam teeno dikhenge. Naya kharid daam bechne wale se zyada hai toh ghata hoga, mana kar do.',
+    ]],
+    ['🔴 Kharid Se Neeche Bechna', [
+      'Manager ya Staff daam kharid se neeche kare, ya discount zyada de de, toh bill katega hi nahi. Request yaha aayegi, laal dabbe me graahak, saaman, bill, laagat aur ghata likha hoga.',
+      'Maal purana hai, kharab hone wala hai, ya graahak bahut bada hai, toh ijazat de do. Warna mana kar do, Manager daam badha ke bill kaat lega.',
+      'Approve karne se bill apne aap nahi katega. Manager ko 30 minute ke andar ek baar wahi bill dobara kaatna padega, tab katega. 30 minute nikal gaye toh ijazat khatam, phir se request bhejni padegi.',
+      'Ye ijazat ek hi baar chalegi. Dusra ghate wala bill kaatna hai toh phir request aayegi.',
+      'Tum khud Owner ho, tum ghate me bech sakte ho. App tumse do baar poochhega aur ghata dikhayega, request nahi bhejega.',
+      'Jis saaman ka kharid daam bhara hi nahi, uska ghata pakda nahi jayega. Isliye Stock page par har saaman ka kharid daam bharo.',
+    ]],
+    ['✅ Approve Aur ❌ Reject', [
+      '✅ Approve Karo dabate hi wo kaam ho jayega. Har kaam par app pehle poochhega. Dukaan Trash me jayegi, udegi nahi, Owner Dashboard ke Trash se wapas aa sakti hai.',
+      'Ghate wali request me Approve ka matlab sirf ijazat hai, bill Manager ko dobara kaatna padega.',
+      '❌ Reject Karo dabane se request khatam ho jayegi aur wo kaam nahi hoga. Manager ko bata dena ki kyu mana kiya.',
+      'Koi request aisi aaye jise app samajh na paaye, toh Approve dabane par app rok dega aur bolega Manager se poochho. Aisi request ko Reject kar do.',
+    ]],
+    ['👔 Naya Manager Ya Staff', [
+      'Naya Manager ya Staff jodne wali request me uska email likha hoga. Us bande ne pehle app me Signup kiya hona chahiye, warna app bolega pehle Signup karne bolo. Wo khud Owner hai ya pehle se kisi dukaan me hai toh app approve nahi karega.',
+      'Wo banda pehle se dukaan me hai aur role badalna hai, toh Approve karte hi role badal jayega, do baar nahi judega.',
+    ]],
+    ['🔔 Ghanti Kaha Dikhti Hai', [
+      'Dashboard par 🔔 Approval Pending dikhe toh wahi se yaha aa sakte ho. Wahi request My Shops page par bhi dikhti hai, dono jagah se approve kar sakte ho, nateeja ek hi hoga.',
+      'Ghanti par jo ginti dikhti hai, wo yahi ki pending request ki ginti honi chahiye. Yaha request hai aur ghanti par nahi dikh rahi, toh Dashboard wali gin-ti me gadbad hai.',
+    ]],
   ]
+  let guideNo = 0
 
   return (
     <div style={{ maxWidth: 700, margin: '0 auto', padding: 16, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh', boxSizing: 'border-box' }}>
@@ -193,13 +226,18 @@ export default function Approvals() {
         * { box-sizing: border-box; } body { margin:0; background:#eef2f7; }
         @keyframes fadeUp { from {opacity:0; transform:translateY(15px)} to {opacity:1; transform:translateY(0)} }
         @keyframes slideUp { from {opacity:0; transform:translateY(24px)} to {opacity:1; transform:translateY(0)} }
+        @keyframes bellRing { 0%,100%{transform:rotate(0)} 20%{transform:rotate(14deg)} 40%{transform:rotate(-12deg)} 60%{transform:rotate(8deg)} 80%{transform:rotate(-6deg)} }
+        @keyframes pulseRed { 0%{box-shadow:0 0 0 0 rgba(220,38,38,0.4)} 100%{box-shadow:0 0 0 8px rgba(220,38,38,0)} }
         .anim { animation: fadeUp 0.4s ease both; }
         .slide-up { animation: slideUp 0.35s ease both; }
+        .bell { display:inline-block; animation: bellRing 1.4s ease-in-out infinite; }
+        .card-ghata { animation: pulseRed 1.5s ease-out infinite; }
         .card-hover { transition: all 0.25s ease; }
         .card-hover:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(15,23,42,0.13); }
         .btn-hover { transition: all 0.2s ease; cursor: pointer; }
         .btn-hover:hover { transform: translateY(-3px); filter: brightness(1.08); box-shadow: 0 12px 26px rgba(0,0,0,0.22); }
         .btn-hover:active { transform: scale(0.96); }
+        .guide-head { font-weight:bold; font-size:15px; margin:18px 0 4px; }
         .guide-step { display:flex; gap:12px; padding:12px 0; border-bottom:1px dashed #e2e8f0; transition:all 0.2s ease; border-radius:8px; }
         .guide-step:hover { background:#f8fafc; padding-left:8px; }
         .guide-num { flex-shrink:0; width:30px; height:30px; border-radius:50%; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:14px; transition:all 0.2s ease; }
@@ -211,13 +249,14 @@ export default function Approvals() {
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Manager aur Staff jo bhi bada kaam karna chahte hai, wo pehle yaha aayega. Approve karoge tabhi hoga.</p>
 
       <div className="anim" style={{ background: total > 0 ? '#dc2626' : '#16a34a', color: '#fff', padding: 16, borderRadius: 14, marginTop: 14, textAlign: 'center' }}>
-        <h2 style={{ margin: 0 }}>{total > 0 ? `🔔 ${total} Request Approval ke liye Ruki Hai` : '🎉 Koi Approval Pending nahi hai'}</h2>
+        <h2 style={{ margin: 0 }}>{total > 0 ? <><span className="bell">🔔</span> {total} Request Approval ke liye Ruki Hai</> : '🎉 Koi Approval Pending nahi hai'}</h2>
+        {total > 0 && <p style={{ margin: '6px 0 0', fontSize: 12.5, opacity: 0.92 }}>{approvals.length} kaam wali • {staffRequests.length} naya Manager/Staff wali</p>}
       </div>
 
       {loading && <p style={{ textAlign: 'center', color: '#64748b', marginTop: 20 }}>⏳ Load ho raha hai...</p>}
 
       {approvals.map((a: any) => (
-        <div key={a.id} className="anim card-hover" style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12, borderLeft: '6px solid #dc2626' }}>
+        <div key={a.id} className={`anim card-hover ${ghateWali(a) ? 'card-ghata' : ''}`} style={{ background: '#fff', padding: 16, borderRadius: 14, marginTop: 12, borderLeft: '6px solid #dc2626' }}>
           <b style={{ fontSize: 16 }}>{actionLabel(a)}</b>
           <div style={{ fontSize: 13, color: '#64748b', marginTop: 6, lineHeight: 1.7 }}>
             🏪 Dukaan: <b>{shopName(a.shop_id)}</b><br />
@@ -240,11 +279,19 @@ export default function Approvals() {
               )}
             </div>
           )}
+          {ghateWali(a) && (
+            <div style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: '10px 12px', borderRadius: 10, marginTop: 10, fontSize: 14, lineHeight: 1.75 }}>
+              👤 Graahak: <b>{a.action_data?.graahak || 'Walk-in Customer'}</b><br />
+              📦 {a.action_data?.saaman || 'Saaman likha nahi hai'}<br />
+              Bill <b>₹{a.action_data?.bill_total ?? '?'}</b> • Laagat <b>₹{a.action_data?.kul_laagat ?? '?'}</b> • <b style={{ color: '#dc2626' }}>Ghata ₹{a.action_data?.ghata ?? '?'}</b>
+              <div style={{ fontSize: 12.5, color: '#7f1d1d', marginTop: 4 }}>Approve karne par {who(a.requested_by)} ko 30 minute ke andar ek baar bill kaatne ki ijazat milegi. Bill apne aap nahi katega, use dobara kaatna padega.</div>
+            </div>
+          )}
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 10, fontSize: 14 }}>
             <b>📝 Reason:</b> {a.action_data?.reason || 'Reason nahi likha gaya'}
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-            <button onClick={() => approveAction(a)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '✅ Approve Karo'}</button>
+            <button onClick={() => approveAction(a)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : ghateWali(a) ? '✅ Ijazat Do' : '✅ Approve Karo'}</button>
             <button onClick={() => rejectAction(a.id)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#fee2e2', color: '#dc2626', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>❌ Reject Karo</button>
           </div>
         </div>
@@ -285,19 +332,25 @@ export default function Approvals() {
         </div>
         {showGuide && (
           <div className="slide-up" style={{ marginTop: 4 }}>
-            {guide.map((t, i) => (
-              <div key={i} className="guide-step">
-                <div className="guide-num">{i + 1}</div>
-                <div style={{ fontSize: 13.5, lineHeight: 1.65 }}>{t}</div>
+            {guide.map(([head, steps]) => (
+              <div key={head}>
+                <div className="guide-head">{head}</div>
+                {steps.map((t) => { guideNo++; return (
+                  <div key={guideNo} className="guide-step">
+                    <div className="guide-num">{guideNo}</div>
+                    <div style={{ fontSize: 13.5, lineHeight: 1.65 }}>{t}</div>
+                  </div>
+                ) })}
               </div>
             ))}
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Chaar baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Reason padhe bina Approve mat karo.<br />
                 2. Dukaan Trash me jati hai, udti nahi. Hamesha ke liye delete Owner Dashboard ke Trash se hota hai.<br />
                 3. Saaman delete aur Staff hatana wapas nahi hota.<br />
-                4. Naya Manager ya Staff jodne se pehle pakka kar lo ki email usi bande ka hai.
+                4. Ghate ki ijazat 30 minute aur ek bill ke liye hai. Bill Manager ko dobara kaatna padega.<br />
+                5. Naya Manager ya Staff jodne se pehle pakka kar lo ki email usi bande ka hai.
               </div>
             </div>
           </div>
