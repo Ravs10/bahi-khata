@@ -280,6 +280,23 @@ export default function ShopSetup() {
         }
         alert('✅ Remove Approve - Staff Hat gaya')
       }
+      // ⭐ NAYA - Saaman delete aur kharid daam badalna bhi yaha se approve hoga
+      if (req.action_type === 'delete_product') {
+        const { error } = await supabase.from('products').delete()
+          .eq('id', req.action_data?.product_id).eq('shop_id', req.shop_id)
+        if (error) return alert('Saaman hata nahi: ' + error.message + '\nRequest pending hi rahegi.')
+        alert(`✅ Approve ho gaya - ${req.action_data?.product_name || 'Saaman'} hat gaya`)
+      }
+      if (req.action_type === 'change_buy_price') {
+        const { error } = await supabase.from('products')
+          .update({ buy_price: Number(req.action_data?.naya_buy_price) || null })
+          .eq('id', req.action_data?.product_id).eq('shop_id', req.shop_id)
+        if (error) return alert('Kharid daam nahi badla: ' + error.message + '\nRequest pending hi rahegi.')
+        alert(`✅ Approve ho gaya - ${req.action_data?.product_name || 'Saaman'} ka kharid daam ₹${req.action_data?.naya_buy_price} ho gaya`)
+      }
+      if (!['delete_shop', 'remove_staff', 'delete_product', 'change_buy_price'].includes(req.action_type)) {
+        return alert('⚠️ Ye request is page se approve nahi hogi.\n\nRequest pending hi rahegi.')
+      }
       const { error } = await supabase.from('approval_requests').update({ status: 'approved' }).eq('id', req.id)
       if (error) return alert(error.message)
       load()
@@ -385,7 +402,7 @@ export default function ShopSetup() {
       '👔 Staff Add karne se pehle us aadmi ko Signup karne bolo. Phir dukaan chuno, wahi email daalo, Manager ya Staff chuno, ✅ Add Staff dabao. Button do baar dab jaye toh bhi ek hi baar judega.',
       'Tum khud Manager ho toh 📩 Request Bhejo aayega. Request Owner ke paas jayegi, approve par hi Staff banega.',
       '🔔 Staff Request wala peela dabba pending par dikhta hai. Owner ko ✅ Approve aur ❌ Reject, Manager ko sirf intezaar wala likha dikhega.',
-      '⚠️ Manager ke Kaam wala laal dabba sirf Owner ko dikhta hai. Trash ya Staff hatane ki request 📝 Reason ke saath aayegi. Approve par dukaan Trash me jayegi, udegi nahi. Gadbadd ho jaye toh request pending hi rahegi.',
+      '⚠️ Manager ke Kaam wala laal dabba sirf Owner ko dikhta hai. Dukaan Trash, Staff hatana, saaman delete karna aur kharid daam badalna, ye request 📝 Reason ke saath aayegi. Saaman delete me bacha stock aur kharid daam me purana naya daam bhi dikhega. Approve par dukaan Trash me jayegi, udegi nahi. Gadbadd ho jaye toh request pending hi rahegi. Wahi request ✅ Approval page par bhi dikhti hai, dono jagah se approve kar sakte ho.',
       'Har dukaan ke neeche 👥 Is Dukaan Ke Log hai. Peeli line 👑 Owner, neeli 👔 Manager, safed 👷 Staff. Apne naam par hara Ye Tum Ho aayega.',
       '📱 Number, 📧 email aur 🏠 address har aadmi ke neeche dikhega. Owner ko sabka, Manager Staff ko sirf apna, dusre par likha aayega sirf Owner ko dikhta hai. 📞 Call aur 💬 WhatsApp button bhi hai. Number khaali hai toh use 👤 My Profile me bharne bolo.',
       'Upar ✅ Approval button saari pending request ek jagah dikhata hai. Laal matlab pending hai, hara matlab sab saaf.',
@@ -599,10 +616,22 @@ export default function ShopSetup() {
               {approvals.map((a: any) => (
                 <div key={a.id} className="member-row" style={{ background: '#fff', padding: 10, borderRadius: 8, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 160 }}><b>{a.action_type === 'delete_shop' ? '🗑️ Dukaan Trash' : a.action_type === 'remove_staff' ? '👔 Staff Hatao' : a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || ''} - {shops.find((s: any) => s.id === a.shop_id)?.shop_name || ''}</span>
+                    <span className="break-text" style={{ fontSize: 13, flex: 1, minWidth: 160 }}><b>{a.action_type === 'delete_shop' ? '🗑️ Dukaan Trash' : a.action_type === 'remove_staff' ? '👔 Staff Hatao' : a.action_type === 'delete_product' ? '📦 Saaman Delete' : a.action_type === 'change_buy_price' ? '💰 Kharid Daam Badlo' : a.action_type}</b> - {a.action_data?.shop_name || a.action_data?.staff_name || a.action_data?.product_name || ''} - {shops.find((s: any) => s.id === a.shop_id)?.shop_name || ''}</span>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button onClick={() => approveAction(a)} disabled={busy} className="shop-btn" style={{ background: '#16a34a', color: '#fff', padding: '6px 10px', borderRadius: 8, border: 'none', fontWeight: 'bold', cursor: 'pointer' }}>✅ Approve</button><button onClick={() => rejectAction(a.id)} disabled={busy} className="shop-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '6px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>❌ Reject</button></div>
                   </div>
+                  {a.action_type === 'delete_product' && (
+                    <div className="break-text" style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '8px 10px', borderRadius: 8, marginTop: 8, fontSize: 13 }}>
+                      📦 Bacha stock: <b>{a.action_data?.stock ?? '?'}</b>{a.action_data?.sell_price ? <> • Bechna ₹{a.action_data.sell_price}</> : null}
+                    </div>
+                  )}
+                  {a.action_type === 'change_buy_price' && (
+                    <div className="break-text" style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: '8px 10px', borderRadius: 8, marginTop: 8, fontSize: 13 }}>
+                      💰 Kharid daam: <b>₹{a.action_data?.purana_buy_price || 'nahi bhara'}</b> ➡️ <b>₹{a.action_data?.naya_buy_price}</b>
+                      {a.action_data?.sell_price ? <> • Bechna ₹{a.action_data.sell_price}</> : null}
+                    </div>
+                  )}
                   <div className="break-text" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 10px', borderRadius: 8, marginTop: 8, fontSize: 13 }}><b>📝 Reason:</b> {a.action_data?.reason || 'Reason nahi likha gaya'}</div>
+                  {a.action_data?.requested_email && <div className="break-text" style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>Bheja: {a.action_data.requested_email}</div>}
                 </div>
               ))}
             </div>
