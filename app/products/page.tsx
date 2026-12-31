@@ -51,6 +51,7 @@ export default function Products() {
   const [showHistory, setShowHistory] = useState(false)
   const [busy, setBusy] = useState(false)
   const [stockBusy, setStockBusy] = useState('')
+  const [viewMode, setViewMode] = useState<'card' | 'table'>('card')
 
   async function load() {
     const shopId = getCurrentShopId()
@@ -149,7 +150,6 @@ export default function Products() {
       if (e1) return `"${src.name}" ka stock kam nahi hua: ${e1.message}`
       src.stock = Number(src.stock) - qty
       const code = String(src.barcode || '').trim()
-      // ⭐ NAYA - Serial hi pehchan hai, pehle usi se dhoondho
       let dest = src.serial_no ? toArr.find((p: any) => p.serial_no === src.serial_no) : null
       if (!dest) dest = code ? toArr.find((p: any) => String(p.barcode || '').trim() === code) : null
       if (!dest) dest = toArr.find((p: any) => String(p.name || '').trim().toLowerCase() === String(src.name || '').trim().toLowerCase())
@@ -158,7 +158,6 @@ export default function Products() {
         if (e2) return `"${src.name}" dusri dukaan me juda nahi: ${e2.message}`
         dest.stock = Number(dest.stock) + qty
       } else {
-        // ⭐ NAYA - Serial aur jagah bhi copy, warna naya number mil jayega
         const { data: naya, error: e3 } = await supabase.from('products').insert([{ name: src.name, price: src.price, buy_price: src.buy_price || null, unit: src.unit || 'pcs', stock: qty, barcode: code || null, serial_no: src.serial_no || null, location: src.location || null, shop_id: t.to_shop_id, owner_id: src.owner_id || t.owner_id }]).select().single()
         if (e3) return `"${src.name}" dusri dukaan me bana nahi: ${e3.message}`
         if (naya) toArr.push(naya)
@@ -386,6 +385,44 @@ export default function Products() {
     window.open(`https://wa.me/?text=${encodeURIComponent(`📦 *${shopName.toUpperCase()} - LOW STOCK*\n----------------------\n${text}\n----------------------\nPlease arrange stock. 🙏`)}`, '_blank')
   }
 
+  // ⭐ NAYA - Table, Download, Print, Share
+  function tableRows() {
+    return [...filtered].sort((a: any, b: any) => (a.serial_no ?? 999999) - (b.serial_no ?? 999999))
+  }
+  function downloadList() {
+    const rows = tableRows()
+    if (rows.length === 0) return alert('List khaali hai, download kya karu?')
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const lines = [
+      ['Serial', 'Saaman', 'Jagah', 'Stock', 'Unit', 'Bechne Ka Daam', 'Kharid Daam', 'Kul Keemat'].join(','),
+      ...rows.map((p: any) => [p.serial_no || '', p.name, p.location || '', p.stock, p.unit || 'pcs', p.price, p.buy_price || '', Number(p.price) * Number(p.stock)].map(esc).join(','))
+    ]
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `stock-list-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  function printList() {
+    const rows = tableRows()
+    if (rows.length === 0) return alert('List khaali hai, print kya karu?')
+    const w = window.open('', '_blank')
+    if (!w) return alert('Print wali khidki nahi khuli. Browser me pop-up ki permission do.')
+    const body = rows.map((p: any) => `<tr><td>#${p.serial_no || '-'}</td><td>${p.name}</td><td>${p.location || '-'}</td><td>${p.stock} ${p.unit || 'pcs'}</td><td>Rs ${p.price}</td><td>${p.buy_price ? 'Rs ' + p.buy_price : '-'}</td><td>Rs ${(Number(p.price) * Number(p.stock)).toLocaleString('en-IN')}</td></tr>`).join('')
+    w.document.write(`<html><head><title>Stock List</title><style>body{font-family:system-ui;padding:20px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #cbd5e1;padding:7px;text-align:left}th{background:#0f172a;color:#fff}</style></head><body><h2>${shopName} - Stock List</h2><p>Kul ${rows.length} saaman • ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p><table><tr><th>Serial</th><th>Saaman</th><th>Jagah</th><th>Stock</th><th>Bechna</th><th>Kharid</th><th>Kul Keemat</th></tr>${body}</table></body></html>`)
+    w.document.close()
+    w.focus()
+    w.print()
+  }
+  function shareList() {
+    const rows = tableRows()
+    if (rows.length === 0) return alert('List khaali hai, share kya karu?')
+    if (rows.length > 60 && !confirm(`List me ${rows.length} saaman hai, WhatsApp par bahut lamba message jayega.\n\nZyada saaman hai toh Download karke file bhejna sahi rahega.\n\nPhir bhi bheju?`)) return
+    const text = rows.map((p: any) => `#${p.serial_no || '-'} ${p.name} - ${p.stock} ${p.unit || 'pcs'} - ₹${p.price}${p.location ? ` - 📍 ${p.location}` : ''}`).join('\n')
+    window.open(`https://wa.me/?text=${encodeURIComponent(`📦 *${shopName.toUpperCase()} - STOCK LIST*\nKul ${rows.length} saaman\n----------------------\n${text}`)}`, '_blank')
+  }
+
   const totalValue = list.reduce((a: number, b: any) => a + Number(b.price) * Number(b.stock), 0)
   const buyValue = list.reduce((a: number, b: any) => a + Number(b.buy_price || 0) * Number(b.stock), 0)
   const binaBuyPrice = list.filter((p: any) => Number(p.stock) > 0 && !Number(p.buy_price)).length
@@ -395,7 +432,6 @@ export default function Products() {
   const okList = list.filter((p: any) => Number(p.stock) > 5)
   const barcodeWale = list.filter((p: any) => String(p.barcode || '').trim()).length
 
-  // ⭐ NAYA - Serial se bhi search, pura number mile tabhi
   const khoj = search.trim().toLowerCase().replace(/^#/, '')
   let filtered = list.filter((p: any) => p.name.toLowerCase().includes(khoj) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(khoj) || String(p.serial_no ?? '') === khoj)
   if (filter === 'low') filtered = filtered.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
@@ -424,6 +460,12 @@ export default function Products() {
       'Search me #5 ya sirf 5 likho, wahi saaman aayega. Billing me bhi yahi chalega. Barcode nahi hai toh serial bol ke saaman nikal aayega.',
       'Saaman delete kar diya toh uska number khaali reh jayega, kisi aur ko nahi milega. Isi liye number se kul ginti mat ginna, kul saaman upar Total Items me likha hai.',
       'Transfer me dusri dukaan me bhi wahi number rahega. #5 har dukaan me ek hi saaman hai.',
+    ]],
+    ['📋 Table, Download, Print, Share', '', [
+      'Stock List ke upar 🃏 Card aur 📋 Table do button hain. Card me stock badalta hai, Table me ek saath saara saaman serial ke kram me dikhta hai, ginti milane ke liye.',
+      '⬇️ Download se Excel me khulne wali file milegi. 🖨️ Print se saaf table chhapegi. 💬 Share se WhatsApp par list jayegi.',
+      'Jo screen par dikh raha hai wahi jayega. Search ya Low filter lagaya hai toh utna hi saaman jayega. Poori list chahiye toh search khaali karo aur All chuno.',
+      'Saaman zyada hai toh Share ki jagah Download karke file bhejo, WhatsApp par lamba message ulajh jata hai.',
     ]],
     ['📍 Saaman Rakha Kaha Hai', '', [
       'Naya saaman jodte time jagah likh sakte ho, jaise Dukaan Rack 3, baki Godown me. Khaali bhi chhod sakte ho.',
@@ -511,6 +553,10 @@ export default function Products() {
         .tr-row:hover { transform:translateX(3px); box-shadow:0 6px 16px rgba(124,58,237,0.15); border-color:#c4b5fd; }
         .tr-row.chuna { background:#f5f3ff; border-color:#7c3aed; }
         .hist-row { transition:all 0.15s; } .hist-row:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(0,0,0,0.1); }
+        .stock-table { width:100%; border-collapse:collapse; font-size:13px; background:#fff; }
+        .stock-table th { background:#0f172a; color:#fff; padding:10px 8px; text-align:left; white-space:nowrap; }
+        .stock-table td { padding:9px 8px; border-bottom:1px solid #e2e8f0; vertical-align:top; }
+        .stock-table tr:hover td { background:#f8fafc; }
         @media (min-width: 768px) { .page-wrap { padding: 24px; } .list-grid { grid-template-columns: repeat(2,1fr); } .top-stats { grid-template-columns: repeat(4,1fr); } }
         @media (min-width: 1024px) { .page-wrap { padding: 32px; } .layout { grid-template-columns: 1fr 1.8fr; align-items:start; } .form-box { position: sticky; top: 20px; } }
       `}</style>
@@ -722,8 +768,36 @@ export default function Products() {
             <button onClick={() => setFilter('ok')} className={`filter-btn ${filter === 'ok' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #bbf7d0', background: '#f0fdf4', fontWeight: 'bold', color: '#16a34a' }}>✅ OK ({okList.length})</button>
           </div>
 
-          <h3 style={{ margin: '14px 0 10px' }}>Stock List ({filtered.length}) - Tap + / - to Update</h3>
-          <div className="list-grid">
+          <h3 style={{ margin: '14px 0 10px' }}>Stock List - Kul {filtered.length} Saaman{search.trim() || filter !== 'all' ? ` (poori list ${list.length} ki hai)` : ''}</h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <button onClick={() => setViewMode('card')} className="small-btn" style={{ padding: '9px 14px', background: viewMode === 'card' ? '#0f172a' : '#fff', color: viewMode === 'card' ? '#fff' : '#0f172a', border: '1px solid #cbd5e1' }}>🃏 Card</button>
+            <button onClick={() => setViewMode('table')} className="small-btn" style={{ padding: '9px 14px', background: viewMode === 'table' ? '#0f172a' : '#fff', color: viewMode === 'table' ? '#fff' : '#0f172a', border: '1px solid #cbd5e1' }}>📋 Table</button>
+            <button onClick={downloadList} className="small-btn" style={{ padding: '9px 14px', background: '#16a34a', color: '#fff' }}>⬇️ Download</button>
+            <button onClick={printList} className="small-btn" style={{ padding: '9px 14px', background: '#7c3aed', color: '#fff' }}>🖨️ Print</button>
+            <button onClick={shareList} className="small-btn" style={{ padding: '9px 14px', background: '#25D366', color: '#fff' }}>💬 Share</button>
+          </div>
+          {viewMode === 'table' && (
+            <div className="anim" style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid #e2e8f0', marginBottom: 10 }}>
+              <table className="stock-table">
+                <thead><tr><th>Serial</th><th>Saaman</th><th>Jagah</th><th>Stock</th><th>Bechna</th><th>Kharid</th><th>Kul Keemat</th></tr></thead>
+                <tbody>
+                  {tableRows().map((p: any) => (
+                    <tr key={p.id}>
+                      <td><b>#{p.serial_no || '-'}</b></td>
+                      <td><b>{p.name}</b>{p.barcode ? <div style={{ fontSize: 11, color: '#64748b' }}>🏷️ {p.barcode}</div> : null}</td>
+                      <td style={{ color: '#7c3aed', fontWeight: p.location ? 'bold' : 'normal' }}>{p.location || '-'}</td>
+                      <td style={{ fontWeight: 'bold', color: Number(p.stock) <= 0 ? '#dc2626' : Number(p.stock) <= 5 ? '#d97706' : '#16a34a', whiteSpace: 'nowrap' }}>{p.stock} {p.unit || 'pcs'}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>₹{p.price}</td>
+                      <td style={{ whiteSpace: 'nowrap', color: p.buy_price ? '#0f172a' : '#d97706' }}>{p.buy_price ? `₹${p.buy_price}` : '⚠️ nahi bhara'}</td>
+                      <td style={{ whiteSpace: 'nowrap', fontWeight: 'bold' }}>₹{(Number(p.price) * Number(p.stock)).toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))}
+                  {filtered.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: '#94a3b8' }}>No item found.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="list-grid" style={{ display: viewMode === 'card' ? 'grid' : 'none' }}>
             {filtered.map((p: any) => {
               const s = getStatus(p)
               const isEditing = editingId === p.id
@@ -801,7 +875,7 @@ export default function Products() {
         </div>
       </div>
 
-      <button onClick={() => setShowGuide(!showGuide)} className="btn-hover" style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15 }}>{showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Stock, Serial, Kharid Daam, Barcode aur Transfer ka Poora Tareeka ▼'}</button>
+      <button onClick={() => setShowGuide(!showGuide)} className="btn-hover" style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15 }}>{showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Stock, Serial, Table, Kharid Daam, Barcode aur Transfer ▼'}</button>
 
       {showGuide && (
         <div className="anim" style={{ background: '#fff', padding: 18, borderRadius: 14, marginTop: 12, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
@@ -819,14 +893,15 @@ export default function Products() {
             </div>
           ))}
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-            <b style={{ fontSize: 14 }}>⚠️ Chhah baat yaad rakho</b>
+            <b style={{ fontSize: 14 }}>⚠️ Saat baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
               1. <b>Kharid daam</b> har saaman ka bharo, bina iske munafa andaza hai, asal nahi.<br />
               2. Daam hamesha <b>ek unit</b> ka likho, poori bori ka nahi.<br />
               3. <b>Serial number</b> pehchan hai, ginti nahi. Kul saaman Total Items me dekho.<br />
               4. Jagah me <b>quantity mat likho</b>, sirf jagah likho.<br />
-              5. Transfer se pehle <b>dukaan ke naam</b> dekh lo, kaha se kaha ja raha hai.<br />
-              6. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
+              5. Download, Print, Share me <b>wahi jayega jo screen par hai</b>. Poori list ke liye search khaali aur All.<br />
+              6. Transfer se pehle <b>dukaan ke naam</b> dekh lo, kaha se kaha ja raha hai.<br />
+              7. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
             </div>
           </div>
         </div>
