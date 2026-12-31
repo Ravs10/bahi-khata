@@ -536,7 +536,7 @@ export default function Home() {
     { href: '/shop-profit-graph', show: features.profit, bg: '#ea580c', icon: '📈', label: 'Shop Profit Graph' },
     { href: '/pay', show: true, bg: '#16a34a', icon: '💰', label: 'Pay / Renew' },
     { href: '/profile', show: !isImp, bg: '#0f172a', icon: '👤', label: `My Profile${planInfo && !planInfo.phone ? ' ⚠️' : ''}` },
-  ].filter((b: any) => b.show
+    ].filter((b: any) => b.show)
              return (
     <div className="page-wrap">
       <style>{`
