@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonating, stopImpersonate, checkFeature } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, isImpersonating, stopImpersonate, checkFeature, getMyRole, approvalBhejo } from '../../lib/shop'
 import { logActivity } from '../../lib/activity'
 // ⭐ NAYA - Poori app ka ek hi time niyam, India ke hisaab se
 import { dikhaoTareekh, dikhaoTime } from '../../lib/ist'
@@ -50,6 +50,7 @@ export default function huBilling() {
   const [checking, setChecking] = useState(true)
   const [blocked, setBlocked] = useState<any>(null)
   const [billBanRaha, setBillBanRaha] = useState(false)
+  const [myRole, setMyRole] = useState('owner')
   const [scanning, setScanning] = useState(false)
   const [scanMsg, setScanMsg] = useState('')
   const [lastScanned, setLastScanned] = useState('')
@@ -81,6 +82,7 @@ export default function huBilling() {
       } catch (e) { }
     }
     const effId = await getEffectiveOwnerId()
+    try { const my: any = await getMyRole(supabase); setMyRole(my.role || 'owner') } catch (e) { }
     setEffOwnerId(effId)
     const { data: shopData } = await supabase.from('shops').select('*').eq('id', shopId).single()
     if (shopData) {
@@ -167,6 +169,10 @@ export default function huBilling() {
 
   const subtotal = cart.reduce((a: number, b: any) => a + Number(b.price) * Number(b.qty), 0)
   const daamChhoot = cart.reduce((a: number, b: any) => a + (Number(b.origPrice ?? b.price) - Number(b.price)) * Number(b.qty), 0)
+  // ⭐ NAYA - Kharid se neeche bikri pakdo, discount milake bhi
+  const kulLaagat = cart.reduce((a: number, b: any) => a + Number(b.buy_price || 0) * Number(b.qty), 0)
+  const ghataWale = cart.filter((x: any) => Number(x.buy_price) > 0 && Number(x.price) < Number(x.buy_price))
+  const kulGhata = Math.max(0, kulLaagat - (subtotal - (Number(discount) || 0)))
   const disc = Number(discount) || 0
   const total = Math.max(0, subtotal - disc)
   const bal = selectedCustomer ? custBalance(selectedCustomer.id) : { udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, baki: 0 }
@@ -414,6 +420,28 @@ export default function huBilling() {
     if (payMode === 'cashupi' && cashPart <= 0) return alert('Cash kitna diya wo likho. Cash nahi diya toh sirf UPI wala button chuno.')
     if (payMode === 'cashupi' && creditPart <= 0) return alert('Poora cash de diya hai. Sirf Cash wala button chuno.')
     if ((payMode === 'upi' || payMode === 'cashupi') && !shopUpi) return alert('📷 Dukaan ki UPI ID abhi daali nahi hai. Shop Setup me jaake UPI ID daal do, phir QR banega.')
+
+    // ⭐ NAYA - Kharid se neeche bill nahi katega
+    if (kulGhata > 0) {
+      const listGhata = ghataWale.map((x: any) => `• ${x.name} x${x.qty} - kharid ₹${x.buy_price}, bech rahe ho ₹${x.price}`).join('\n')
+      const wajah = ghataWale.length > 0 ? listGhata : '• Daam theek hai, par discount zyada de diya hai'
+      if (myRole !== 'owner' && myRole !== 'super_admin') {
+        if (!confirm(`🔴 Ye bill ghate me ja raha hai!\n\n${wajah}\n\nKul laagat ₹${kulLaagat}, bill ₹${total}, ghata ₹${kulGhata}\n\nBill nahi katega. Owner ko request bheju?\nDaam badha do ya discount ghata do toh bill kat jayega.`)) return
+        const reason = prompt('Ghate me bechne ka Reason likho - Owner ko yehi dikhega:')
+        if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai')
+        const jawab: any = await approvalBhejo(getCurrentShopId(), 'sell_below_cost', {
+          graahak: selectedCustomer?.name || waName.trim() || 'Walk-in Customer',
+          saaman: cart.map((x: any) => `${x.name} x${x.qty} @₹${x.price} (kharid ₹${x.buy_price || 'nahi bhara'})`).join(', '),
+          bill_total: total,
+          kul_laagat: kulLaagat,
+          ghata: kulGhata,
+          reason: reason.trim(),
+        })
+        return alert(jawab.msg + '\n\nBill abhi nahi kata hai. Owner haan kare toh daam waisa hi rakh ke dobara bill kaatna, ya Owner se keh ke uske login se katwa lo.')
+      }
+      if (!confirm(`🔴 Ruko, ye bill ghate me ja raha hai!\n\n${wajah}\n\nKul laagat ₹${kulLaagat}, bill ₹${total}, ghata ₹${kulGhata}\n\nPakka ghate me bechu?`)) return
+      if (!confirm(`⚠️ Ek baar aur soch lo.\n\n₹${kulGhata} ka ghata hoga. Maal purana hai ya kharab hone wala hai toh theek hai, warna daam badha do.\n\nHaan karte hi bill kat jayega.`)) return
+    }
 
     const itemsText = cart.map((x: any) => `${x.name} x${x.qty}${Number(x.price) !== Number(x.origPrice ?? x.price) ? ` @₹${x.price} (asli ₹${x.origPrice})` : ''}`).join(', ')
     const shopId = getCurrentShopId()
@@ -1074,6 +1102,18 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               )}
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 13 }}>Discount ₹</span><input type="number" placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} className="input" style={{ flex: 1, padding: '8px 10px' }} /></div>
               <h2 style={{ margin: '12px 0' }}>Total: ₹{total}</h2>
+              {kulGhata > 0 && (
+                <div className="slide-up" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 12, borderRadius: 12, marginBottom: 10 }}>
+                  <b style={{ color: '#dc2626' }}>🔴 Ye bill ghate me hai - ₹{kulGhata} ka ghata</b>
+                  <div style={{ fontSize: 12.5, color: '#7f1d1d', marginTop: 4, lineHeight: 1.65 }}>
+                    Kul laagat ₹{kulLaagat}, bill ₹{total}.<br />
+                    {ghataWale.length > 0
+                      ? ghataWale.map((x: any) => `${x.name}: kharid ₹${x.buy_price}, bech rahe ho ₹${x.price}`).join(' • ')
+                      : 'Daam theek hai, discount zyada ho gaya hai.'}
+                    <br />{(myRole === 'owner' || myRole === 'super_admin') ? 'Tum Owner ho, bill kat jayega par app do baar poochhega.' : 'Bill nahi katega. Daam badhao, discount ghatao, ya Owner ko request bhejo.'}
+                  </div>
+                </div>
+              )}
               {selectedCustomer && <p style={{ fontSize: 12, color: '#64748b' }}>Old Balance ₹{bal.baki} {payMode !== 'cash' ? `→ New Balance ₹${newBaki}` : '(Cash - Balance will NOT change)'}</p>}
               {!selectedCustomer && hasWalkInInfo && <p style={{ fontSize: 12, color: '#166534' }}>✅ {existingByPhone ? `${existingByPhone.name} ke naam par bill katega, purana baki ₹${custBalance(existingByPhone.id).baki}` : 'Naya Customer ban jayega aur bill usi ke naam par katega'}</p>}
               {!selectedCustomer && !hasWalkInInfo && <p style={{ fontSize: 12, color: '#64748b' }}>🚶 Walk-in Customer - Cash Bill, History me Walk-in me dikhega</p>}
