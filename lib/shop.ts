@@ -309,3 +309,25 @@ export function ownerDashboardTitle(name?: string, email?: string) {
   if (n === 'Owner') return 'Owner Dashboard'
   return n.endsWith('s') || n.endsWith('S') ? `${n}' Dashboard` : `${n}'s Dashboard`
 }
+
+// ⭐ NAYA - Manager/Staff ka bada kaam Owner ke paas request banke jayega
+export async function approvalBhejo(shopId: string, actionType: string, actionData: any) {
+  try {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { ok: false, msg: 'Login nahi hai, pehle login karo.' }
+    if (!shopId) return { ok: false, msg: 'Dukaan nahi mili, page refresh karke dobara try karo.' }
+    const { data: purani } = await supabase.from('approval_requests')
+      .select('id, action_data').eq('shop_id', shopId).eq('action_type', actionType).eq('status', 'pending')
+    const wahi = (purani || []).find((r: any) =>
+      actionData?.product_id && r.action_data?.product_id === actionData.product_id)
+    if (wahi) return { ok: false, msg: '⏳ Isi kaam ki request pehle se Owner ke paas padi hai.\n\nDobara bhejne ki zaroorat nahi, Owner ke faisle ka intezaar karo.' }
+    const { error } = await supabase.from('approval_requests').insert([{
+      shop_id: shopId, requested_by: user.id, action_type: actionType,
+      action_data: { ...actionData, requested_email: user.email || '' }, status: 'pending',
+    }])
+    if (error) return { ok: false, msg: 'Request nahi gayi: ' + error.message }
+    return { ok: true, msg: '📩 Request Owner ko bhej di!\n\nOwner approve karega tabhi ye kaam hoga. Tab tak sab waisa ka waisa rahega.' }
+  } catch (e: any) {
+    return { ok: false, msg: 'Request nahi gayi: ' + (e?.message || 'kuch gadbad hui') }
+  }
+}
