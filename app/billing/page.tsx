@@ -426,18 +426,30 @@ export default function huBilling() {
       const listGhata = ghataWale.map((x: any) => `• ${x.name} x${x.qty} - kharid ₹${x.buy_price}, bech rahe ho ₹${x.price}`).join('\n')
       const wajah = ghataWale.length > 0 ? listGhata : '• Daam theek hai, par discount zyada de diya hai'
       if (myRole !== 'owner' && myRole !== 'super_admin') {
-        if (!confirm(`🔴 Ye bill ghate me ja raha hai!\n\n${wajah}\n\nKul laagat ₹${kulLaagat}, bill ₹${total}, ghata ₹${kulGhata}\n\nBill nahi katega. Owner ko request bheju?\nDaam badha do ya discount ghata do toh bill kat jayega.`)) return
-        const reason = prompt('Ghate me bechne ka Reason likho - Owner ko yehi dikhega:')
-        if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai')
-        const jawab: any = await approvalBhejo(getCurrentShopId(), 'sell_below_cost', {
-          graahak: selectedCustomer?.name || waName.trim() || 'Walk-in Customer',
-          saaman: cart.map((x: any) => `${x.name} x${x.qty} @₹${x.price} (kharid ₹${x.buy_price || 'nahi bhara'})`).join(', '),
-          bill_total: total,
-          kul_laagat: kulLaagat,
-          ghata: kulGhata,
-          reason: reason.trim(),
-        })
-        return alert(jawab.msg + '\n\nBill abhi nahi kata hai. Owner haan kare toh daam waisa hi rakh ke dobara bill kaatna, ya Owner se keh ke uske login se katwa lo.')
+        // ⭐ NAYA - Owner ne ijazat di hai kya, pichhle 30 minute me
+        const { data: { user: meUser } } = await supabase.auth.getUser()
+        const { data: ijazat } = await supabase.from('approval_requests')
+          .select('*').eq('shop_id', getCurrentShopId()).eq('requested_by', meUser?.id)
+          .in('action_type', ['sell_below_cost', 'below_cost_sale']).eq('status', 'approved')
+          .gte('created_at', new Date(Date.now() - 30 * 60000).toISOString())
+          .order('created_at', { ascending: false }).limit(1)
+        if (ijazat && ijazat.length > 0) {
+          if (!confirm(`✅ Owner ne ijazat de di hai.\n\nGhata ₹${kulGhata} ka hai. Bill kaat du?\n\nYe ijazat ek hi baar chalegi.`)) return
+          await supabase.from('approval_requests').update({ status: 'used' }).eq('id', ijazat[0].id)
+        } else {
+          if (!confirm(`🔴 Ye bill ghate me ja raha hai!\n\n${wajah}\n\nKul laagat ₹${kulLaagat}, bill ₹${total}, ghata ₹${kulGhata}\n\nBill nahi katega. Owner ko request bheju?\nDaam badha do ya discount ghata do toh bill kat jayega.`)) return
+          const reason = prompt('Ghate me bechne ka Reason likho - Owner ko yehi dikhega:')
+          if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai')
+          const jawab: any = await approvalBhejo(getCurrentShopId(), 'sell_below_cost', {
+            graahak: selectedCustomer?.name || waName.trim() || 'Walk-in Customer',
+            saaman: cart.map((x: any) => `${x.name} x${x.qty} @₹${x.price} (kharid ₹${x.buy_price || 'nahi bhara'})`).join(', '),
+            bill_total: total,
+            kul_laagat: kulLaagat,
+            ghata: kulGhata,
+            reason: reason.trim(),
+          })
+          return alert(jawab.msg + '\n\nBill abhi nahi kata hai. Owner haan kare toh 30 minute ke andar wahi bill dobara kaatna, kat jayega.')
+        }
       }
       if (!confirm(`🔴 Ruko, ye bill ghate me ja raha hai!\n\n${wajah}\n\nKul laagat ₹${kulLaagat}, bill ₹${total}, ghata ₹${kulGhata}\n\nPakka ghate me bechu?`)) return
       if (!confirm(`⚠️ Ek baar aur soch lo.\n\n₹${kulGhata} ka ghata hoga. Maal purana hai ya kharab hone wala hai toh theek hai, warna daam badha do.\n\nHaan karte hi bill kat jayega.`)) return
