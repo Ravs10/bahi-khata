@@ -27,7 +27,6 @@ export default function Home() {
   const [showGuide, setShowGuide] = useState(false)
   const [checking, setChecking] = useState(true)
   const [faltu, setFaltu] = useState<any>({ count: 0, paisa: 0, dead: 0 })
-  // ⭐ NAYA - Ghanti khuli hai ya band
   const [bellOpen, setBellOpen] = useState(false)
 
   useEffect(() => {
@@ -35,7 +34,6 @@ export default function Home() {
     return () => clearInterval(t)
   }, [])
 
-  // ⭐ NAYA - Har 30 second me ghanti ki jaanch, page refresh kiye bina
   useEffect(() => {
     async function ghantiJaacho() {
       try {
@@ -102,8 +100,7 @@ export default function Home() {
     if (d > 0) return `⏰ ${d} Din ${h} Ghanta ${m} Min Bache`
     return `⏰ ${h} Ghanta ${m} Min ${s} Sec Bache`
   }
-
-  useEffect(() => {
+    useEffect(() => {
     async function init() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login'; return }
@@ -174,10 +171,15 @@ export default function Home() {
         }
       }
 
-      if (my.role === 'owner' && !impShopId) {
-        const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').in('shop_id', my.shopIds)
-        const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').in('shop_id', my.shopIds)
-        setPendingApprovals((p?.length || 0) + (s?.length || 0))
+      // ⭐ BADLAV 1 - Super Admin apni dukaan ka Owner bhi hai, isliye use bhi ginti milegi
+      if ((my.role === 'owner' || my.role === 'super_admin') && !impShopId) {
+        const { data: meriDukaan } = await supabase.from('shops').select('id').eq('owner_id', user.id).is('deleted_at', null)
+        const meriIds = (meriDukaan || []).map((s: any) => s.id)
+        if (meriIds.length > 0) {
+          const { data: p } = await supabase.from('approval_requests').select('*').eq('status', 'pending').in('shop_id', meriIds)
+          const { data: s } = await supabase.from('staff_requests').select('*').eq('status', 'pending').in('shop_id', meriIds)
+          setPendingApprovals((p?.length || 0) + (s?.length || 0))
+        }
       }
 
       const shopId = getCurrentShopId()
@@ -199,7 +201,7 @@ export default function Home() {
       const { data: pro } = await supabase.from('products').select('*').eq('shop_id', shopId)
       const { data: cus } = await supabase.from('customers').select('*').eq('shop_id', shopId)
       const { data: led } = await supabase.from('ledger').select('*').eq('shop_id', shopId)
-            const ledger = led || []
+      const ledger = led || []
       const note = (x: any) => (x.note || '').toLowerCase()
       const isUpiBill = (x: any) => x.type === 'jama' && note(x).startsWith('upi bill')
       const isCashBill = (x: any) => x.type === 'jama' && note(x).includes('cash bill')
@@ -227,8 +229,7 @@ export default function Home() {
       const todayRows = ledger.filter((x: any) => x.created_at && istDate(x.created_at) === today)
       const todayUpi = total(todayRows.filter((x: any) => isUpiBill(x) || isUpiJama(x)))
         - total(todayRows.filter((x: any) => note(x).startsWith('cancel upi')))
-
-      let monthProfit = 0, monthSales = 0, monthMargin = 0
+            let monthProfit = 0, monthSales = 0, monthMargin = 0
       try {
         const mahina = mahinaIST()
         const monthRows = ledger.filter((x: any) => x.created_at && istMonth(x.created_at) === mahina)
@@ -390,9 +391,9 @@ export default function Home() {
   const laalDabbaDikhe = !!planInfo && planInfo.role !== 'super_admin' && !!planInfo.plan_expiry && planDiff > 0 && planDaysLeft <= 3
   const keematDikhe = myRole === 'owner' || myRole === 'manager' || myRole === 'super_admin'
 
-  // ⭐ NAYA - Saari notification ek ghanti me
   const ghantiya: any[] = []
-  if (myRole === 'owner' && pendingApprovals > 0) ghantiya.push({ icon: '✅', rang: '#dc2626', text: `${pendingApprovals} Approval Pending hai`, sub: 'Manager ne request bheji hai, haan ya na karo', href: '/approvals' })
+  // ⭐ BADLAV 2 - Ghanti me Approval Super Admin ko bhi, jab wo apni dukaan me ho
+  if ((myRole === 'owner' || myRole === 'super_admin') && !isImp && pendingApprovals > 0) ghantiya.push({ icon: '✅', rang: '#dc2626', text: `${pendingApprovals} Approval Pending hai`, sub: 'Manager ne request bheji hai, haan ya na karo', href: '/approvals' })
   if (transferPending.length > 0) ghantiya.push({ icon: '🚚', rang: '#7c3aed', text: `${transferPending.length} Stock Transfer Request`, sub: transferPending.slice(0, 2).map((t: any) => `${t.from_shop_name} ➡️ ${t.to_shop_name}`).join(' • '), href: '/products?transfer=pending' })
   notices.forEach((n: any) => ghantiya.push({ icon: '📢', rang: '#dc2626', text: n.title, sub: n.message, href: '/' }))
   if (lowCount > 0) ghantiya.push({ icon: '🔴', rang: '#dc2626', text: `${lowCount} Saaman Low Stock me hai`, sub: lowNames.slice(0, 3).join(', '), href: '/products' })
@@ -402,7 +403,7 @@ export default function Home() {
   if (planInfo && !planInfo.phone) ghantiya.push({ icon: '📱', rang: '#dc2626', text: 'Apna phone number bharo', sub: 'Profile adhoora hai', href: '/profile' })
   if (laalDabbaDikhe) ghantiya.push({ icon: '⚠️', rang: '#dc2626', text: `Plan ${planDaysLeft} din me khatam`, sub: planExpiryText, href: '/pay' })
   if (stats.binaBuyPrice > 0 && keematDikhe) ghantiya.push({ icon: '💰', rang: '#92400e', text: `${stats.binaBuyPrice} saaman ka kharid daam nahi bhara`, sub: 'Isse munafa aur stock value kam dikh raha hai', href: '/products' })
-  const kulGhanti = ghantiya.length
+  const kulGhanti = ghantiya.lengt
     const guide: [string, string[]][] = [
     ['🏪 Upar Wala Kaala Dabba', [
       'Sabse upar hare rang me dukaan ka naam hai jis dukaan me tum abhi ho. Neeche 📒 Bahi-Khata ERP aur A Complete Multi Shop ERP likha hai, matlab ek se zyada dukaan ek hi app me chal sakti hai. Bill kaatne se pehle dukaan ka naam zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.',
@@ -414,7 +415,7 @@ export default function Home() {
       'Dukaan ke naam ke bagal me 🔔 ghanti hai. Uspar laal ginti dikhe toh utni notification ruki hai. Ghanti hilti bhi rahegi taaki nazar pad jaye.',
       'Ghanti dabane par saari notification ek list me khul jayegi. Har line par tap karte hi wahi page khulega jaha uska kaam hoga. ✕ dabaa ke band kar do.',
       'Ghanti me sab aayega: ✅ Approval Pending, 🚚 Stock Transfer Request, 📢 Admin ka Notice, 🔴 Low Stock, ❌ Khatam Saaman, 🔔 Udhaar Reminder, 🟠 Faltu Stock, 📱 Phone Number, ⚠️ Plan Khatam aur 💰 Kharid Daam Nahi Bhara.',
-      'Approval wali notification sirf Owner ko dikhegi, kyunki haan ya na Owner hi karega. Baaki sab Manager aur Staff ko bhi dikhengi.',
+      'Approval wali notification sirf Owner ko dikhegi, kyunki haan ya na Owner hi karega. Super Admin jab apni dukaan me Owner ke roop me hoga toh use bhi dikhegi. Baaki sab Manager aur Staff ko bhi dikhengi.',
       'Ghanti har 30 second me apne aap jaanchti hai. Dashboard khula rakha hai aur Manager ne request bheji, toh aadhe minute ke andar ginti badh jayegi, page refresh karne ki zaroorat nahi. Haan, Low Stock aur Udhaar wali ginti page khulne par banti hai, wo refresh par badlegi.',
       'Ghanti par koi ginti nahi hai toh sab theek hai. Dabane par likha aayega koi notification nahi hai.',
       'Neeche wale bade dabbe bhi waise hi rahenge. Ghanti sirf sabko ek jagah laane ke liye hai taaki kuch chhut na jaye.',
@@ -530,13 +531,14 @@ export default function Home() {
     { href: '/suppliers', show: features.profit, bg: '#7c3aed', icon: '🚚', label: 'Supplier / Purchase' },
     { href: '/kharcha', show: features.profit, bg: '#ea580c', icon: '💸', label: 'Kharcha' },
     { href: '/cash-milan', show: features.profit, bg: '#0f172a', icon: '💵', label: 'Cash Milan' },
-    { href: '/approvals', show: myRole === 'owner' && !isImp, bg: '#dc2626', icon: '✅', label: `Approval ${pendingApprovals > 0 ? `(${pendingApprovals})` : ''}` },
+    // ⭐ BADLAV 3 - Approval button Super Admin ko bhi, apni dukaan me
+    { href: '/approvals', show: (myRole === 'owner' || myRole === 'super_admin') && !isImp, bg: '#dc2626', icon: '✅', label: `Approval ${pendingApprovals > 0 ? `(${pendingApprovals})` : ''}` },
     { href: '/shop-setup', show: !isImp, bg: '#f59e0b', icon: '🏪', label: 'My Shops' },
     { href: '/all-shops', show: features.reports, bg: '#7c3aed', icon: '📊', label: 'All Shops Report' },
     { href: '/shop-profit-graph', show: features.profit, bg: '#ea580c', icon: '📈', label: 'Shop Profit Graph' },
     { href: '/pay', show: true, bg: '#16a34a', icon: '💰', label: 'Pay / Renew' },
     { href: '/profile', show: !isImp, bg: '#0f172a', icon: '👤', label: `My Profile${planInfo && !planInfo.phone ? ' ⚠️' : ''}` },
-    ].filter((b: any) => b.show)
+  ].filter((b: any) => b.show
              return (
     <div className="page-wrap">
       <style>{`
@@ -639,7 +641,8 @@ export default function Home() {
           <span className="break-text" style={{ flex: 1, minWidth: 0 }}>{myRole === 'super_admin' ? '👑 SUPER ADMIN' : myRole === 'owner' ? '👑 OWNER' : myRole === 'manager' ? '👔 MANAGER' : '👷 STAFF'} - {myEmail}</span>
           <span style={{ whiteSpace: 'nowrap' }}>🏪 {shopName}</span>
         </div>
-        {myRole === 'owner' && pendingApprovals > 0 && !isImp && (
+        {/* ⭐ BADLAV 4 - Safed Approval dabba Super Admin ko bhi, apni dukaan me */}
+        {(myRole === 'owner' || myRole === 'super_admin') && pendingApprovals > 0 && !isImp && (
           <a href="/approvals" className="shop-btn" style={{ display: 'block', background: '#fff', color: '#92400e', padding: '10px 12px', borderRadius: 10, fontWeight: 'bold', textDecoration: 'none', fontSize: 13, marginTop: 10, textAlign: 'center' }}>
             <span className="wiggle">🔔</span> {pendingApprovals} Approval Pending hai - Tap karke Approve karo →
           </a>
@@ -746,9 +749,8 @@ export default function Home() {
           {n.offer && <div style={{ background: '#fff', color: '#dc2626', display: 'inline-block', padding: '4px 10px', borderRadius: 20, fontWeight: 'bold', fontSize: 12, marginTop: 6 }}>🎁 {n.offer}</div>}
           <div className="blink" style={{ fontSize: 13, fontWeight: 'bold', marginTop: 6 }}>{timeLeft(n.expires_at)}</div>
         </div>
-      ))}
-
-      <div style={{ textAlign: 'center' }}>
+      ))
+            <div style={{ textAlign: 'center' }}>
         <span className="dash-title">✨ DASHBOARD ✨</span>
         <span className="dash-badge">● LIVE</span>
         <div className="dash-line"></div>
@@ -858,7 +860,7 @@ export default function Home() {
 
       <div className="menu-card" style={{ background: '#fff', padding: 14, borderRadius: 12, marginTop: 12 }}>
         <h3 style={{ margin: '0 0 8px' }}>🚀 Status - Multi Shop Added</h3>
-        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done<br />✅ Serial Number - Done<br />✅ Stock Table Download Print Share - Done<br />✅ Transfer Ghanti Dashboard Par - Done<br />✅ Current Stock Value Dashboard Par - Done<br />✅ Saari Notification Ek Ghanti Me - Done<br />✅ Ghanti Har 30 Second Me Jaanchti Hai - Done<br />✅ Kharid Se Neeche Bikri Par Rok - Done</p>
+        <p style={{ margin: 0, lineHeight: 1.8 }}>✅ Dashboard - Multi Shop Filter<br />✅ Billing - Fixed<br />✅ Credit Ledger - Fixed<br />✅ Reminder - Fixed<br />✅ Daily Report - Fixed<br />✅ Download Report - Fixed<br />✅ Monthly Profit - Fixed<br />✅ Stock Report - Fixed<br />✅ Stock & Customers - Done<br />✅ Supplier / Purchase - Done<br />✅ Kharcha - Done<br />✅ Cash Milan - Done<br />✅ My Profile - Done<br />✅ Serial Number - Done<br />✅ Stock Table Download Print Share - Done<br />✅ Transfer Ghanti Dashboard Par - Done<br />✅ Current Stock Value Dashboard Par - Done<br />✅ Saari Notification Ek Ghanti Me - Done<br />✅ Ghanti Har 30 Second Me Jaanchti Hai - Done<br />✅ Kharid Se Neeche Bikri Par Rok - Done<br />✅ Super Admin Ko Apni Dukaan Ki Approval Ghanti - Done</p>
         <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b' }}>Cash Sale ₹{stats.cashSales} + UPI Sale ₹{stats.upiSales || 0} + Credit Sale ₹{stats.creditSales} = Total Sale ₹{stats.totalSales ?? (stats.cashSales + (stats.upiSales || 0) + stats.creditSales)} • Is Mahine Ka Profit ₹{(stats.monthProfit || 0).toLocaleString('en-IN')} • Old Collection ₹{stats.oldCollection} alag hai • Pending ₹{stats.pending}</p>
         {keematDikhe && <p style={{ margin: '4px 0 0', fontSize: 13, color: '#0369a1', fontWeight: 'bold' }}>📦 Stock Value: Bechne par ₹{(stats.stockSellValue || 0).toLocaleString('en-IN')} • Kharid par ₹{(stats.stockBuyValue || 0).toLocaleString('en-IN')} • Poora bikne par munafa ₹{(stats.stockMunafa || 0).toLocaleString('en-IN')}</p>}
       </div>
