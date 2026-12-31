@@ -702,7 +702,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
   function printBill() { window.print() }
   function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30); if (c) { setWaName(''); setWaPhone('') } }
-  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()))
+  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(search.toLowerCase().trim()))
   const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
     if (checking) {
     return (
@@ -952,7 +952,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                     padding: '10px 12px', borderRadius: 10, fontSize: 13.5
                   }}
                 >
-                  <span><b>{retProduct === p.id ? '✅ ' : ''}{p.name}</b> <small style={{ color: '#64748b' }}>Stock {p.stock}</small></span>
+                  <span><b>{retProduct === p.id ? '✅ ' : ''}{p.name}</b> <small style={{ color: '#64748b' }}>Stock {p.stock}</small>{p.location && <small style={{ display: 'block', color: '#7c3aed', fontWeight: 'bold' }}>📍 {p.location} me wapas rakho</small>}</span>
                   <b style={{ color: '#dc2626', flexShrink: 0 }}>₹{p.price}</b>
                 </div>
               ))}
@@ -993,7 +993,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
       {tab === 'add' && (
         <div className="no-print anim" style={{ marginTop: 12 }}>
           <div style={{ display: 'flex', gap: 8 }}>
-            <input className="input" placeholder="🔍 Naam ya Barcode number likho..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }} />
+            <input className="input" placeholder="🔍 Naam, Barcode ya Jagah likho - jaise godown..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1 }} />
             <button onClick={startScan} className="btn-hover scan-btn" style={{ background: '#16a34a', color: '#fff', padding: '0 18px', borderRadius: 10, border: 'none', fontWeight: 'bold', whiteSpace: 'nowrap' }}>📷 Scan</button>
           </div>
           {cart.length > 0 && <p className="slide-up" style={{ fontSize: 12.5, color: '#166534', fontWeight: 'bold', margin: '8px 0 0' }}>🛒 Cart me {cart.length} saaman - ₹{total}</p>}
@@ -1010,6 +1010,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                   <span style={{ color: '#dc2626', fontWeight: 'bold' }}>₹{p.price}</span>
                   <span style={{ fontSize: 11, display: 'block', color: isOut ? '#dc2626' : isLow ? '#d97706' : '#64748b', fontWeight: 'bold' }}>{isOut ? '❌ OUT' : isLow ? `⚠️ LOW - ${p.stock} Left` : `Stock: ${p.stock}`}</span>
                   <span style={{ fontSize: 10.5, display: 'block', color: p.barcode ? '#16a34a' : '#cbd5e1' }}>{p.barcode ? `🏷️ ${p.barcode}` : '🏷️ Barcode nahi hai'}</span>
+                  {p.location && <span style={{ fontSize: 11, display: 'block', color: '#7c3aed', fontWeight: 'bold' }}>📍 {p.location}</span>}
                   <div style={{ fontSize: 12, marginTop: 4, fontWeight: 'bold' }}>{isOut ? 'OUT' : '+ ADD TO CART'}</div>
                 </div>
               )
