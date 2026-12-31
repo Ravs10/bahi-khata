@@ -74,7 +74,16 @@ export default function Products() {
     setList(data || [])
     loadTransferData(shopId)
   }
-  useEffect(() => { load() }, [])
+
+  // ⭐ NAYA - Dashboard ki ghanti se aaye ho toh Transfer seedha khula milega
+  useEffect(() => {
+    load()
+    try {
+      const ishara = new URLSearchParams(window.location.search).get('transfer')
+      if (ishara) setShowTransfer(true)
+      if (ishara === 'history') setShowHistory(true)
+    } catch (e) { }
+  }, [])
 
   async function loadTransferData(currentShopId?: any) {
     try {
@@ -100,8 +109,13 @@ export default function Products() {
       setOwnerId(oid)
       setFromShopId(prev => prev || cur || curShop?.id || '')
       setToShopId(prev => prev || (shops.find((s: any) => s.id !== (cur || curShop?.id))?.id || ''))
-      if (oid) {
-        const { data: tr } = await supabase.from('stock_transfers').select('*').eq('owner_id', oid).order('created_at', { ascending: false }).limit(30)
+      // ⭐ BADLA - History dukaan se dhoondho, Owner se nahi. Maal gaya ho ya aaya ho, dono dikhega
+      const dukaanIds = shops.map((s: any) => s.id).filter(Boolean)
+      if (cur && !dukaanIds.includes(cur)) dukaanIds.push(cur)
+      if (dukaanIds.length > 0) {
+        const { data: tr } = await supabase.from('stock_transfers').select('*')
+          .or(`from_shop_id.in.(${dukaanIds.join(',')}),to_shop_id.in.(${dukaanIds.join(',')})`)
+          .order('created_at', { ascending: false }).limit(30)
         setTransfers(tr || [])
         const ids = (tr || []).map((t: any) => t.id)
         if (ids.length > 0) {
@@ -142,26 +156,46 @@ export default function Products() {
       if (!src) return `"${it.product_name}" bhejne wali dukaan me mila hi nahi. Shayad hata diya gaya hai.`
       if (Number(src.stock) < qty) return `"${src.name}" ka stock kam hai. Bacha hai ${src.stock}, bhej rahe ho ${qty}. Quantity ghata ke approve karo.`
     }
+    // ⭐ NAYA - Beech me fail ho jaye toh jo hila tha wo wapas kar do
+    const hoGaya: any[] = []
+    async function wapasKaro() {
+      for (const h of [...hoGaya].reverse()) {
+        try {
+          if (h.nayaBana) await supabase.from('products').delete().eq('id', h.dest.id)
+          else await supabase.from('products').update({ stock: Number(h.dest.stock) - h.qty }).eq('id', h.dest.id)
+          await supabase.from('products').update({ stock: Number(h.src.stock) + h.qty }).eq('id', h.src.id)
+        } catch (e) { }
+      }
+    }
     for (const it of items) {
       const qty = Number(it.qty_gaya)
       if (qty <= 0) continue
       const src = fromArr.find((p: any) => p.id === it.product_id)
-      const { error: e1 } = await supabase.from('products').update({ stock: Number(src.stock) - qty }).eq('id', src.id)
-      if (e1) return `"${src.name}" ka stock kam nahi hua: ${e1.message}`
-      src.stock = Number(src.stock) - qty
       const code = String(src.barcode || '').trim()
       let dest = src.serial_no ? toArr.find((p: any) => p.serial_no === src.serial_no) : null
       if (!dest) dest = code ? toArr.find((p: any) => String(p.barcode || '').trim() === code) : null
       if (!dest) dest = toArr.find((p: any) => String(p.name || '').trim().toLowerCase() === String(src.name || '').trim().toLowerCase())
+      let nayaBana = false
+      // Pehle dusri dukaan me jodo, phir yaha se ghatao
       if (dest) {
         const { error: e2 } = await supabase.from('products').update({ stock: Number(dest.stock) + qty }).eq('id', dest.id)
-        if (e2) return `"${src.name}" dusri dukaan me juda nahi: ${e2.message}`
-        dest.stock = Number(dest.stock) + qty
+        if (e2) { await wapasKaro(); return `"${src.name}" dusri dukaan me juda nahi: ${e2.message}\n\nGhabrao mat, jo stock ghata tha wo wapas kar diya hai.` }
       } else {
         const { data: naya, error: e3 } = await supabase.from('products').insert([{ name: src.name, price: src.price, buy_price: src.buy_price || null, unit: src.unit || 'pcs', stock: qty, barcode: code || null, serial_no: src.serial_no || null, location: src.location || null, shop_id: t.to_shop_id, owner_id: src.owner_id || t.owner_id }]).select().single()
-        if (e3) return `"${src.name}" dusri dukaan me bana nahi: ${e3.message}`
-        if (naya) toArr.push(naya)
+        if (e3 || !naya) { await wapasKaro(); return `"${src.name}" dusri dukaan me bana nahi: ${e3?.message || 'kuch gadbad hui'}\n\nGhabrao mat, stock waisa ka waisa hai, kuch ghata nahi.` }
+        dest = naya
+        nayaBana = true
+        toArr.push(naya)
       }
+      const { error: e1 } = await supabase.from('products').update({ stock: Number(src.stock) - qty }).eq('id', src.id)
+      if (e1) {
+        hoGaya.push({ src: { ...src, stock: Number(src.stock) - qty }, dest, qty, nayaBana })
+        await wapasKaro()
+        return `"${src.name}" ka stock kam nahi hua: ${e1.message}\n\nGhabrao mat, dusri dukaan me jo juda tha wo wapas hata diya hai.`
+      }
+      hoGaya.push({ src: { ...src }, dest: { ...dest }, qty, nayaBana })
+      src.stock = Number(src.stock) - qty
+      dest.stock = Number(dest.stock) + qty
     }
     return ''
   }
@@ -192,7 +226,7 @@ export default function Products() {
       if (isOwner) {
         const items = (savedItems || []).map((x: any) => ({ ...x, qty_gaya: x.qty_manga }))
         const galti = await maalHilao(t, items)
-        if (galti) return alert('⚠️ ' + galti)
+        if (galti) { load(); return alert('⚠️ ' + galti) }
         for (const it of items) await supabase.from('stock_transfer_items').update({ qty_gaya: it.qty_gaya }).eq('id', it.id)
         await supabase.from('stock_transfers').update({ status: 'approved', decided_by: myEmail, decided_at: new Date().toISOString() }).eq('id', t.id)
         alert(`✅ Maal pahuch gaya!\n${shopNaam(fromShopId)} se ${shopNaam(toShopId)}\n\n${listText}`)
@@ -218,7 +252,7 @@ export default function Products() {
     setTransferBusy(true)
     try {
       const galti = await maalHilao(t, items)
-      if (galti) return alert('⚠️ ' + galti)
+      if (galti) { load(); return alert('⚠️ ' + galti) }
       for (const it of items) await supabase.from('stock_transfer_items').update({ qty_gaya: it.qty_gaya }).eq('id', it.id)
       await supabase.from('stock_transfers').update({ status: 'approved', decided_by: myEmail, decided_at: new Date().toISOString() }).eq('id', t.id)
       alert('✅ Approve ho gaya, maal pahuch gaya!')
@@ -385,7 +419,6 @@ export default function Products() {
     window.open(`https://wa.me/?text=${encodeURIComponent(`📦 *${shopName.toUpperCase()} - LOW STOCK*\n----------------------\n${text}\n----------------------\nPlease arrange stock. 🙏`)}`, '_blank')
   }
 
-  // ⭐ NAYA - Table, Download, Print, Share
   function tableRows() {
     return [...filtered].sort((a: any, b: any) => (a.serial_no ?? 999999) - (b.serial_no ?? 999999))
   }
@@ -493,9 +526,11 @@ export default function Products() {
       '🗑️ Remove se saaman hamesha ke liye hat jayega aur uska serial number khaali reh jayega. Purane bill par asar nahi padega.',
     ]],
     ['🚚 Stock Transfer', 'tr-num', [
-      'Baingani dabbe se ek dukaan ka maal dusri me bhejo. Owner bheje toh turant hilega, Manager bheje toh Owner ko request jayegi aur approve par hi hilega.',
+      'Baingani dabbe se ek dukaan ka maal dusri me bhejo. Owner bheje toh turant hilega, Manager bheje toh Owner ko request jayegi aur approve par hi hilega. Dashboard par ghanti 🔔 bhi bajegi, use dabate hi ye dabba khula milega.',
       'Dusri dukaan me saaman nahi hai toh naya ban jayega, serial number, jagah, bechne ka daam, kharid daam, unit aur barcode sab copy ho jayega.',
-      'Owner quantity ghata ke approve kar sakta hai, badha nahi sakta. 📜 Transfer History me manga kitna aur gaya kitna dono rahega. Ye bikri nahi hai, sale aur munafa nahi badhega.',
+      'Maal gaya toh bhejne wali dukaan ki Stock Value utni kam ho jayegi aur dusri dukaan ki utni badh jayegi. Dono milakar keemat wahi rahegi.',
+      'Beech me koi gadbad ho jaye toh jo stock ghata tha wo apne aap wapas jud jayega. Aadha transfer nahi hoga.',
+      'Owner quantity ghata ke approve kar sakta hai, badha nahi sakta. 📜 Transfer History dono dukaan me dikhegi, maal gaya ho ya aaya ho. Manga kitna aur gaya kitna dono rahega. Ye bikri nahi hai, sale aur munafa nahi badhega.',
     ]],
     ['🔗 Asar Kaha Padta Hai', '', [
       'Billing: naam, serial number, jagah, bechne ka daam, stock aur barcode waha kaam aata hai. Bill kat-te hi stock ghat-ta hai.',
@@ -653,7 +688,7 @@ export default function Products() {
                   {(myRole === 'owner' || myRole === 'super_admin')
                     ? 'Tum Owner ho, maal turant hil jayega. Dusri dukaan me saaman pehle se hai toh usme jud jayega, nahi hai toh naya ban jayega, serial number, jagah, daam, kharid daam, unit aur barcode bhi copy ho jayega.'
                     : 'Tum Manager ho. Request Owner ke paas jayegi, 🔔 bell me dikhegi. Approve hone par hi maal hilega, tab tak stock waisa ka waisa rahega.'}
-                  <br />Ye bikri nahi hai, isse sale ya munafa nahi badhega. Sirf stock idhar se udhar hoga.
+                  <br />Ye bikri nahi hai, isse sale ya munafa nahi badhega. Sirf stock idhar se udhar hoga. Beech me gadbad ho jaye toh stock apne aap wapas ho jayega.
                 </p>
               </>
             )}
@@ -893,7 +928,7 @@ export default function Products() {
             </div>
           ))}
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-            <b style={{ fontSize: 14 }}>⚠️ Saat baat yaad rakho</b>
+            <b style={{ fontSize: 14 }}>⚠️ Aath baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
               1. <b>Kharid daam</b> har saaman ka bharo, bina iske munafa andaza hai, asal nahi.<br />
               2. Daam hamesha <b>ek unit</b> ka likho, poori bori ka nahi.<br />
@@ -901,7 +936,8 @@ export default function Products() {
               4. Jagah me <b>quantity mat likho</b>, sirf jagah likho.<br />
               5. Download, Print, Share me <b>wahi jayega jo screen par hai</b>. Poori list ke liye search khaali aur All.<br />
               6. Transfer se pehle <b>dukaan ke naam</b> dekh lo, kaha se kaha ja raha hai.<br />
-              7. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
+              7. Transfer se <b>keemat idhar kam, udhar zyada</b> hogi, kul wahi rahegi.<br />
+              8. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
             </div>
           </div>
         </div>
