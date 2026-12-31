@@ -403,7 +403,7 @@ export default function Home() {
   if (planInfo && !planInfo.phone) ghantiya.push({ icon: '📱', rang: '#dc2626', text: 'Apna phone number bharo', sub: 'Profile adhoora hai', href: '/profile' })
   if (laalDabbaDikhe) ghantiya.push({ icon: '⚠️', rang: '#dc2626', text: `Plan ${planDaysLeft} din me khatam`, sub: planExpiryText, href: '/pay' })
   if (stats.binaBuyPrice > 0 && keematDikhe) ghantiya.push({ icon: '💰', rang: '#92400e', text: `${stats.binaBuyPrice} saaman ka kharid daam nahi bhara`, sub: 'Isse munafa aur stock value kam dikh raha hai', href: '/products' })
-  const kulGhanti = ghantiya.lengt
+  const kulGhanti = ghantiya.length
     const guide: [string, string[]][] = [
     ['🏪 Upar Wala Kaala Dabba', [
       'Sabse upar hare rang me dukaan ka naam hai jis dukaan me tum abhi ho. Neeche 📒 Bahi-Khata ERP aur A Complete Multi Shop ERP likha hai, matlab ek se zyada dukaan ek hi app me chal sakti hai. Bill kaatne se pehle dukaan ka naam zaroor dekh lena, galat dukaan me bill kat gaya toh hisaab bigad jayega.',
