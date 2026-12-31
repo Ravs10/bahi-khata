@@ -149,14 +149,17 @@ export default function Products() {
       if (e1) return `"${src.name}" ka stock kam nahi hua: ${e1.message}`
       src.stock = Number(src.stock) - qty
       const code = String(src.barcode || '').trim()
-      let dest = code ? toArr.find((p: any) => String(p.barcode || '').trim() === code) : null
+      // ⭐ NAYA - Serial hi pehchan hai, pehle usi se dhoondho
+      let dest = src.serial_no ? toArr.find((p: any) => p.serial_no === src.serial_no) : null
+      if (!dest) dest = code ? toArr.find((p: any) => String(p.barcode || '').trim() === code) : null
       if (!dest) dest = toArr.find((p: any) => String(p.name || '').trim().toLowerCase() === String(src.name || '').trim().toLowerCase())
       if (dest) {
         const { error: e2 } = await supabase.from('products').update({ stock: Number(dest.stock) + qty }).eq('id', dest.id)
         if (e2) return `"${src.name}" dusri dukaan me juda nahi: ${e2.message}`
         dest.stock = Number(dest.stock) + qty
       } else {
-        const { data: naya, error: e3 } = await supabase.from('products').insert([{ name: src.name, price: src.price, buy_price: src.buy_price || null, unit: src.unit || 'pcs', stock: qty, barcode: code || null, shop_id: t.to_shop_id, owner_id: src.owner_id || t.owner_id }]).select().single()
+        // ⭐ NAYA - Serial aur jagah bhi copy, warna naya number mil jayega
+        const { data: naya, error: e3 } = await supabase.from('products').insert([{ name: src.name, price: src.price, buy_price: src.buy_price || null, unit: src.unit || 'pcs', stock: qty, barcode: code || null, serial_no: src.serial_no || null, location: src.location || null, shop_id: t.to_shop_id, owner_id: src.owner_id || t.owner_id }]).select().single()
         if (e3) return `"${src.name}" dusri dukaan me bana nahi: ${e3.message}`
         if (naya) toArr.push(naya)
       }
@@ -174,7 +177,7 @@ export default function Products() {
       if (c.qty > Number(c.product.stock)) return alert(`⚠️ "${c.product.name}" ka stock sirf ${c.product.stock} hai, tum ${c.qty} bhej rahe ho.`)
     }
     const isOwner = myRole === 'owner' || myRole === 'super_admin'
-    const listText = cartItems.map(c => `${c.product.name} - ${c.qty}`).join('\n')
+    const listText = cartItems.map(c => `${c.product.name}${c.product.serial_no ? ` #${c.product.serial_no}` : ''} - ${c.qty}`).join('\n')
     if (!confirm(`${shopNaam(fromShopId)} se ${shopNaam(toShopId)} me bheju?\n\n${listText}\n\n${isOwner ? 'Tum Owner ho, maal turant hil jayega.' : 'Tum Manager ho, Owner ko request jayegi. Approve hone par hi maal hilega.'}`)) return
     setTransferBusy(true)
     try {
@@ -184,7 +187,7 @@ export default function Products() {
         status: 'pending', requested_by: myEmail, requested_role: myRole
       }]).select().single()
       if (error || !t) return alert('Transfer nahi bana: ' + (error?.message || 'SQL chalaya tha kya?'))
-      const rows = cartItems.map(c => ({ transfer_id: t.id, product_id: c.product.id, product_name: c.product.name, qty_manga: c.qty, qty_gaya: 0 }))
+      const rows = cartItems.map(c => ({ transfer_id: t.id, product_id: c.product.id, product_name: c.product.serial_no ? `${c.product.name} #${c.product.serial_no}` : c.product.name, qty_manga: c.qty, qty_gaya: 0 }))
       const { data: savedItems, error: itemErr } = await supabase.from('stock_transfer_items').insert(rows).select()
       if (itemErr) return alert('Saaman save nahi hua: ' + itemErr.message)
       if (isOwner) {
@@ -309,9 +312,10 @@ export default function Products() {
     try {
       const shopId = getCurrentShopId()
       const { data: { user } } = await supabase.auth.getUser()
-      const { error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), buy_price: buyPrice ? Number(buyPrice) : null, unit, stock: Number(stock || 0), barcode: code || null, location: location.trim() || null, shop_id: shopId, owner_id: ownerId || user?.id }])
+      const { data: naya, error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), buy_price: buyPrice ? Number(buyPrice) : null, unit, stock: Number(stock || 0), barcode: code || null, location: location.trim() || null, shop_id: shopId, owner_id: ownerId || user?.id }]).select().single()
       if (error) return alert(error.message)
       setName(''); setPrice(''); setBuyPrice(''); setUnit(ex.unit); setStock(''); setBarcode(''); setLocation(''); load()
+      if (naya?.serial_no) alert(`✅ Saaman jud gaya\n${naya.name} ka serial number hai #${naya.serial_no}\n\nAb search me #${naya.serial_no} likhne se yehi saaman aayega.`)
     } finally { setBusy(false) }
   }
 
@@ -378,7 +382,7 @@ export default function Products() {
   function shareLowStock() {
     const lows = list.filter((p: any) => Number(p.stock) <= 5)
     if (lows.length === 0) return alert('No Low Stock items!')
-    const text = lows.map((p: any) => `${Number(p.stock) <= 0 ? '❌ OUT' : '⚠️ LOW'} - ${p.name} (${p.stock} ${p.unit || 'pcs'} left)`).join('\n')
+    const text = lows.map((p: any) => `${Number(p.stock) <= 0 ? '❌ OUT' : '⚠️ LOW'} - ${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} (${p.stock} ${p.unit || 'pcs'} left)`).join('\n')
     window.open(`https://wa.me/?text=${encodeURIComponent(`📦 *${shopName.toUpperCase()} - LOW STOCK*\n----------------------\n${text}\n----------------------\nPlease arrange stock. 🙏`)}`, '_blank')
   }
 
@@ -391,7 +395,9 @@ export default function Products() {
   const okList = list.filter((p: any) => Number(p.stock) > 5)
   const barcodeWale = list.filter((p: any) => String(p.barcode || '').trim()).length
 
-  let filtered = list.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(search.toLowerCase().trim()))
+  // ⭐ NAYA - Serial se bhi search, pura number mile tabhi
+  const khoj = search.trim().toLowerCase().replace(/^#/, '')
+  let filtered = list.filter((p: any) => p.name.toLowerCase().includes(khoj) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(khoj) || String(p.serial_no ?? '') === khoj)
   if (filter === 'low') filtered = filtered.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
   if (filter === 'out') filtered = filtered.filter((p: any) => Number(p.stock) <= 0)
   if (filter === 'ok') filtered = filtered.filter((p: any) => Number(p.stock) > 5)
@@ -411,7 +417,18 @@ export default function Products() {
       'Kharid Daam me supplier wala daam ek unit ka likho. Ye sabse zaroori hai, isi se Profit page par stock ki keemat aur asal munafa niklega. Nahi bhara toh peela dabba chetaavni dega. Yaad nahi hai toh khaali chhod ke baad me Edit se bhar dena.',
       'Kharid daam bechne wale se zyada likha toh app pehle poochhega. Daam ya stock minus me likha toh rok dega.',
       `Stock Qty aur unit chuno. Tumhari dukaan ke hisaab se unit pehle se ${ex.unit} aayegi, badal sakte ho. Daam hamesha ek unit ka likhna.`,
-      '+ Add to Stock dabao. Saaman list me aa jayega, kharid daam aur munafa bhi dikhega. Button do baar dab jaye toh bhi ek hi saaman banega.',
+      '+ Add to Stock dabao. Saaman list me aa jayega aur uska serial number # ke saath dikhega. Wahi number hamesha usi saaman ka rahega, sari dukaanon me ek hi. Button do baar dab jaye toh bhi ek hi saaman banega.',
+    ]],
+    ['🔢 Serial Number', '', [
+      'Har saaman ko #1, #2, #3 jaisa number apne aap milta hai. Tumhe kuch bharna nahi hai, badal bhi nahi sakte.',
+      'Search me #5 ya sirf 5 likho, wahi saaman aayega. Billing me bhi yahi chalega. Barcode nahi hai toh serial bol ke saaman nikal aayega.',
+      'Saaman delete kar diya toh uska number khaali reh jayega, kisi aur ko nahi milega. Isi liye number se kul ginti mat ginna, kul saaman upar Total Items me likha hai.',
+      'Transfer me dusri dukaan me bhi wahi number rahega. #5 har dukaan me ek hi saaman hai.',
+    ]],
+    ['📍 Saaman Rakha Kaha Hai', '', [
+      'Naya saaman jodte time jagah likh sakte ho, jaise Dukaan Rack 3, baki Godown me. Khaali bhi chhod sakte ho.',
+      'Jagah me sirf jagah likho, quantity mat likho. Quantity stock wala dabba batayega, jagah wala sirf raasta.',
+      'Search me godown ya rack 3 likhne se waha rakha saaman aa jayega. Billing me bhi jagah dikhegi.',
     ]],
     ['💰 Munafa Apne Aap Niklega', 'buy-num', [
       'Tumhe kuch bharna nahi hai. Munafa = Bechne ka daam - Kharid daam. Kharid ₹80 aur bechna ₹100 toh munafa ₹20.',
@@ -422,24 +439,24 @@ export default function Products() {
     ]],
     ['🏷️ Barcode Bharna', '', [
       'Packet par peeche kaalee dhariyon wala barcode hota hai. 📷 Scan dabao, camera khulega, hari line ke saamne rakho, number apne aap bhar jayega.',
-      'Ek barcode sirf ek saaman ka hoga. Wahi dusre me bharoge toh app rok dega. Bina packet wale saaman ka barcode khaali chhod do.',
+      'Ek barcode sirf ek saaman ka hoga. Wahi dusre me bharoge toh app rok dega. Bina packet wale saaman ka barcode khaali chhod do, uske liye serial number hai.',
     ]],
     ['🔢 Stock Badhana / Ghatana', '', [
       'Card par + se 1, +5 se 5 badhega. Beech wale dabbe me seedha number bhi likh sakte ho. Hara theek, peela 6 se 10, narangi 1 se 5, laal khatam.',
-      'Saaman 5 ya kam bacha toh upar laal patti aayegi. 💬 Share Low List se WhatsApp par supplier ko bhej sakte ho, unit ke saath jayegi.',
+      'Saaman 5 ya kam bacha toh upar laal patti aayegi. 💬 Share Low List se WhatsApp par supplier ko bhej sakte ho, serial number ke saath jayegi.',
     ]],
     ['✏️ Edit aur 🗑️ Remove', '', [
-      '✏️ Edit se naam, bechne ka daam, kharid daam, unit, stock aur barcode sab badal sakte ho. Supplier ne daam badhaya toh kharid daam yahi se badlo.',
+      '✏️ Edit se naam, bechne ka daam, kharid daam, unit, stock, barcode aur jagah sab badal sakte ho. Serial number nahi badlega. Supplier ne daam badhaya toh kharid daam yahi se badlo.',
       'Naam poora mat badlo. Stock Report purane bill ke naam se pehchanta hai, naam badla toh purani bikri alag dikhegi.',
-      '🗑️ Remove se saaman hamesha ke liye hat jayega. Purane bill par asar nahi padega.',
+      '🗑️ Remove se saaman hamesha ke liye hat jayega aur uska serial number khaali reh jayega. Purane bill par asar nahi padega.',
     ]],
     ['🚚 Stock Transfer', 'tr-num', [
       'Baingani dabbe se ek dukaan ka maal dusri me bhejo. Owner bheje toh turant hilega, Manager bheje toh Owner ko request jayegi aur approve par hi hilega.',
-      'Dusri dukaan me saaman nahi hai toh naya ban jayega, bechne ka daam, kharid daam, unit aur barcode sab copy ho jayega.',
+      'Dusri dukaan me saaman nahi hai toh naya ban jayega, serial number, jagah, bechne ka daam, kharid daam, unit aur barcode sab copy ho jayega.',
       'Owner quantity ghata ke approve kar sakta hai, badha nahi sakta. 📜 Transfer History me manga kitna aur gaya kitna dono rahega. Ye bikri nahi hai, sale aur munafa nahi badhega.',
     ]],
     ['🔗 Asar Kaha Padta Hai', '', [
-      'Billing: naam, bechne ka daam, stock aur barcode waha kaam aata hai. Bill kat-te hi stock ghat-ta hai.',
+      'Billing: naam, serial number, jagah, bechne ka daam, stock aur barcode waha kaam aata hai. Bill kat-te hi stock ghat-ta hai.',
       'Profit: kharid daam se stock ki keemat nikalti hai. Kharid daam nahi bhara toh wo saaman keemat me nahi ginega aur chetaavni aayegi.',
       'Graahak ke udhaar par koi asar nahi. Stock badalna ya transfer karna kisi ka hisaab nahi chhoota.',
     ]],
@@ -503,7 +520,7 @@ export default function Products() {
       <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Edit, +/-, Delete - Sab Yahi Se</p>
 
       <div className="top-stats">
-        <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Items</small><h2 style={{ margin: '4px 0 0' }}>{list.length}</h2></div>
+        <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Total Items (Kul Saaman)</small><h2 style={{ margin: '4px 0 0' }}>{list.length}</h2><small style={{ color: '#64748b' }}>Serial number se ginti mat ginna, delete wala number khaali rehta hai</small></div>
         <div className="anim" style={{ background: '#fff', padding: 14, borderRadius: 12 }}><small style={{ color: '#64748b' }}>Stock Value (Bechne Par)</small><h2 style={{ margin: '4px 0 0', color: '#16a34a' }}>₹{totalValue.toLocaleString('en-IN')}</h2><small style={{ color: '#64748b' }}>Kharid par ₹{buyValue.toLocaleString('en-IN')}{binaBuyPrice > 0 ? ` • ⚠️ ${binaBuyPrice} ka kharid daam nahi bhara` : ''}</small>
           <div style={{ fontSize: 12.5, fontWeight: 'bold', marginTop: 3, color: kulStockMunafa >= 0 ? '#16a34a' : '#dc2626' }}>💰 Poora stock bikne par munafa ₹{kulStockMunafa.toLocaleString('en-IN')}</div>
         </div>
@@ -514,7 +531,7 @@ export default function Products() {
       {(lowList.length + outList.length) > 0 && (
         <div className="anim" style={{ background: '#fef2f2', border: '2px solid #dc2626', padding: 14, borderRadius: 14, marginTop: 12 }}>
           <b className="blink" style={{ color: '#dc2626' }}>🔴 LOW STOCK ALERT - {lowList.length + outList.length} Items Need Restocking!</b>
-          <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>{[...outList, ...lowList].map((p: any) => `${p.name} (${p.stock} ${p.unit || 'pcs'})`).join(', ')}</div>
+          <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>{[...outList, ...lowList].map((p: any) => `${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} (${p.stock} ${p.unit || 'pcs'})`).join(', ')}</div>
           <button onClick={shareLowStock} className="btn-hover" style={{ background: '#25D366', color: '#fff', padding: '9px 16px', borderRadius: 10, border: 'none', fontWeight: 'bold', marginTop: 8 }}>💬 Share Low List on WhatsApp</button>
         </div>
       )}
@@ -563,14 +580,14 @@ export default function Products() {
                   </div>
                 </div>
                 {fromShopId === toShopId && <p style={{ fontSize: 12.5, color: '#dc2626', fontWeight: 'bold', margin: '8px 0 0' }}>⚠️ Dono dukaan ek hi hai, dusri chuno.</p>}
-                <input key={'tr-' + ex.search} className="input" placeholder={`🔍 Saaman dhoondo - Ex: ${ex.search}`} value={transferSearch} onChange={e => setTransferSearch(e.target.value)} style={{ marginTop: 12 }} />
+                <input key={'tr-' + ex.search} className="input" placeholder={`🔍 Saaman dhoondo, naam ya #serial - Ex: #5, ${ex.search}`} value={transferSearch} onChange={e => setTransferSearch(e.target.value)} style={{ marginTop: 12 }} />
                 <p style={{ fontSize: 12.5, color: '#64748b', margin: '8px 0' }}>Jo saaman bhejna hai uske saamne quantity likho. Kai saaman ek saath bhej sakte ho, sab ki quantity alag alag.</p>
                 <div style={{ display: 'grid', gap: 8, maxHeight: 340, overflowY: 'auto', paddingRight: 2 }}>
-                  {fromProducts.filter((p: any) => p.name.toLowerCase().includes(transferSearch.toLowerCase())).map((p: any) => (
+                  {fromProducts.filter((p: any) => p.name.toLowerCase().includes(transferSearch.trim().toLowerCase().replace(/^#/, '')) || String(p.serial_no ?? '') === transferSearch.trim().replace(/^#/, '')).map((p: any) => (
                     <div key={p.id} className={`tr-row ${Number(transferCart[p.id]) > 0 ? 'chuna' : ''}`}>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <b style={{ fontSize: 13.5 }}>📦 {p.name}</b>
-                        <div style={{ fontSize: 11.5, color: Number(p.stock) <= 5 ? '#dc2626' : '#64748b' }}>Stock: {p.stock} {p.unit || 'pcs'} • ₹{p.price}</div>
+                        <b style={{ fontSize: 13.5 }}>📦 {p.name} {p.serial_no ? `#${p.serial_no}` : ''}</b>
+                        <div style={{ fontSize: 11.5, color: Number(p.stock) <= 5 ? '#dc2626' : '#64748b' }}>Stock: {p.stock} {p.unit || 'pcs'} • ₹{p.price}{p.location ? ` • 📍 ${p.location}` : ''}</div>
                       </div>
                       <input type="number" className="input" placeholder="Qty" value={transferCart[p.id] || ''} onChange={e => setTransferCart({ ...transferCart, [p.id]: e.target.value })} style={{ width: 84, padding: 9, textAlign: 'center', fontWeight: 'bold' }} />
                     </div>
@@ -580,7 +597,7 @@ export default function Products() {
                 {cartItems.length > 0 && (
                   <div className="slide-up" style={{ background: '#fff', border: '1px solid #ddd6fe', borderRadius: 10, padding: 12, marginTop: 12, fontSize: 13.5, lineHeight: 1.75 }}>
                     <b>📋 Ye jayega:</b> {shopNaam(fromShopId)} ➡️ {shopNaam(toShopId)}<br />
-                    {cartItems.map(c => <span key={c.product.id}>• {c.product.name} - <b>{c.qty}</b>{c.qty > Number(c.product.stock) ? <span style={{ color: '#dc2626', fontWeight: 'bold' }}> ⚠️ stock sirf {c.product.stock} hai</span> : ''}<br /></span>)}
+                    {cartItems.map(c => <span key={c.product.id}>• {c.product.name}{c.product.serial_no ? ` #${c.product.serial_no}` : ''} - <b>{c.qty}</b>{c.qty > Number(c.product.stock) ? <span style={{ color: '#dc2626', fontWeight: 'bold' }}> ⚠️ stock sirf {c.product.stock} hai</span> : ''}<br /></span>)}
                   </div>
                 )}
                 <button onClick={sendTransfer} disabled={transferBusy} className="btn-hover" style={{ width: '100%', background: '#7c3aed', color: '#fff', padding: 14, borderRadius: 10, border: 'none', fontWeight: 'bold', fontSize: 15, marginTop: 12, opacity: transferBusy ? 0.6 : 1 }}>
@@ -588,7 +605,7 @@ export default function Products() {
                 </button>
                 <p style={{ fontSize: 11.5, color: '#64748b', margin: '8px 0 0', lineHeight: 1.6 }}>
                   {(myRole === 'owner' || myRole === 'super_admin')
-                    ? 'Tum Owner ho, maal turant hil jayega. Dusri dukaan me saaman pehle se hai toh usme jud jayega, nahi hai toh naya ban jayega, daam, kharid daam, unit aur barcode bhi copy ho jayega.'
+                    ? 'Tum Owner ho, maal turant hil jayega. Dusri dukaan me saaman pehle se hai toh usme jud jayega, nahi hai toh naya ban jayega, serial number, jagah, daam, kharid daam, unit aur barcode bhi copy ho jayega.'
                     : 'Tum Manager ho. Request Owner ke paas jayegi, 🔔 bell me dikhegi. Approve hone par hi maal hilega, tab tak stock waisa ka waisa rahega.'}
                   <br />Ye bikri nahi hai, isse sale ya munafa nahi badhega. Sirf stock idhar se udhar hoga.
                 </p>
@@ -665,7 +682,7 @@ export default function Products() {
         <div className="form-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, display: 'grid', gap: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
           <h3 style={{ margin: 0 }}>➕ New Item</h3>
           <input key={'item-' + ex.item} className="input" placeholder={`Item Name - Ex: ${ex.item}`} value={name} onChange={e => setName(e.target.value)} />
-          {name.trim() && naamWala(name) && <small style={{ color: '#dc2626', fontWeight: 'bold' }}>⚠️ Is naam ka saaman pehle se hai, stock {naamWala(name).stock} {naamWala(name).unit || 'pcs'}. Wahi hai toh naya mat banao.</small>}
+          {name.trim() && naamWala(name) && <small style={{ color: '#dc2626', fontWeight: 'bold' }}>⚠️ Is naam ka saaman pehle se hai, stock {naamWala(name).stock} {naamWala(name).unit || 'pcs'}{naamWala(name).serial_no ? `, serial #${naamWala(name).serial_no}` : ''}. Wahi hai toh naya mat banao.</small>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <input className="input" placeholder="Bechne Ka Daam ₹" type="number" value={price} onChange={e => setPrice(e.target.value)} />
             <input className="input" placeholder="Kharid Daam ₹" type="number" value={buyPrice} onChange={e => setBuyPrice(e.target.value)} style={{ borderColor: buyPrice ? '#bbf7d0' : '#fde68a', background: buyPrice ? '#f0fdf4' : '#fffbeb' }} />
@@ -690,14 +707,14 @@ export default function Products() {
           </div>
           {barcode.trim() && <small style={{ color: '#16a34a', fontWeight: 'bold' }}>🏷️ Barcode: {barcode.trim()}</small>}
           <input className="input" placeholder="📍 Rakha kaha hai? (Optional) - Jaise: Dukaan Rack 3, baki Godown me" value={location} onChange={e => setLocation(e.target.value)} />
-          <small style={{ color: '#64748b' }}>📍 Jagah likh doge toh naye staff ko bina poochhe mil jayega. Search me godown ya rack 3 likhne se bhi ye saaman aa jayega. Khaali bhi chhod sakte ho.</small>
+          <small style={{ color: '#64748b' }}>📍 Jagah likh doge toh naye staff ko bina poochhe mil jayega. Search me godown ya rack 3 likhne se bhi ye saaman aa jayega. Khaali bhi chhod sakte ho. Serial number apne aap milega, bharna nahi hai.</small>
           <button onClick={add} disabled={busy} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '+ Add to Stock'}</button>
           <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🟢 Green = OK (6+) • 🟡 Yellow = Medium (6-10) • 🟠 Orange = Low (1-5) • 🔴 Red = Out (0)</p>
-          <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🏷️ Barcode khaali chhod sakte ho. Bina packet wale saaman par barcode hota hi nahi. Unit dukaan ki category se pehle se aayi hai, badal sakte ho. Daam ek unit ka likho.</p>
+          <p style={{ fontSize: 11, color: '#94a3b8', margin: 0 }}>🏷️ Barcode khaali chhod sakte ho. Bina packet wale saaman par barcode hota hi nahi, uske liye #serial hai. Unit dukaan ki category se pehle se aayi hai, badal sakte ho. Daam ek unit ka likho.</p>
         </div>
 
         <div>
-          <input key={'search-' + ex.search} className="input" placeholder={`🔍 Search Item ya Barcode - Ex: ${ex.search}`} value={search} onChange={e => setSearch(e.target.value)} style={{ background: '#fff' }} />
+          <input key={'search-' + ex.search} className="input" placeholder={`🔍 Naam, #Serial, Barcode ya Jagah - Ex: #5, ${ex.search}`} value={search} onChange={e => setSearch(e.target.value)} style={{ background: '#fff' }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button onClick={() => setFilter('all')} className={`filter-btn ${filter === 'all' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #ddd', background: '#fff', fontWeight: 'bold' }}>All ({list.length})</button>
             <button onClick={() => setFilter('low')} className={`filter-btn ${filter === 'low' ? 'active' : ''}`} style={{ padding: '9px 14px', borderRadius: 20, border: '1px solid #fecaca', background: '#fef2f2', fontWeight: 'bold', color: '#dc2626' }}>🟠 Low ({lowList.length})</button>
@@ -715,6 +732,7 @@ export default function Products() {
                 <div key={p.id} className={`anim item-card ${Number(p.stock) <= 0 ? 'card-low' : ''}`} style={{ background: s.cardBg, padding: 14, borderRadius: 12, border: `2px solid ${s.border}`, borderLeft: `6px solid ${s.border}` }}>
                   {isEditing ? (
                     <div style={{ display: 'grid', gap: 8 }}>
+                      <b style={{ fontSize: 13.5 }}>✏️ {p.name} {p.serial_no && <span style={{ background: '#0f172a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 12 }}>#{p.serial_no}</span>} <small style={{ color: '#64748b', fontWeight: 'normal' }}>serial nahi badlega</small></b>
                       <input className="input" value={editName} onChange={e => setEditName(e.target.value)} placeholder="Name" />
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                         <input className="input" type="number" value={editPrice} onChange={e => setEditPrice(e.target.value)} placeholder="Bechne Ka Daam ₹" />
@@ -747,7 +765,7 @@ export default function Products() {
                     <>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
                         <div>
-                          <b style={{ fontSize: 16 }}>📦 {p.name}</b>
+                          <b style={{ fontSize: 16 }}>📦 {p.name} {p.serial_no && <span style={{ background: '#0f172a', color: '#fff', fontSize: 11, padding: '2px 8px', borderRadius: 12 }}>#{p.serial_no}</span>}</b>
                           <div style={{ fontSize: 13, color: '#dc2626', fontWeight: 'bold' }}>₹{p.price} / {p.unit || 'pcs'} • Value ₹{(Number(p.price) * Number(p.stock)).toLocaleString('en-IN')}</div>
                           <div style={{ fontSize: 11.5, marginTop: 2, color: munafa === null ? '#d97706' : munafa >= 0 ? '#16a34a' : '#dc2626', fontWeight: 'bold' }}>
                             {munafa === null
@@ -771,7 +789,7 @@ export default function Products() {
                       </div>
                       <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                         <button onClick={() => startEdit(p)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>✏️ Edit Naam / Daam / Kharid / Unit / Stock</button>
-                        <button onClick={() => del(p.id, p.name)} disabled={busy} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12, opacity: busy ? 0.6 : 1 }}>🗑️ Remove</button>
+                        <button onClick={() => del(p.id, p.serial_no ? `${p.name} #${p.serial_no}` : p.name)} disabled={busy} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12, opacity: busy ? 0.6 : 1 }}>🗑️ Remove</button>
                       </div>
                     </>
                   )}
@@ -783,7 +801,7 @@ export default function Products() {
         </div>
       </div>
 
-      <button onClick={() => setShowGuide(!showGuide)} className="btn-hover" style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15 }}>{showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Stock, Kharid Daam, Barcode aur Transfer ka Poora Tareeka ▼'}</button>
+      <button onClick={() => setShowGuide(!showGuide)} className="btn-hover" style={{ width: '100%', marginTop: 18, background: '#0f172a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 15 }}>{showGuide ? '📖 User Guide Band Karo ▲' : '📖 User Guide Kholo - Stock, Serial, Kharid Daam, Barcode aur Transfer ka Poora Tareeka ▼'}</button>
 
       {showGuide && (
         <div className="anim" style={{ background: '#fff', padding: 18, borderRadius: 14, marginTop: 12, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
@@ -801,13 +819,14 @@ export default function Products() {
             </div>
           ))}
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-            <b style={{ fontSize: 14 }}>⚠️ Paanch baat yaad rakho</b>
+            <b style={{ fontSize: 14 }}>⚠️ Chhah baat yaad rakho</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
               1. <b>Kharid daam</b> har saaman ka bharo, bina iske munafa andaza hai, asal nahi.<br />
               2. Daam hamesha <b>ek unit</b> ka likho, poori bori ka nahi.<br />
-              3. Transfer se pehle <b>dukaan ke naam</b> dekh lo, kaha se kaha ja raha hai.<br />
-              4. Manager ki request par maal <b>Owner ke approve</b> par hi hilega.<br />
-              5. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
+              3. <b>Serial number</b> pehchan hai, ginti nahi. Kul saaman Total Items me dekho.<br />
+              4. Jagah me <b>quantity mat likho</b>, sirf jagah likho.<br />
+              5. Transfer se pehle <b>dukaan ke naam</b> dekh lo, kaha se kaha ja raha hai.<br />
+              6. Yaha ka munafa <b>bina kharche</b> ka hai, asal munafa Profit page par hai.
             </div>
           </div>
         </div>
