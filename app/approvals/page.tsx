@@ -1,6 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { trashShop } from '../../lib/backup'
+import { clearCurrentShop, getCurrentShopId } from '../../lib/shop'
 
 export default function Approvals() {
   const [shops, setShops] = useState<any[]>([])
@@ -14,7 +16,7 @@ export default function Approvals() {
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { window.location.href = '/login'; return }
-    const { data: myShops } = await supabase.from('shops').select('*').eq('owner_id', user.id).order('created_at')
+    const { data: myShops } = await supabase.from('shops').select('*').eq('owner_id', user.id).is('deleted_at', null).order('created_at')
     if (!myShops || myShops.length === 0) {
       alert('❌ Approval sirf Owner dekh sakta hai')
       window.location.href = '/'
@@ -42,39 +44,69 @@ export default function Approvals() {
   const when = (d: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
 
   function actionLabel(a: any) {
-    if (a.action_type === 'delete_shop') return `🗑️ Dukaan Delete Karo - ${a.action_data?.shop_name || shopName(a.shop_id)}`
+    if (a.action_type === 'delete_shop') return `🗑️ Dukaan Trash Me Bhejo - ${a.action_data?.shop_name || shopName(a.shop_id)}`
     if (a.action_type === 'remove_staff') return `👔 Staff Hatao - ${a.action_data?.staff_name || ''}`
+    if (a.action_type === 'delete_product') return `📦 Saaman Delete Karo - ${a.action_data?.product_name || ''}`
+    if (a.action_type === 'change_buy_price') return `💰 Kharid Daam Badlo - ${a.action_data?.product_name || ''}`
+    if (a.action_type === 'below_cost_sale') return `🏷️ Kharid Se Neeche Becho - ${a.action_data?.product_name || ''}`
+    if (a.action_type === 'cancel_bill') return `🧾 Bill Cancel Karo - ₹${a.action_data?.amount || ''}`
+    if (a.action_type === 'udhaar_maaf') return `📒 Udhaar Maaf Karo - ${a.action_data?.customer_name || ''} ₹${a.action_data?.amount || ''}`
     return `❓ ${a.action_type}`
   }
 
+  const JAANE_WALE = ['delete_shop', 'remove_staff', 'delete_product', 'change_buy_price']
+
   async function approveAction(req: any) {
     if (busy) return
-    // ⭐ NAYA - Anjaan request bina kaam kiye Approve nahi hogi
-    if (req.action_type !== 'delete_shop' && req.action_type !== 'remove_staff') {
+    if (!JAANE_WALE.includes(req.action_type)) {
       return alert(`⚠️ Ye request app samajh nahi pa raha: ${req.action_type}\n\nApprove karne se kuch hoga nahi, isliye rok diya hai. Manager se poochho wo kya karna chahta tha, phir Reject kar do.`)
     }
     if (req.action_type === 'delete_shop') {
-      if (!confirm(`Pakka? ${req.action_data?.shop_name || shopName(req.shop_id)} delete ho jayegi, saara data chala jayega!`)) return
-      if (!confirm(`⚠️ Aakhri baar poochh raha hu.\n\n"${req.action_data?.shop_name || shopName(req.shop_id)}" ka bill, udhaar, stock sab chala jayega aur wapas nahi aayega.\n\nPakka delete kar du?`)) return
+      if (!confirm(`Pakka? ${req.action_data?.shop_name || shopName(req.shop_id)} Trash me chali jayegi.\n\nData nahi udega, Owner Dashboard ke Trash se wapas la sakte ho. Staff bhi nahi ghus payega.`)) return
     }
     if (req.action_type === 'remove_staff') {
       if (!req.action_data?.member_id) return alert('⚠️ Is request me Staff ki pehchan hi nahi hai, isliye hataya nahi ja sakta. Reject karke Manager ko dobara bhejne bolo.')
       if (!confirm(`Pakka? ${req.action_data?.staff_name || 'Ye Staff'} ko ${shopName(req.shop_id)} se hata du?\n\nUske baad use ye dukaan dikhegi nahi.`)) return
     }
+    if (req.action_type === 'delete_product') {
+      if (!req.action_data?.product_id) return alert('⚠️ Is request me saaman ki pehchan hi nahi hai. Reject karke dobara bhejne bolo.')
+      if (!confirm(`Pakka? ${req.action_data?.product_name || 'Ye saaman'} ${shopName(req.shop_id)} se hat jayega.\n\nStock ${req.action_data?.stock ?? '?'} bacha hai. Purane bill par asar nahi padega, par serial number khaali reh jayega.`)) return
+    }
+    if (req.action_type === 'change_buy_price') {
+      if (!req.action_data?.product_id) return alert('⚠️ Is request me saaman ki pehchan hi nahi hai. Reject karke dobara bhejne bolo.')
+      if (!confirm(`Pakka? ${req.action_data?.product_name || 'Saaman'} ka kharid daam badal du?\n\nPurana: ₹${req.action_data?.purana_buy_price || 'nahi bhara'}\nNaya: ₹${req.action_data?.naya_buy_price}\nBechna: ₹${req.action_data?.sell_price || '?'}\n\nIsse Stock Value aur munafa dono badal jayenge.`)) return
+    }
     setBusy(true)
     try {
       if (req.action_type === 'delete_shop') {
-        const { error } = await supabase.from('shops').delete().eq('id', req.action_data?.shop_id || req.shop_id)
-        if (error) return alert(error.message)
-        alert('✅ Delete Approve - Dukaan Delete ho gayi')
+        const targetId = req.action_data?.shop_id || req.shop_id
+        await trashShop(targetId)
+        if (getCurrentShopId() === targetId) await clearCurrentShop()
+        alert('✅ Approve ho gaya - Dukaan Trash me chali gayi\nWapas laani ho toh Owner Dashboard ke Trash se lao')
       }
       if (req.action_type === 'remove_staff') {
         const { error } = await supabase.from('shop_members').delete().eq('id', req.action_data.member_id)
-        if (error) return alert(error.message)
+        if (error) return alert('Staff hata nahi: ' + error.message + '\nRequest pending hi rahegi.')
         alert('✅ Remove Approve - Staff Hat gaya')
       }
-      await supabase.from('approval_requests').update({ status: 'approved' }).eq('id', req.id)
+      if (req.action_type === 'delete_product') {
+        const { error } = await supabase.from('products').delete()
+          .eq('id', req.action_data.product_id).eq('shop_id', req.shop_id)
+        if (error) return alert('Saaman hata nahi: ' + error.message + '\nRequest pending hi rahegi.')
+        alert(`✅ Approve ho gaya - ${req.action_data?.product_name || 'Saaman'} hat gaya`)
+      }
+      if (req.action_type === 'change_buy_price') {
+        const { error } = await supabase.from('products')
+          .update({ buy_price: Number(req.action_data?.naya_buy_price) || null })
+          .eq('id', req.action_data.product_id).eq('shop_id', req.shop_id)
+        if (error) return alert('Kharid daam nahi badla: ' + error.message + '\nRequest pending hi rahegi.')
+        alert(`✅ Approve ho gaya - ${req.action_data?.product_name || 'Saaman'} ka kharid daam ₹${req.action_data?.naya_buy_price} ho gaya`)
+      }
+      const { error } = await supabase.from('approval_requests').update({ status: 'approved' }).eq('id', req.id)
+      if (error) return alert(error.message)
       load()
+    } catch (e: any) {
+      alert('❌ Approve nahi hua: ' + e.message + '\nRequest pending hi rahegi, dobara try karo.')
     } finally { setBusy(false) }
   }
   async function rejectAction(id: string) {
@@ -89,12 +121,26 @@ export default function Approvals() {
     } finally { setBusy(false) }
   }
 
+  async function judSaktaHai(mail: string) {
+    try {
+      const { data } = await supabase.rpc('get_person_status', { mail: mail.trim().toLowerCase() })
+      const rows = data || []
+      const ownerRow = rows.find((r: any) => r.kya_hai === 'owner')
+      if (ownerRow) return `👑 ${mail} khud ek dukaan ka Owner hai.\n\nOwner kisi ke neeche nahi hota, use Manager ya Staff nahi bana sakte.`
+      const memberRow = rows.find((r: any) => r.kya_hai === 'member')
+      if (memberRow) return `⚠️ ${mail} pehle se kisi dukaan ka ${memberRow.role === 'manager' ? 'Manager 👔' : 'Staff 👷'} hai.\n\nEk aadmi sirf ek dukaan ka ho sakta hai. Pehle waha ka Owner use hataye, tab yaha judega.`
+      return ''
+    } catch (e) { return '' }
+  }
+
   async function approveStaff(req: any) {
     if (busy) return
     const role = req.requested_role === 'manager' ? 'manager' : 'staff'
     if (!confirm(`Pakka? ${req.requested_email} ko ${shopName(req.shop_id)} ka ${role === 'manager' ? 'Manager' : 'Staff'} bana du?\n\nUske baad use is dukaan ka hisaab dikhne lagega.`)) return
     setBusy(true)
     try {
+      const rok = await judSaktaHai(req.requested_email)
+      if (rok) return alert(rok + '\n\nIsliye approve nahi hua. Request yahi padi rahegi, chaaho toh Reject kar do.')
       const email = String(req.requested_email || '').trim().toLowerCase()
       const { data: prof } = await supabase.from('profiles').select('*').ilike('email', email).single()
       if (!prof) return alert('Pehle usko Signup karne bolo - ' + req.requested_email)
@@ -106,7 +152,7 @@ export default function Approvals() {
         }
       } else {
         const { error } = await supabase.from('shop_members').insert([{ shop_id: req.shop_id, user_id: prof.id, role }])
-        if (error && !error.message.includes('duplicate')) return alert(error.message)
+        if (error) return alert(error.message.includes('duplicate') || error.message.includes('shop_members_one_user') ? '⚠️ Ye aadmi pehle se kisi dukaan me hai. Ek aadmi sirf ek dukaan ka ho sakta hai.' : error.message)
       }
       await supabase.from('staff_requests').update({ status: 'approved' }).eq('id', req.id)
       alert('✅ Staff Approve ho gaya!')
@@ -130,13 +176,15 @@ export default function Approvals() {
   const guide = [
     'Ye page sirf Owner ko dikhega. Manager ya Staff kholega toh app use Dashboard par wapas bhej dega.',
     'Upar laal dabba batata hai kitni request ruki hai. Hara dabba aaye toh koi request pending nahi hai.',
-    'Manager bada kaam khud nahi kar sakta. Dukaan delete karna ho, Staff hatana ho ya naya Manager Staff jodna ho, wo request bhejega aur wo yaha aayegi.',
+    'Manager aur Staff bada kaam khud nahi kar sakte. Dukaan Trash me bhejna, Staff hatana, naya Manager Staff jodna, saaman delete karna aur kharid daam badalna, ye sab request banke yaha aayega.',
     'Har request me likha hoga kaunsi dukaan hai, kisne bheji hai, kab bheji hai aur Reason kya hai. Reason padh ke hi faisla karo.',
-    '✅ Approve Karo dabate hi wo kaam ho jayega. Dukaan delete aur Staff hatane par app pehle poochhega, kyunki ye wapas nahi hota.',
+    'Saaman delete wali request me bacha hua stock bhi likha aayega. Stock zyada bacha hai toh soch lo, maal pada hai aur delete ho raha hai.',
+    'Kharid daam wali request me purana daam, naya daam aur bechne ka daam teeno dikhenge. Naya kharid daam bechne wale se zyada hai toh ghata hoga, mana kar do.',
+    '✅ Approve Karo dabate hi wo kaam ho jayega. Har kaam par app pehle poochhega. Dukaan Trash me jayegi, udegi nahi, Owner Dashboard ke Trash se wapas aa sakti hai.',
     '❌ Reject Karo dabane se request khatam ho jayegi aur wo kaam nahi hoga. Manager ko bata dena ki kyu mana kiya.',
-    'Naya Manager ya Staff jodne wali request me uska email likha hoga. Us bande ne pehle app me Signup kiya hona chahiye, warna app bolega pehle Signup karne bolo.',
+    'Naya Manager ya Staff jodne wali request me uska email likha hoga. Us bande ne pehle app me Signup kiya hona chahiye, warna app bolega pehle Signup karne bolo. Wo khud Owner hai ya pehle se kisi dukaan me hai toh app approve nahi karega.',
     'Wo banda pehle se dukaan me hai aur role badalna hai, toh Approve karte hi role badal jayega, do baar nahi judega.',
-    'Dashboard par 🔔 Approval Pending dikhe toh wahi se yaha aa sakte ho.',
+    'Dashboard par 🔔 Approval Pending dikhe toh wahi se yaha aa sakte ho. Wahi request My Shops page par bhi dikhti hai, dono jagah se approve kar sakte ho, nateeja ek hi hoga.',
   ]
 
   return (
@@ -160,7 +208,7 @@ export default function Approvals() {
 
       <a href="/" style={{ textDecoration: 'none', fontWeight: 'bold', color: '#0f172a' }}>← Dashboard</a>
       <h1 style={{ margin: '8px 0 4px', fontSize: 28 }}>✅ Approval - Pending Request</h1>
-      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Manager jo bhi bada kaam karna chahta hai, wo pehle yaha aayega. Approve karoge tabhi hoga.</p>
+      <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>Manager aur Staff jo bhi bada kaam karna chahte hai, wo pehle yaha aayega. Approve karoge tabhi hoga.</p>
 
       <div className="anim" style={{ background: total > 0 ? '#dc2626' : '#16a34a', color: '#fff', padding: 16, borderRadius: 14, marginTop: 14, textAlign: 'center' }}>
         <h2 style={{ margin: 0 }}>{total > 0 ? `🔔 ${total} Request Approval ke liye Ruki Hai` : '🎉 Koi Approval Pending nahi hai'}</h2>
@@ -173,9 +221,25 @@ export default function Approvals() {
           <b style={{ fontSize: 16 }}>{actionLabel(a)}</b>
           <div style={{ fontSize: 13, color: '#64748b', marginTop: 6, lineHeight: 1.7 }}>
             🏪 Dukaan: <b>{shopName(a.shop_id)}</b><br />
-            👔 Request Bhejne Wala: <b>{who(a.requested_by)}</b>{people[a.requested_by]?.email ? ` (${people[a.requested_by].email})` : ''}<br />
+            👔 Request Bhejne Wala: <b>{who(a.requested_by)}</b>{people[a.requested_by]?.email ? ` (${people[a.requested_by].email})` : a.action_data?.requested_email ? ` (${a.action_data.requested_email})` : ''}<br />
             🕐 Kab Bheji: {when(a.created_at)}
           </div>
+          {a.action_type === 'delete_product' && (
+            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '10px 12px', borderRadius: 10, marginTop: 10, fontSize: 14, lineHeight: 1.7 }}>
+              📦 {a.action_data?.product_name} • Bacha stock: <b>{a.action_data?.stock ?? '?'}</b>
+              {a.action_data?.sell_price ? <> • Bechna ₹{a.action_data.sell_price}</> : null}
+              {Number(a.action_data?.stock) > 0 && <div style={{ color: '#dc2626', fontWeight: 'bold' }}>⚠️ Stock bacha hai, delete karne par ye maal hisaab se hat jayega.</div>}
+            </div>
+          )}
+          {a.action_type === 'change_buy_price' && (
+            <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: '10px 12px', borderRadius: 10, marginTop: 10, fontSize: 14, lineHeight: 1.7 }}>
+              💰 Kharid daam: <b>₹{a.action_data?.purana_buy_price || 'nahi bhara'}</b> ➡️ <b>₹{a.action_data?.naya_buy_price}</b>
+              {a.action_data?.sell_price ? <> • Bechna ₹{a.action_data.sell_price}</> : null}
+              {Number(a.action_data?.naya_buy_price) > Number(a.action_data?.sell_price || 0) && Number(a.action_data?.sell_price) > 0 && (
+                <div style={{ color: '#dc2626', fontWeight: 'bold' }}>⚠️ Naya kharid daam bechne wale se zyada hai, har bikri par ghata hoga.</div>
+              )}
+            </div>
+          )}
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '10px 12px', borderRadius: 10, marginTop: 10, fontSize: 14 }}>
             <b>📝 Reason:</b> {a.action_data?.reason || 'Reason nahi likha gaya'}
           </div>
@@ -208,7 +272,7 @@ export default function Approvals() {
         <div className="anim card-hover" style={{ background: '#fff', padding: 30, borderRadius: 14, textAlign: 'center', marginTop: 14 }}>
           <div style={{ fontSize: 40 }}>✅</div>
           <h3 style={{ margin: '8px 0 4px' }}>Sab Clear Hai</h3>
-          <p style={{ color: '#64748b', margin: 0, fontSize: 13 }}>Manager koi request bhejega toh yaha Reason ke saath dikhegi.</p>
+          <p style={{ color: '#64748b', margin: 0, fontSize: 13 }}>Manager ya Staff koi request bhejega toh yaha Reason ke saath dikhegi.</p>
         </div>
       )}
 
@@ -228,11 +292,12 @@ export default function Approvals() {
               </div>
             ))}
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 12, marginTop: 14 }}>
-              <b style={{ fontSize: 14 }}>⚠️ Teen baat yaad rakho</b>
+              <b style={{ fontSize: 14 }}>⚠️ Chaar baat yaad rakho</b>
               <div style={{ fontSize: 13.5, lineHeight: 1.8, marginTop: 6 }}>
                 1. Reason padhe bina Approve mat karo.<br />
-                2. Dukaan delete wapas nahi hota, do baar soch ke haan karo.<br />
-                3. Naya Manager ya Staff jodne se pehle pakka kar lo ki email usi bande ka hai.
+                2. Dukaan Trash me jati hai, udti nahi. Hamesha ke liye delete Owner Dashboard ke Trash se hota hai.<br />
+                3. Saaman delete aur Staff hatana wapas nahi hota.<br />
+                4. Naya Manager ya Staff jodne se pehle pakka kar lo ki email usi bande ka hai.
               </div>
             </div>
           </div>
