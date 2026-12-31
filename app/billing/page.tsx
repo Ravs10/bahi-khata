@@ -702,7 +702,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
 
   function printBill() { window.print() }
   function selectCustomer(c: any) { setSelectedCustomer(c); setSearch(''); setVisibleCount(30); if (c) { setWaName(''); setWaPhone('') } }
-  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(search.toLowerCase().trim()))
+  const allFiltered = products.filter((p: any) => p.name.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || '').includes(search.trim()) || String(p.location || '').toLowerCase().includes(search.toLowerCase().trim()) || String(p.serial_no ?? '') === search.trim().replace(/^#/, ''))
   const filteredProducts = search ? allFiltered : allFiltered.slice(0, visibleCount)
     if (checking) {
     return (
@@ -1006,7 +1006,7 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
               return (
                 <div key={p.id} onClick={() => addToCart(p)} className="prod" style={{ animationDelay: `${Math.min(idx, 12) * 0.03}s`, background: isOut ? '#fef2f2' : isLow ? '#fffbeb' : '#fff', padding: 12, borderRadius: 12, border: `2px solid ${isOut || isLow ? '#dc2626' : '#e2e8f0'}`, borderLeft: `5px solid ${isOut ? '#dc2626' : isLow ? '#f59e0b' : '#16a34a'}`, opacity: isOut ? 0.6 : 1, position: 'relative' }}>
                   {inCart > 0 && <span className="badge-pop" style={{ position: 'absolute', top: -6, right: -6, background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 'bold', padding: '3px 8px', borderRadius: 20 }}>✓ In Cart: {inCart}</span>}
-                  <b style={{ fontSize: 14, display: 'block' }}>{p.name}</b>
+                  <b style={{ fontSize: 14, display: 'block' }}>{p.name} {p.serial_no && <span style={{ background: '#0f172a', color: '#fff', fontSize: 10, padding: '1px 7px', borderRadius: 12 }}>#{p.serial_no}</span>}</b>
                   <span style={{ color: '#dc2626', fontWeight: 'bold' }}>₹{p.price}</span>
                   <span style={{ fontSize: 11, display: 'block', color: isOut ? '#dc2626' : isLow ? '#d97706' : '#64748b', fontWeight: 'bold' }}>{isOut ? '❌ OUT' : isLow ? `⚠️ LOW - ${p.stock} Left` : `Stock: ${p.stock}`}</span>
                   <span style={{ fontSize: 10.5, display: 'block', color: p.barcode ? '#16a34a' : '#cbd5e1' }}>{p.barcode ? `🏷️ ${p.barcode}` : '🏷️ Barcode nahi hai'}</span>
@@ -1249,151 +1249,4 @@ ${sPhone ? `Koi dikkat ho toh call karo: ${sPhone}` : ''}`
                         crossOrigin="anonymous"
                         style={{ width: 180, height: 180, margin: '10px auto 6px', display: 'block', background: '#fff' }}
                       />
-                      {due > 2000 && <div style={{ fontSize: 11.5, color: '#92400e', lineHeight: 1.6 }}>₹2,000 se zyada hai, camera se scan karo.<br />Tasveer se scan karne par nahi chalega.</div>}
-                    </>
-                  ) : (
-                    <div style={{ fontSize: 15, fontWeight: 'bold', color: '#16a34a' }}>{upiPaid ? `✅ Paise Mil Gaye${paidAmt ? ` ₹${paidAmt}` : ''}` : qrMode === 'custom' ? '✏️ Neeche rakam likho, QR ban jayega' : '✅ Paise Mil Gaye'}</div>
-                  )}
-                  <div style={{ fontSize: 12.5, color: '#334155', wordBreak: 'break-all', marginTop: 4 }}>UPI: <b>{upi}</b></div>
-                </div>
-              )
-            })()}
-
-            <p style={{ textAlign: 'center', fontSize: 12, marginTop: 12 }}>Payment: {cancelled ? '❌ BILL CANCEL HO GAYA' : upiPaid ? (lastBill.mode === 'cashupi' ? `Cash ₹${lastBill.cashPart} + UPI ₹${paidAmt} ✅ PAID` : `UPI ✅ PAID ₹${paidAmt || lastBill.total}`) : lastBill.mode === 'cashupi' ? `Cash ₹${lastBill.cashPart} ✅ + UPI ₹${lastBill.creditPart} 📷 Baki` : lastBill.mode === 'upi' ? 'UPI 📷 Paise Baki' : lastBill.mode === 'udhaar' && lastBill.cashPart > 0 && lastBill.creditPart > 0 ? 'Partial - Cash + Credit' : lastBill.mode === 'cash' || lastBill.creditPart === 0 ? 'Cash ✅' : 'Credit 🔴'}<br />Thank You! 🙏<br />{(lastBill.shopPhone || shopPhone) ? `📞 ${lastBill.shopPhone || shopPhone}` : ''}</p>
-          </div>
-
-          <div className="no-print slide-up" style={{ maxWidth: 400, margin: '0 auto', width: '100%', display: 'grid', gap: 10 }}>
-
-            {!upiPaid && !cancelled && (lastBill.shopUpi || shopUpi) && Number(lastBill.newBaki || 0) > 0 && (
-              <div className="slide-up" style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px solid #ddd6fe', padding: 12, borderRadius: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 'bold', marginBottom: 8 }}>📷 QR kitne ka banau?</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                  <button onClick={() => setQrMode('bill')} className="qr-choice" style={{ padding: '12px 4px', borderRadius: 10, border: '1px solid #ddd', fontWeight: 'bold', fontSize: 12.5, background: qrMode === 'bill' ? '#7c3aed' : '#fff', color: qrMode === 'bill' ? '#fff' : '#0f172a' }}>
-                    {lastBill.mode === 'cashupi' ? 'Baaki Hissa' : 'Sirf Aaj Ka'}<br />₹{Math.min(Number(lastBill.cashPart) > 0 && Number(lastBill.creditPart) > 0 ? Number(lastBill.creditPart) : Number(lastBill.total || 0), Number(lastBill.newBaki || 0))}
-                  </button>
-                  <button onClick={() => setQrMode('total')} className="qr-choice" style={{ padding: '12px 4px', borderRadius: 10, border: '1px solid #ddd', fontWeight: 'bold', fontSize: 12.5, background: qrMode === 'total' ? '#7c3aed' : '#fff', color: qrMode === 'total' ? '#fff' : '#0f172a' }}>
-                    Kul Baki<br />₹{lastBill.newBaki}
-                  </button>
-                  <button onClick={() => setQrMode('custom')} className="qr-choice" style={{ padding: '12px 4px', borderRadius: 10, border: '1px solid #ddd', fontWeight: 'bold', fontSize: 12.5, background: qrMode === 'custom' ? '#7c3aed' : '#fff', color: qrMode === 'custom' ? '#fff' : '#0f172a' }}>
-                    ✏️ Marzi Ki<br />Rakam
-                  </button>
-                </div>
-                {qrMode === 'custom' && (
-                  <div className="slide-up" style={{ marginTop: 10 }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <span style={{ fontSize: 14, fontWeight: 'bold' }}>₹</span>
-                      <input
-                        type="number"
-                        placeholder={`Ex: 500 (Kul dena hai ₹${lastBill.newBaki})`}
-                        value={customAmt}
-                        onChange={e => setCustomAmt(e.target.value)}
-                        className="input"
-                        style={{ flex: 1, padding: '11px 12px', fontSize: 17, fontWeight: 'bold', textAlign: 'center' }}
-                      />
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                      {[100, 200, 500, 1000].filter(v => v < Number(lastBill.newBaki || 0)).map(v => (
-                        <button key={v} onClick={() => setCustomAmt(String(v))} className="qr-choice" style={{ padding: '7px 14px', borderRadius: 20, border: '1px solid #ddd6fe', background: Number(customAmt) === v ? '#7c3aed' : '#fff', color: Number(customAmt) === v ? '#fff' : '#5b21b6', fontWeight: 'bold', fontSize: 13 }}>₹{v}</button>
-                      ))}
-                    </div>
-                    {(Number(customAmt) || 0) > Number(lastBill.newBaki || 0) && (
-                      <p style={{ margin: '8px 0 0', fontSize: 12.5, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Kul dena hi ₹{lastBill.newBaki} hai, QR utne ka hi banega</p>
-                    )}
-                  </div>
-                )}
-                <div style={{ fontSize: 12, color: '#64748b', marginTop: 8, lineHeight: 1.6 }}>
-                  {qrMode === 'bill'
-                    ? Number(lastBill.newBaki) > qrAmount(lastBill)
-                      ? `Baaki ₹${Number(lastBill.newBaki) - qrAmount(lastBill)} waise hi rahega`
-                      : 'Poora bill kat jayega'
-                    : qrMode === 'total'
-                      ? 'Purana baki bhi kat jayega, hisaab saaf ho jayega'
-                      : qrAmount(lastBill) > 0
-                        ? `₹${qrAmount(lastBill)} abhi jama hoga, baaki ₹${Number(lastBill.newBaki) - qrAmount(lastBill)} bacha rahega`
-                        : 'Rakam likho, QR upar bill par ban jayega'}
-                </div>
-              </div>
-            )}
-
-            {!upiPaid && !cancelled && !lastBill.purana && Number(lastBill.newBaki || 0) > 0 && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <button onClick={confirmUpiPaid} className="btn-hover" style={{ background: '#16a34a', color: '#fff', padding: 15, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 14, opacity: qrAmount(lastBill) > 0 ? 1 : 0.55 }}>
-                  ✅ Paise Aa Gaye<br /><small>{qrAmount(lastBill) > 0 ? `₹${qrAmount(lastBill)} - Message Dekha?` : 'Rakam likho'}</small>
-                </button>
-                <button onClick={() => alert(lastBill.mode === 'cashupi' ? `🔴 Theek hai, cash ₹${lastBill.cashPart} hisaab me chadh gaya hai aur ₹${lastBill.creditPart} udhaar me rahega. QR wala bill WhatsApp par bhej do.` : '🔴 Theek hai, bill udhaar me hi rahega. QR wala bill WhatsApp par bhej do, graahak ghar se de dega.')} className="btn-hover" style={{ background: '#fff', color: '#dc2626', padding: 15, borderRadius: 12, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14 }}>
-                  ❌ Nahi Aaye, Udhaar
-                </button>
-              </div>
-            )}
-            {upiPaid && !cancelled && (
-              <div className="slide-up" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: 12, borderRadius: 12, textAlign: 'center', fontWeight: 'bold', fontSize: 14, lineHeight: 1.6 }}>
-                ✅ UPI se ₹{paidAmt || lastBill.total} mil gaye, hisaab me jama ho gaya
-                {lastBill.mode === 'cashupi' && <><br /><small>💵 Cash ₹{lastBill.cashPart} + 📷 UPI ₹{paidAmt} = ₹{Number(lastBill.cashPart) + Number(paidAmt)}</small></>}
-                {Number(lastBill.newBaki || 0) > 0 && <><br /><small style={{ color: '#dc2626' }}>Ab bhi baki hai ₹{lastBill.newBaki}</small></>}
-              </div>
-            )}
-            {cancelled && (
-              <div className="slide-up" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: 12, borderRadius: 12, textAlign: 'center', fontWeight: 'bold', fontSize: 14, lineHeight: 1.6 }}>
-                ❌ Ye bill cancel ho gaya hai<br />
-                <small style={{ color: '#64748b' }}>Stock wapas badh gaya, hisaab ulta ho gaya. Naya bill banao.</small>
-              </div>
-            )}
-
-            {!lastBill.phone && !cancelled && (
-              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 12, borderRadius: 12 }}>
-                <label style={{ fontSize: 13, fontWeight: 'bold', display: 'block', marginBottom: 8 }}>📱 Customer ka WhatsApp Number Daalo</label>
-                <input
-                  className="input"
-                  type="tel"
-                  inputMode="numeric"
-                  placeholder="Ex: 9876543210, +91 bhi chalega"
-                  value={waPhone}
-                  onChange={e => setWaPhone(e.target.value)}
-                />
-                {waPhone.trim() && !waPhoneSahi && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#dc2626', fontWeight: 'bold' }}>⚠️ Number poora 10 ank ka daalo, +91 wala bhi chalega</p>}
-                {waPhone.trim() && waPhoneSahi && <p className="slide-up" style={{ margin: '8px 0 0', fontSize: 12, color: '#166534', fontWeight: 'bold' }}>✅ Number sahi hai: {cleanWaPhone}</p>}
-                <small style={{ color: '#64748b', fontSize: 12 }}>Upar number nahi dala tha, yaha daal ke bhej do</small>
-              </div>
-            )}
-
-            <button onClick={shareBillImage} disabled={sharing} className="btn-hover" style={{ background: '#0f172a', color: '#fff', padding: 16, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 16, opacity: sharing ? 0.6 : 1 }}>
-              {sharing ? '⏳ Bill ki tasveer ban rahi hai...' : '📤 Bill Share Karo (Photo)'}
-            </button>
-            <button onClick={sendWhatsApp} className="btn-hover wa-btn" style={{ background: '#25D366', color: '#fff', padding: 16, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 16 }}>
-              💬 WhatsApp par Bill Bhejo (Likha Hua)
-            </button>
-            <button onClick={printBill} className="btn-hover" style={{ background: '#334155', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold' }}>
-              🖨️ Print Bill
-            </button>
-            {!cancelled && (!lastBill.purana || lastBill.cancelHoSakta) && (
-              <button onClick={cancelBill} disabled={cancelling} className="cancel-btn" style={{ background: '#fff', color: '#dc2626', padding: 14, borderRadius: 12, border: '1px solid #fecaca', fontWeight: 'bold', fontSize: 14, opacity: cancelling ? 0.6 : 1 }}>
-                {cancelling ? '⏳ Cancel ho raha hai...' : '❌ Galat Bill Kat Gaya? Cancel Karo'}
-              </button>
-            )}
-            <button
-              onClick={() => { setLastBill(null); setUpiPaid(false); setPaidAmt(0); setCancelled(false); setCustomAmt(''); setWaName(''); setWaPhone(''); setTab('add') }}
-              className="btn-hover"
-              style={{ background: '#fff', color: '#0f172a', padding: 14, borderRadius: 12, border: '1px solid #ddd', fontWeight: 'bold' }}
-            >
-              ➕ Naya Bill Banao
-            </button>
-          </div>
-        </div>
-      )}
-      {scanning && (
-        <div className="no-print" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.88)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div className="bill-pop" style={{ width: '100%', maxWidth: 420, background: '#fff', borderRadius: 16, padding: 16 }}>
-            <h3 style={{ margin: '0 0 10px', textAlign: 'center' }}>📷 Barcode Scan Karo</h3>
-            <div className="scan-frame">
-              <video ref={scanVideoRef} playsInline muted style={{ width: '100%', display: 'block', minHeight: 240, objectFit: 'cover' }} />
-              <div className="scan-line" />
-            </div>
-            {lastScanned && <p className="slide-up" style={{ textAlign: 'center', fontSize: 16, fontWeight: 'bold', color: '#16a34a', margin: '12px 0 0' }}>{lastScanned}</p>}
-            <p style={{ textAlign: 'center', fontSize: 13, color: '#64748b', margin: '8px 0', whiteSpace: 'pre-line' }}>{scanMsg}</p>
-            <button onClick={stopScan} className="btn-hover" style={{ width: '100%', background: '#16a34a', color: '#fff', padding: 14, borderRadius: 12, border: 'none', fontWeight: 'bold', fontSize: 16 }}>✅ Ho Gaya - Bill Banao</button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
+                      {due >
