@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, getMyRole, rokImpersonate } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getMyRole, rokImpersonate, approvalBhejo } from '../../lib/shop'
 import { shopTypeData } from '../../lib/shopType'
 
 const UNITS = ['pcs', 'packet', 'kg', 'gram', 'litre', 'ml', 'dozen', 'box', 'bottle', 'pouch', 'strip', 'pair', 'metre']
@@ -378,6 +378,25 @@ export default function Products() {
   async function del(id: string, itemName: string) {
     if (rokImpersonate('Saaman hatana')) return
     if (busy) return
+    const p = list.find((x: any) => x.id === id)
+    // ⭐ NAYA - Manager/Staff seedha delete nahi karega, Owner ko request jayegi
+    if (myRole !== 'owner' && myRole !== 'super_admin') {
+      if (!confirm(`📩 ${itemName} delete karne ke liye Owner ko request bheju?\n\nSaaman abhi hatega nahi. Owner approve karega tabhi hatega.`)) return
+      const reason = prompt(`${itemName} delete karne ka Reason likho - Owner ko yehi dikhega:`)
+      if (!reason || !reason.trim()) return alert('❌ Reason likhna zaroori hai - Bina Reason request nahi jayegi')
+      setBusy(true)
+      try {
+        const jawab: any = await approvalBhejo(getCurrentShopId(), 'delete_product', {
+          product_id: id,
+          product_name: itemName,
+          stock: Number(p?.stock ?? 0),
+          sell_price: Number(p?.price ?? 0),
+          reason: reason.trim(),
+        })
+        alert(jawab.msg)
+      } finally { setBusy(false) }
+      return
+    }
     if (!confirm(`Delete ${itemName}?`)) return
     setBusy(true)
     try {
@@ -404,15 +423,38 @@ export default function Products() {
     const code = editBarcode.trim()
     const taken = barcodeTaken(code, id)
     if (taken) return alert(`⚠️ Ye barcode pehle se "${taken.name}" me laga hai. Ek barcode do saaman ko nahi mil sakta.`)
+    // ⭐ NAYA - Manager/Staff kharid daam seedha nahi badlega, request jayegi
+    const purana = list.find((x: any) => x.id === id)
+    const puranaBuy = purana?.buy_price ? Number(purana.buy_price) : null
+    const nayaBuy = editBuyPrice ? Number(editBuyPrice) : null
+    const buyBadla = puranaBuy !== nayaBuy
+    const ownerHai = myRole === 'owner' || myRole === 'super_admin'
+    let reason = ''
+    if (buyBadla && !ownerHai) {
+      if (!confirm(`💰 Kharid daam ₹${puranaBuy ?? 'nahi bhara'} se ₹${nayaBuy ?? 'khaali'} karne ke liye Owner ko request bheju?\n\nBaki badlaav abhi ho jayenge, kharid daam purana hi rahega. Owner approve karega tab badlega.`)) return
+      const r = prompt('Kharid daam badalne ka Reason likho - Owner ko yehi dikhega:')
+      if (!r || !r.trim()) return alert('❌ Reason likhna zaroori hai - Bina Reason request nahi jayegi')
+      reason = r.trim()
+    }
     setBusy(true)
     try {
-      const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), buy_price: editBuyPrice ? Number(editBuyPrice) : null, unit: editUnit, stock: Number(editStock), barcode: code || null, location: editLocation.trim() || null }).eq('id', id).eq('shop_id', getCurrentShopId())
+      const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), buy_price: ownerHai ? nayaBuy : puranaBuy, unit: editUnit, stock: Number(editStock), barcode: code || null, location: editLocation.trim() || null }).eq('id', id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      if (buyBadla && !ownerHai) {
+        const jawab: any = await approvalBhejo(getCurrentShopId(), 'change_buy_price', {
+          product_id: id,
+          product_name: purana?.serial_no ? `${editName.trim()} #${purana.serial_no}` : editName.trim(),
+          purana_buy_price: puranaBuy,
+          naya_buy_price: nayaBuy,
+          sell_price: Number(editPrice),
+          reason,
+        })
+        alert(jawab.ok ? '✅ Baki badlaav ho gaye.\n\n' + jawab.msg : '✅ Baki badlaav ho gaye, par kharid daam wali ' + jawab.msg)
+      }
       setEditingId(null); load()
     } finally { setBusy(false) }
   }
-
-  function shareLowStock() {
+    function shareLowStock() {
     const lows = list.filter((p: any) => Number(p.stock) <= 5)
     if (lows.length === 0) return alert('No Low Stock items!')
     const text = lows.map((p: any) => `${Number(p.stock) <= 0 ? '❌ OUT' : '⚠️ LOW'} - ${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} (${p.stock} ${p.unit || 'pcs'} left)`).join('\n')
@@ -523,7 +565,8 @@ export default function Products() {
     ['✏️ Edit aur 🗑️ Remove', '', [
       '✏️ Edit se naam, bechne ka daam, kharid daam, unit, stock, barcode aur jagah sab badal sakte ho. Serial number nahi badlega. Supplier ne daam badhaya toh kharid daam yahi se badlo.',
       'Naam poora mat badlo. Stock Report purane bill ke naam se pehchanta hai, naam badla toh purani bikri alag dikhegi.',
-      '🗑️ Remove se saaman hamesha ke liye hat jayega aur uska serial number khaali reh jayega. Purane bill par asar nahi padega.',
+      '🗑️ Remove Owner dabaye toh saaman hamesha ke liye hat jayega aur uska serial number khaali reh jayega. Manager ya Staff ko button par 📩 Remove Request dikhega, dabane se saaman hatega nahi, reason ke saath Owner ko request jayegi. Owner approve karega tabhi hatega. Purane bill par asar nahi padega.',
+      '💰 Kharid daam bhi aisa hi hai. Owner seedha badal dega. Manager ya Staff badle toh baki badlaav ho jayenge, kharid daam purana rahega aur reason ke saath request Owner ke paas jayegi. Owner ko purana daam, naya daam aur bechne ka daam teeno dikhenge. Ek hi saaman ki request pehle se padi hai toh dusri nahi jayegi.',
     ]],
     ['🚚 Stock Transfer', 'tr-num', [
       'Baingani dabbe se ek dukaan ka maal dusri me bhejo. Owner bheje toh turant hilega, Manager bheje toh Owner ko request jayegi aur approve par hi hilega. Dashboard par ghanti 🔔 bhi bajegi, use dabate hi ye dabba khula milega.',
@@ -758,8 +801,7 @@ export default function Products() {
           </div>
         )}
       </div>
-
-      <div className="layout">
+            <div className="layout">
         <div className="form-box anim" style={{ background: '#fff', padding: 16, borderRadius: 14, display: 'grid', gap: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
           <h3 style={{ margin: 0 }}>➕ New Item</h3>
           <input key={'item-' + ex.item} className="input" placeholder={`Item Name - Ex: ${ex.item}`} value={name} onChange={e => setName(e.target.value)} />
@@ -854,6 +896,9 @@ export default function Products() {
                             : `⚠️ Ek ${editUnit} par ghata ₹${Number(editBuyPrice) - Number(editPrice)}`}
                         </small>
                       )}
+                      {(myRole !== 'owner' && myRole !== 'super_admin') && (
+                        <small style={{ color: '#92400e', fontWeight: 'bold' }}>💰 Kharid daam badla toh Owner ko request jayegi, baki badlaav abhi ho jayenge.</small>
+                      )}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                         <input className="input" type="number" value={editStock} onChange={e => setEditStock(e.target.value)} placeholder="Stock" />
                         <select className="input" value={editUnit} onChange={e => setEditUnit(e.target.value)}>
@@ -898,7 +943,7 @@ export default function Products() {
                       </div>
                       <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                         <button onClick={() => startEdit(p)} className="small-btn" style={{ flex: 1, background: '#0f172a', color: '#fff', padding: '9px 6px', fontSize: 12 }}>✏️ Edit Naam / Daam / Kharid / Unit / Stock</button>
-                        <button onClick={() => del(p.id, p.serial_no ? `${p.name} #${p.serial_no}` : p.name)} disabled={busy} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12, opacity: busy ? 0.6 : 1 }}>🗑️ Remove</button>
+                        <button onClick={() => del(p.id, p.serial_no ? `${p.name} #${p.serial_no}` : p.name)} disabled={busy} className="small-btn" style={{ background: '#fee2e2', color: '#dc2626', padding: '9px 12px', fontSize: 12, opacity: busy ? 0.6 : 1 }}>{(myRole === 'owner' || myRole === 'super_admin') ? '🗑️ Remove' : '📩 Remove Request'}</button>
                       </div>
                     </>
                   )}
