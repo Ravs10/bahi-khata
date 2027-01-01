@@ -390,3 +390,14 @@ export async function deleteShopForever(shopId: string) {
   await deleteShopData(shopId)
   await logActivity('Dukaan Hamesha Ke Liye Delete', `${shop.shop_name} hamesha ke liye delete kar di`, shopId)
 }
+export async function deleteShopForeverSuper(shopId: string) {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Pehle login karo')
+  const { data: me } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (me?.role !== 'super_admin') throw new Error('Ye sirf Super Admin kar sakta hai')
+  const { data: shop } = await supabase.from('shops').select('id, deleted_at, shop_name, owner_id').eq('id', shopId).single()
+  if (!shop) throw new Error('Dukaan nahi mili')
+  if (!shop.deleted_at) throw new Error('Pehle Trash me bhejo, seedha delete nahi hoga')
+  await deleteShopData(shopId)
+  await logActivity('Dukaan Hamesha Ke Liye Delete', `Super Admin ne ${shop.shop_name} hamesha ke liye delete kar di`, shopId)
+}
