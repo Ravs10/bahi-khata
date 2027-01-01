@@ -63,6 +63,7 @@ export default function SuperAdmin() {
     const ab = new Date().toISOString()
     localStorage.setItem('bellSeen', ab)
     setBellSeen(ab)
+    window.dispatchEvent(new Event('bellSeenBadla'))
   }
 
   async function deleteLog(l: any) {
@@ -835,7 +836,7 @@ export default function SuperAdmin() {
 
       <div className="tab-bar">
         {tabDefs.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)} className={`tab-btn ${tab === t.key ? 'on' : ''}`}>
+          <button key={t.key} onClick={() => { setTab(t.key); if (t.key === 'logs') bellPadhLi() }} className={`tab-btn ${tab === t.key ? 'on' : ''}`}>
             <span>{t.icon}</span><span>{t.label}</span>
             {t.badge ? <span className="tab-dot">{t.badge}</span> : null}
           </button>
