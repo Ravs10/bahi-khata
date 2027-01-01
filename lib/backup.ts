@@ -1,14 +1,28 @@
 import { supabase } from './supabase'
 
-// 💾 BACKUP / RESTORE / TRASH
-// Staff sahit pura restore hoga, bas staff ka account maujood hona chahiye
-// Har bade kaam ki entry activity_logs me jayegi, super admin ko dikhegi
+// 💾 BACKUP / RESTORE / TRASH - Version 4
+// Super admin aur owner dono ka backup ek hi dhanche ka hoga
+// Staff aur transfers sahit pura restore hoga
+// Har bade kaam ki entry activity_logs me jayegi, super admin ko ghanti me dikhegi
 
-const SHOP_TABLES = [
-  'products', 'customers', 'suppliers', 'sales', 'ledger',
-  'expenses', 'purchases', 'supplier_payments', 'day_close', 'stock_valuations',
-  'shop_members',
-]
+const TABLE_KEYS: Record<string, string> = {
+  products: 'products',
+  customers: 'customers',
+  suppliers: 'suppliers',
+  sales: 'sales',
+  ledger: 'ledger',
+  expenses: 'expenses',
+  purchases: 'purchases',
+  supplier_payments: 'supplierPayments',
+  day_close: 'dayClose',
+  stock_valuations: 'valuations',
+  shop_members: 'shop_members',
+}
+
+function padho(backup: any, ...naam: string[]) {
+  for (const n of naam) if (Array.isArray(backup[n])) return backup[n]
+  return []
+}
 
 // 🔔 Super admin ke liye khabar - fail ho toh asli kaam nahi rukega
 async function logActivity(action: string, detail: string, shopId?: string | null) {
@@ -72,7 +86,7 @@ export async function downloadShopBackup(shopId: string) {
 
   const backup: any = {
     app: 'Bahi-Khata',
-    version: 2,
+    version: 4,
     date: new Date().toISOString(),
     owner: p ? {
       id: p.id, email: p.email, full_name: p.full_name, phone: p.phone,
@@ -83,14 +97,30 @@ export async function downloadShopBackup(shopId: string) {
     payments: [],
   }
 
-  for (const t of SHOP_TABLES) backup[t] = await fetchAll(t, 'shop_id', shopId)
+  for (const table of Object.keys(TABLE_KEYS)) {
+    backup[TABLE_KEYS[table]] = await fetchAll(table, 'shop_id', shopId)
+  }
 
   const saleIds = backup.sales.map((s: any) => s.id)
   const items: any[] = []
   for (let i = 0; i < saleIds.length; i += 50) {
     items.push(...await fetchAllIn('sale_items', 'sale_id', saleIds.slice(i, i + 50)))
   }
-  backup.sale_items = items
+  backup.saleItems = items
+
+  // ⭐ Transfers - is dukaan se gaya ya is dukaan me aaya, dono
+  const [trF, trT] = await Promise.all([
+    supabase.from('stock_transfers').select('*').eq('from_shop_id', shopId),
+    supabase.from('stock_transfers').select('*').eq('to_shop_id', shopId),
+  ])
+  const trMap: any = {}
+  ;[...(trF.data || []), ...(trT.data || [])].forEach((t: any) => { trMap[t.id] = t })
+  backup.transfers = Object.values(trMap)
+  const trIds = backup.transfers.map((t: any) => t.id)
+  backup.transferItems = []
+  for (let i = 0; i < trIds.length; i += 50) {
+    backup.transferItems.push(...await fetchAllIn('stock_transfer_items', 'transfer_id', trIds.slice(i, i + 50)))
+  }
 
   const safeName = (shop.shop_name || 'dukaan').replace(/[^\w\- ]/g, '').trim().replace(/\s+/g, '-')
   const date = new Date().toISOString().slice(0, 10)
@@ -117,6 +147,23 @@ export async function restoreShopBackup(file: File) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
 
+  const data: Record<string, any[]> = {
+    products: padho(backup, 'products'),
+    customers: padho(backup, 'customers'),
+    suppliers: padho(backup, 'suppliers'),
+    sales: padho(backup, 'sales'),
+    ledger: padho(backup, 'ledger'),
+    expenses: padho(backup, 'expenses'),
+    purchases: padho(backup, 'purchases'),
+    supplier_payments: padho(backup, 'supplier_payments', 'supplierPayments'),
+    day_close: padho(backup, 'day_close', 'dayClose'),
+    stock_valuations: padho(backup, 'stock_valuations', 'valuations'),
+    shop_members: padho(backup, 'shop_members'),
+    sale_items: padho(backup, 'sale_items', 'saleItems'),
+    transfers: padho(backup, 'transfers'),
+    transfer_items: padho(backup, 'transferItems', 'transfer_items'),
+  }
+
   const createdShopIds: string[] = []
   const createdNames: string[] = []
   const shopMap: Record<string, string> = {}
@@ -126,13 +173,11 @@ export async function restoreShopBackup(file: File) {
   const staffErrors: string[] = []
 
   try {
-    // ⭐ Sirf chal rahi dukaan naam rokegi, Trash wali nahi
     const { data: existing } = await supabase.from('shops').select('shop_name')
       .eq('owner_id', user.id).is('deleted_at', null)
     const taken = new Set((existing || []).map((x: any) => String(x.shop_name || '').trim().toLowerCase()))
 
     for (const s of backup.shops) {
-      // ⭐ Naam ke peeche laga purana (Restored) hata do, warna badhta jayega
       let baseName = (s.shop_name || 'Restored Dukaan').trim()
       while (/\(restored( \d+)?\)$/i.test(baseName)) {
         baseName = baseName.replace(/\s*\(restored( \d+)?\)$/i, '').trim()
@@ -169,7 +214,7 @@ export async function restoreShopBackup(file: File) {
 
     for (const table of ['products', 'customers', 'suppliers']) {
       map[table] = {}
-      const rows = (backup[table] || []).filter(inBackup).map((r: any) => {
+      const rows = data[table].filter(inBackup).map((r: any) => {
         const id = crypto.randomUUID()
         map[table][r.id] = id
         return { ...r, id, shop_id: shopMap[r.shop_id], owner_id: user.id, deleted_by: r.deleted_at ? user.id : null }
@@ -178,14 +223,14 @@ export async function restoreShopBackup(file: File) {
     }
 
     map.sales = {}
-    const saleRows = (backup.sales || []).filter(inBackup).map((r: any) => {
+    const saleRows = data.sales.filter(inBackup).map((r: any) => {
       const id = crypto.randomUUID()
       map.sales[r.id] = id
       return { ...r, id, shop_id: shopMap[r.shop_id], customer_id: remap('customers', r.customer_id) }
     })
     await insertAll('sales', saleRows)
 
-    const itemRows = (backup.sale_items || [])
+    const itemRows = data.sale_items
       .map((r: any) => ({
         ...r,
         id: crypto.randomUUID(),
@@ -204,19 +249,41 @@ export async function restoreShopBackup(file: File) {
       stock_valuations: r => ({ ...r }),
     }
     for (const table of Object.keys(rest)) {
-      const rows = (backup[table] || []).filter(inBackup).map((r: any) => ({
-        ...rest[table](r),
-        id: crypto.randomUUID(),
-        shop_id: shopMap[r.shop_id],
-        owner_id: user.id,
-      }))
+      const rows = data[table].filter(inBackup).map((r: any) => {
+        const { updated_at, ...saaf } = rest[table](r)
+        return {
+          ...saaf,
+          id: crypto.randomUUID(),
+          shop_id: shopMap[r.shop_id],
+          owner_id: user.id,
+        }
+      })
       await insertAll(table, rows)
     }
 
+    // ⭐ Transfers - dono dukaan backup me ho tabhi wapas aayega
+    map.transfers = {}
+    const trRows = data.transfers
+      .filter((t: any) => shopMap[t.from_shop_id] && shopMap[t.to_shop_id])
+      .map((t: any) => {
+        const id = crypto.randomUUID()
+        map.transfers[t.id] = id
+        return { ...t, id, owner_id: user.id, from_shop_id: shopMap[t.from_shop_id], to_shop_id: shopMap[t.to_shop_id] }
+      })
+    await insertAll('stock_transfers', trRows)
+
+    const trItemRows = data.transfer_items
+      .map((r: any) => ({
+        ...r,
+        id: crypto.randomUUID(),
+        transfer_id: remap('transfers', r.transfer_id),
+        product_id: remap('products', r.product_id),
+      }))
+      .filter((r: any) => r.transfer_id && r.product_id)
+    await insertAll('stock_transfer_items', trItemRows)
+
     // ⭐ Staff wapas jodo
-    // Ek staff ek hi dukaan me reh sakta hai, isliye purani dukaan
-    // Trash me ho toh use utha kar nayi dukaan me le aao
-    for (const m of (backup.shop_members || []).filter(inBackup)) {
+    for (const m of data.shop_members.filter(inBackup)) {
       if (!m.user_id || m.user_id === user.id) continue
 
       const { data: purana } = await supabase.from('shop_members')
@@ -257,7 +324,7 @@ export async function restoreShopBackup(file: File) {
   const result: any = createdShopIds
   result.staffAdded = staffAdded
   result.staffErrors = staffErrors
-  result.staffInFile = (backup.shop_members || []).length
+  result.staffInFile = data.shop_members.length
   return result
 }
 
@@ -300,6 +367,13 @@ async function deleteShopData(shopId: string) {
   for (let i = 0; i < saleIds.length; i += 50) {
     await supabase.from('sale_items').delete().in('sale_id', saleIds.slice(i, i + 50))
   }
+  const { data: trs } = await supabase.from('stock_transfers').select('id')
+    .or(`from_shop_id.eq.${shopId},to_shop_id.eq.${shopId}`)
+  const trIds = (trs || []).map((t: any) => t.id)
+  for (let i = 0; i < trIds.length; i += 50) {
+    await supabase.from('stock_transfer_items').delete().in('transfer_id', trIds.slice(i, i + 50))
+  }
+  await supabase.from('stock_transfers').delete().or(`from_shop_id.eq.${shopId},to_shop_id.eq.${shopId}`)
   for (const t of ['ledger', 'sales', 'purchases', 'supplier_payments', 'expenses', 'day_close', 'stock_valuations', 'products', 'customers', 'suppliers', 'approval_requests', 'staff_requests', 'shop_members']) {
     await supabase.from(t).delete().eq('shop_id', shopId)
   }
