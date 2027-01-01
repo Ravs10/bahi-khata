@@ -199,7 +199,10 @@ export default function AllShops() {
   }
   async function doRestore(file: File) {
     setBusy('restore')
-    try { const ids = await restoreShopBackup(file); await load(); alert(`✅ ${ids.length} dukaan wapas khadi ho gayi\n\nStaff dobara jodna padega, data saara aa gaya hai.`) }
+    try {
+      const ids: any = await restoreShopBackup(file); await load()
+      alert(`✅ ${ids.length} dukaan wapas khadi ho gayi\n\nStaff file me: ${ids.staffInFile || 0} | Jud gaye: ${ids.staffAdded || 0}${ids.staffErrors?.length ? `\n❌ Staff nahi juda: ${ids.staffErrors[0]}` : ''}`)
+    }
     catch (e: any) { alert('❌ Restore nahi hua: ' + e.message) }
     setBusy(''); if (fileRef.current) fileRef.current.value = ''
   }
