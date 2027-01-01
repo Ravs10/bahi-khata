@@ -2,12 +2,28 @@ import { supabase } from './supabase'
 
 // 💾 BACKUP / RESTORE / TRASH
 // Staff sahit pura restore hoga, bas staff ka account maujood hona chahiye
+// Har bade kaam ki entry activity_logs me jayegi, super admin ko dikhegi
 
 const SHOP_TABLES = [
   'products', 'customers', 'suppliers', 'sales', 'ledger',
   'expenses', 'purchases', 'supplier_payments', 'day_close', 'stock_valuations',
   'shop_members',
 ]
+
+// 🔔 Super admin ke liye khabar - fail ho toh asli kaam nahi rukega
+async function logActivity(action: string, detail: string, shopId?: string | null) {
+  try {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    await supabase.from('activity_logs').insert({
+      user_id: user.id,
+      user_email: user.email,
+      shop_id: shopId || null,
+      action,
+      detail,
+    })
+  } catch (e) {}
+}
 
 async function fetchAll(table: string, col: string, val: string) {
   const all: any[] = []
@@ -85,6 +101,8 @@ export async function downloadShopBackup(shopId: string) {
   a.download = `backup-${safeName}-${date}.json`
   a.click()
   URL.revokeObjectURL(url)
+
+  await logActivity('Backup Liya', `${shop.shop_name} ka backup download kiya`, shopId)
   return backup
 }
 
@@ -100,6 +118,7 @@ export async function restoreShopBackup(file: File) {
   if (!user) throw new Error('Pehle login karo')
 
   const createdShopIds: string[] = []
+  const createdNames: string[] = []
   const shopMap: Record<string, string> = {}
   const map: Record<string, Record<string, string>> = {}
   const remap = (table: string, oldId: any) => (oldId ? (map[table]?.[oldId] || null) : null)
@@ -143,6 +162,7 @@ export async function restoreShopBackup(file: File) {
       if (error || !newShop) throw new Error('Dukaan nahi bani: ' + (error?.message || ''))
       shopMap[s.id] = newShop.id
       createdShopIds.push(newShop.id)
+      createdNames.push(shopName)
     }
 
     const inBackup = (r: any) => !!shopMap[r.shop_id]
@@ -228,6 +248,12 @@ export async function restoreShopBackup(file: File) {
     throw new Error('Restore aadha reh gaya, dukaan saaf kar di. ' + e.message)
   }
 
+  await logActivity(
+    'Dukaan Restore Ki',
+    `${createdNames.join(', ')} backup file se wapas laayi, staff ${staffAdded} jud gaye`,
+    createdShopIds[0]
+  )
+
   const result: any = createdShopIds
   result.staffAdded = staffAdded
   result.staffErrors = staffErrors
@@ -238,19 +264,25 @@ export async function restoreShopBackup(file: File) {
 export async function trashShop(shopId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
+  const { data: shop } = await supabase.from('shops').select('shop_name')
+    .eq('id', shopId).eq('owner_id', user.id).single()
   const { error } = await supabase.from('shops')
     .update({ deleted_at: new Date().toISOString(), deleted_by: user.id })
     .eq('id', shopId).eq('owner_id', user.id)
   if (error) throw new Error(error.message)
+  await logActivity('Dukaan Trash Me Bheji', `${shop?.shop_name || 'Dukaan'} Trash me bheji`, shopId)
 }
 
 export async function untrashShop(shopId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
+  const { data: shop } = await supabase.from('shops').select('shop_name')
+    .eq('id', shopId).eq('owner_id', user.id).single()
   const { error } = await supabase.from('shops')
     .update({ deleted_at: null, deleted_by: null })
     .eq('id', shopId).eq('owner_id', user.id)
   if (error) throw new Error(error.message)
+  await logActivity('Dukaan Trash Se Wapas Laayi', `${shop?.shop_name || 'Dukaan'} Trash se wapas laayi`, shopId)
 }
 
 export async function getTrashedShops() {
@@ -277,9 +309,10 @@ async function deleteShopData(shopId: string) {
 export async function deleteShopForever(shopId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
-  const { data: shop } = await supabase.from('shops').select('id, deleted_at')
+  const { data: shop } = await supabase.from('shops').select('id, deleted_at, shop_name')
     .eq('id', shopId).eq('owner_id', user.id).single()
   if (!shop) throw new Error('Dukaan nahi mili')
   if (!shop.deleted_at) throw new Error('Pehle Trash me bhejo, seedha delete nahi hoga')
   await deleteShopData(shopId)
+  await logActivity('Dukaan Hamesha Ke Liye Delete', `${shop.shop_name} hamesha ke liye delete kar di`, shopId)
 }
