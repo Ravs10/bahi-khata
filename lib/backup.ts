@@ -103,6 +103,8 @@ export async function restoreShopBackup(file: File) {
   const shopMap: Record<string, string> = {}
   const map: Record<string, Record<string, string>> = {}
   const remap = (table: string, oldId: any) => (oldId ? (map[table]?.[oldId] || null) : null)
+  let staffAdded = 0
+  const staffErrors: string[] = []
 
   try {
     const { data: existing } = await supabase.from('shops').select('shop_name')
@@ -110,7 +112,13 @@ export async function restoreShopBackup(file: File) {
     const taken = new Set((existing || []).map((x: any) => String(x.shop_name || '').trim().toLowerCase()))
 
     for (const s of backup.shops) {
-      const baseName = (s.shop_name || 'Restored Dukaan').trim()
+      // ⭐ Naam ke peeche laga purana (Restored) hata do, warna badhta jayega
+      let baseName = (s.shop_name || 'Restored Dukaan').trim()
+      while (/\(restored( \d+)?\)$/i.test(baseName)) {
+        baseName = baseName.replace(/\s*\(restored( \d+)?\)$/i, '').trim()
+      }
+      if (!baseName) baseName = 'Restored Dukaan'
+
       let shopName = baseName
       if (taken.has(shopName.toLowerCase())) shopName = `${baseName} (Restored)`
       let n = 2
@@ -184,24 +192,29 @@ export async function restoreShopBackup(file: File) {
       await insertAll(table, rows)
     }
 
-    // ⭐ Staff wapas jodo - account maujood hai toh jud jayega
-    // Ek staff atke toh baaki restore nahi rukega
+    // ⭐ Staff wapas jodo - na jude toh wajah batao, chup mat raho
     for (const m of (backup.shop_members || []).filter(inBackup)) {
       if (!m.user_id || m.user_id === user.id) continue
-      await supabase.from('shop_members').insert({
+      const { error } = await supabase.from('shop_members').insert({
         id: crypto.randomUUID(),
         shop_id: shopMap[m.shop_id],
         user_id: m.user_id,
         role: m.role,
         created_at: m.created_at,
       })
+      if (error) staffErrors.push(error.message)
+      else staffAdded++
     }
   } catch (e: any) {
     for (const id of createdShopIds) await deleteShopData(id).catch(() => {})
     throw new Error('Restore aadha reh gaya, dukaan saaf kar di. ' + e.message)
   }
 
-  return createdShopIds
+  const result: any = createdShopIds
+  result.staffAdded = staffAdded
+  result.staffErrors = staffErrors
+  result.staffInFile = (backup.shop_members || []).length
+  return result
 }
 
 export async function trashShop(shopId: string) {
