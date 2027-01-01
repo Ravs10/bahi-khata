@@ -114,7 +114,7 @@ export default function AppHeader() {
     { href: '/download-report', icon: '📥', label: 'Download Report', show: !adminArea },
     { href: '/profit', icon: '💰', label: 'Monthly Profit', show: role !== 'staff' && !adminArea },
     { href: '/shop-setup', icon: '🏪', label: hasShop || adminArea ? 'My Shops' : 'Dukaan Banao', show: role === 'owner' || role === 'super_admin' },
-    { href: '/all-shops', icon: '👑', label: ownerDashboardTitle(ownerName, email), show: role === 'owner' || (role === 'super_admin' && shopCount > 1) },
+    { href: '/all-shops', icon: '👑', label: ownerDashboardTitle(ownerName, email), show: role === 'owner' || role === 'super_admin' },
     { href: '/shop-profit-graph', icon: '📈', label: 'Shop Profit Graph', show: role === 'owner' || (role === 'super_admin' && shopCount > 1) },
     { href: '/approvals', icon: '✅', label: `Approval${pending > 0 && role === 'owner' ? ` (${pending} Pending)` : ''}`, show: role === 'owner' || role === 'super_admin' },
     { href: '/pay', icon: '💳', label: 'Pay / Renew', show: role === 'owner' },
@@ -175,8 +175,6 @@ export default function AppHeader() {
         </div>
       </div>
 
-      {/* ⬅️ Dukaan ke andar hai toh wapas nikalne ka raasta
-          Multi shop owner apne dashboard par, super admin apne panel par */}
       {(isMultiOwner || isSuper) && hasShop && !onOwnerHome && !path.startsWith('/super-admin') && (
         <div style={{ background: '#1e293b', padding: '7px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span style={{ color: '#cbd5e1', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>🏪 Tum is dukaan ke andar ho</span>
@@ -203,6 +201,26 @@ export default function AppHeader() {
                 <div style={{ fontSize: 20, marginBottom: 3 }}>👨‍💻</div>Developer
               </button>
             </div>
+
+            <div style={{ marginTop: 14, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 14, padding: 12 }}>
+              <b style={{ fontSize: 14, color: '#14532d' }}>🆘 Support / Contact</b>
+              <div style={{ fontSize: 12, color: '#166534', margin: '3px 0 10px' }}>Koi dikkat ho toh yaha sampark karo</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <a href="tel:+918299746179" style={{ background: '#16a34a', color: '#fff', padding: '12px 8px', borderRadius: 12, textDecoration: 'none', fontWeight: 'bold', fontSize: 13, textAlign: 'center' }}>
+                  <div style={{ fontSize: 20, marginBottom: 3 }}>📞</div>Call Karo
+                  <div style={{ fontSize: 11, fontWeight: 'normal', opacity: 0.9, marginTop: 2 }}>8299746179</div>
+                </a>
+                <a href="https://wa.me/918299746179?text=Namaste!%20Mujhe%20Bahi-Khata%20app%20me%20madad%20chahiye." target="_blank" rel="noreferrer" style={{ background: '#25D366', color: '#fff', padding: '12px 8px', borderRadius: 12, textDecoration: 'none', fontWeight: 'bold', fontSize: 13, textAlign: 'center' }}>
+                  <div style={{ fontSize: 20, marginBottom: 3 }}>📲</div>WhatsApp
+                  <div style={{ fontSize: 11, fontWeight: 'normal', opacity: 0.9, marginTop: 2 }}>8299746179</div>
+                </a>
+              </div>
+              <a href="mailto:run4ravish@gmail.com?subject=Bahi-Khata%20Support" style={{ display: 'block', marginTop: 8, background: '#fff', color: '#14532d', border: '1px solid #86efac', padding: '12px 8px', borderRadius: 12, textDecoration: 'none', fontWeight: 'bold', fontSize: 13, textAlign: 'center', wordBreak: 'break-all' }}>
+                ✉️ Email Karo
+                <div style={{ fontSize: 11, fontWeight: 'normal', marginTop: 2 }}>run4ravish@gmail.com</div>
+              </a>
+            </div>
+
             <button onClick={logout} style={{ width: '100%', marginTop: 10, background: '#fee2e2', color: '#dc2626', border: 'none', padding: 14, borderRadius: 12, fontWeight: 'bold', fontSize: 15, cursor: 'pointer' }}>🚪 Logout</button>
           </div>
         </div>
