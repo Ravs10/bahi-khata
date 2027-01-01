@@ -494,7 +494,7 @@ export default function AllShops() {
           </div>
         </div>
       ))}
-      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>
+      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>} 
               {trashed.length > 0 && (
         <div className="slide-up" style={{ marginTop: 24 }}>
           <h3 style={{ margin: '0 0 4px' }}>🗑️ Trash ({trashed.length})</h3>
