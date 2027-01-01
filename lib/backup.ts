@@ -107,8 +107,9 @@ export async function restoreShopBackup(file: File) {
   const staffErrors: string[] = []
 
   try {
+    // ⭐ Sirf chal rahi dukaan naam rokegi, Trash wali nahi
     const { data: existing } = await supabase.from('shops').select('shop_name')
-      .eq('owner_id', user.id)
+      .eq('owner_id', user.id).is('deleted_at', null)
     const taken = new Set((existing || []).map((x: any) => String(x.shop_name || '').trim().toLowerCase()))
 
     for (const s of backup.shops) {
