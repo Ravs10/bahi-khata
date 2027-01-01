@@ -21,6 +21,7 @@ export default function AllShops() {
   const [ownerName, setOwnerName] = useState('')
   const [ownerEmail, setOwnerEmail] = useState('')
   const [trashed, setTrashed] = useState<any[]>([])
+  const [ownerDelete, setOwnerDelete] = useState(false)
   const [menuId, setMenuId] = useState('')
   const [trashAsk, setTrashAsk] = useState<any>(null)
   const [busy, setBusy] = useState('')
@@ -53,6 +54,8 @@ export default function AllShops() {
     setShops(s || []); setProducts(p || []); setCustomers(c || []); setLedger(l || []); setExpenses(e || [])
     setPurchases(pur || []); setPayments(pay || []); setValuations(v || [])
     setTrashed(await getTrashedShops())
+    const { data: set1 } = await supabase.from('app_settings').select('owner_delete_forever').eq('id', 1).single()
+    setOwnerDelete(!!set1?.owner_delete_forever)
   }
   useEffect(() => { load() }, [])
 
@@ -165,7 +168,6 @@ export default function AllShops() {
     const msg = `👑 *${ownerDashboardTitle(ownerName, ownerEmail).toUpperCase()} - ${range.label}*\n----------------------\n${lines}\n----------------------\n*TOTAL*\nSale: ${rs(total.sales)} | Paise Aaye: ${rs(paiseAaye)} | Kharcha: ${rs(total.expense)} | Pending: ${rs(total.pending)} | Supplier Dena: ${rs(total.supplierDue)}${total.profit === null ? '' : ` | Profit: ${rs(total.profit)}`} | Cash In Hand: ${rs(total.cashInHand)}\nDukaan: ${shops.length} | Bills: ${total.bills}\n\nThank You 🙏`
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
   }
-  // ⭐ BADLA - Category bhi saath bhejo, placeholder usi se badlega
   async function goToShop(s: any) { setBusy('enter-' + s.id); await setCurrentShop(s.shop_name, s.id, s.shop_type || 'General Store') }
   async function doBackup(s: any) {
     setMenuId(''); setBusy('backup-' + s.id)
@@ -178,7 +180,7 @@ export default function AllShops() {
     try {
       if (withBackup) await downloadShopBackup(s.id)
       await trashShop(s.id); setTrashAsk(null); await load()
-      alert(`🗑️ ${s.shop_name} Trash me chali gayi${withBackup ? '\n💾 Backup file bhi utar gayi' : ''}\n\nNeeche Trash wale hisse se wapas la sakte ho.`)
+      alert(`🗑️ ${s.shop_name} Trash me chali gayi${withBackup ? '\n💾 Backup file bhi utar gayi' : ''}\n\nNeeche Trash wale hisse se wapas la sakte ho. 60 din baad hamesha ke liye delete ho jayegi.`)
     } catch (e: any) { alert('❌ Nahi hua: ' + e.message) }
     setBusy('')
   }
@@ -197,6 +199,15 @@ export default function AllShops() {
     catch (e: any) { alert('❌ Nahi hua: ' + e.message) }
     setBusy('')
   }
+  function dinBache(s: any) {
+    if (!s.deleted_at) return 60
+    const bache = Math.ceil((new Date(s.deleted_at).getTime() + 60 * 24 * 60 * 60 * 1000 - Date.now()) / (24 * 60 * 60 * 1000))
+    return Math.max(bache, 0)
+  }
+  function jaldiDelete(s: any) {
+    const msg = `Namaste! Meri dukaan "${s.shop_name}" Trash me hai. Use 60 din se pehle hamesha ke liye delete kar dijiye. Mera email: ${ownerEmail}`
+    window.open(`https://wa.me/918299746179?text=${encodeURIComponent(msg)}`, '_blank')
+  }
   async function doRestore(file: File) {
     setBusy('restore')
     try {
@@ -206,8 +217,7 @@ export default function AllShops() {
     catch (e: any) { alert('❌ Restore nahi hua: ' + e.message) }
     setBusy(''); if (fileRef.current) fileRef.current.value = ''
   }
-
-  if (checking) return (
+    if (checking) return (
     <div style={{ minHeight: '100vh', background: '#0f172a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>
       <div style={{ textAlign: 'center' }}><div style={{ fontSize: 44 }}>⏳</div><p>Check kar raha hu...</p></div>
     </div>
@@ -255,12 +265,12 @@ export default function AllShops() {
       'Har dukaan ke card par ⋮ dabao. Wahan ⬇️ Backup Lo hai. Poori dukaan ek file me utar jayegi: product, customer, bill, udhaar, kharcha, supplier, sab.',
       '🗑️ Trash Me Bhejo dabane par puchega backup lekar bheju ya bina. Backup wala dabao toh pehle file utregi, fir dukaan Trash me jayegi.',
       'Trash wali dukaan kahin nahi dikhti aur staff bhi nahi ghus sakta, par data andar pada rehta hai. Neeche Trash wale hisse se ↩️ Wapas Lao dabate hi jaise thi waisi aa jayegi.',
-      '☠️ Hamesha Ke Liye Delete sirf Trash ke andar se hota hai aur dukaan ka naam type karna padta hai. Ye dabane ke baad data wapas nahi aayega, isliye pehle backup le lo.',
+      '☠️ Trash me gayi dukaan 60 din baad hamesha ke liye delete ho jati hai, card par bache hue din likhe aate hai. Usse pehle delete karwana ho toh ☠️ Jaldi Delete Karwana Hai dabao, WhatsApp par humse baat ho jayegi. Kuch samay par ☠️ Hamesha Ke Liye Delete button bhi mil sakta hai, usme dukaan ka naam type karna padta hai. Delete ke baad data wapas nahi aayega, isliye backup pehle le lo.',
       'Upar ⬆️ Backup se Dukaan Wapas Lao dabakar file chuno, dukaan wapas khadi ho jayegi. Usi naam ki dukaan pehle se hai toh peeche (Restored) lag jayega.',
     ]],
   ]
   let guideNo = 0
-    return (
+  return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, paddingBottom: 96, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh' }}>
       <style>{`
         * { box-sizing:border-box; }
@@ -362,9 +372,8 @@ export default function AllShops() {
       </div>
       <p style={{ fontSize: 11.5, color: '#94a3b8', margin: '8px 2px 0', lineHeight: 1.6 }}>
         Upar ki kataar <b>{range.label}</b> ki hai. Neeche wale Pending, Supplier aur Stock kul haal hai, tareekh se nahi badalte.
-      </p>
-
-      {perShop.length > 0 && (
+      </p
+              {perShop.length > 0 && (
         <div className="anim anim-4">
           <h3 style={{ margin: '20px 0 0' }}>📈 Graph - Sab Dukaan</h3>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
@@ -485,22 +494,26 @@ export default function AllShops() {
           </div>
         </div>
       ))}
-      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>}
-
-      {trashed.length > 0 && (
+      {perShop.length === 0 && <p className="pop" style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🏪 Koi Dukaan nahi hai. My Shops se Dukaan banao, ya upar se backup restore karo.</p>
+              {trashed.length > 0 && (
         <div className="slide-up" style={{ marginTop: 24 }}>
           <h3 style={{ margin: '0 0 4px' }}>🗑️ Trash ({trashed.length})</h3>
-          <p style={{ margin: '0 0 10px', color: '#64748b', fontSize: 12.5 }}>Ye dukaan kahin nahi dikhti, staff bhi nahi ghus sakta. Data andar pada hai.</p>
+          <p style={{ margin: '0 0 10px', color: '#64748b', fontSize: 12.5 }}>Ye dukaan kahin nahi dikhti, staff bhi nahi ghus sakta. Data andar pada hai. 60 din baad hamesha ke liye delete ho jayegi.</p>
           {trashed.map((s: any) => (
             <div key={s.id} className="trash-card" style={{ background: 'linear-gradient(135deg,#fff,#fef2f2)', border: '1px dashed #fca5a5', padding: 14, borderRadius: 14, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div style={{ minWidth: 0 }}>
                 <b style={{ fontSize: 16, color: '#991b1b' }}>🗑️ {s.shop_name}</b><br />
                 <small style={{ color: '#64748b' }}>{s.shop_type} • {s.address || s.phone || ''}{s.deleted_at ? ` • Trash me gaya ${new Date(s.deleted_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}</small>
+                <br /><small style={{ color: dinBache(s) <= 7 ? '#dc2626' : '#92400e', fontWeight: 'bold' }}>⏳ {dinBache(s)} din baad hamesha ke liye delete ho jayegi</small>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button onClick={() => doBackup(s)} disabled={busy === 'backup-' + s.id} className="btn" style={{ background: '#f0fdf4', color: '#166534', padding: '10px 14px', borderRadius: 10, border: '1px solid #bbf7d0', fontWeight: 'bold' }}>{busy === 'backup-' + s.id ? '⏳' : '⬇️ Backup'}</button>
                 <button onClick={() => doUntrash(s)} disabled={busy === 'untrash-' + s.id} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{busy === 'untrash-' + s.id ? '⏳' : '↩️ Wapas Lao'}</button>
-                <button onClick={() => doDeleteForever(s)} disabled={busy === 'delete-' + s.id} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{busy === 'delete-' + s.id ? '⏳ Delete ho raha hai' : '☠️ Hamesha Ke Liye Delete'}</button>
+                {ownerDelete ? (
+                  <button onClick={() => doDeleteForever(s)} disabled={busy === 'delete-' + s.id} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>{busy === 'delete-' + s.id ? '⏳ Delete ho raha hai' : '☠️ Hamesha Ke Liye Delete'}</button>
+                ) : (
+                  <button onClick={() => jaldiDelete(s)} className="btn" style={{ background: '#fff', color: '#dc2626', padding: '10px 14px', borderRadius: 10, border: '1px solid #fca5a5', fontWeight: 'bold' }}>☠️ Jaldi Delete Karwana Hai</button>
+                )}
               </div>
             </div>
           ))}
@@ -543,7 +556,7 @@ export default function AllShops() {
             <div style={{ textAlign: 'center', fontSize: 46 }}><span className="floaty">🗑️</span></div>
             <h3 style={{ margin: '6px 0 4px', textAlign: 'center', fontSize: 19 }}>{trashAsk.shop_name} ko Trash me bheje?</h3>
             <p style={{ margin: '0 0 16px', textAlign: 'center', color: '#64748b', fontSize: 13, lineHeight: 1.65 }}>
-              Dukaan kahin nahi dikhegi aur staff bhi nahi ghus payega.<br />Data nahi udega, Trash se wapas la sakte ho.
+              Dukaan kahin nahi dikhegi aur staff bhi nahi ghus payega.<br />Data nahi udega, Trash se wapas la sakte ho.<br /><b>60 din baad hamesha ke liye delete ho jayegi.</b>
             </p>
             <button onClick={() => doTrash(true)} disabled={!!busy} className="btn" style={{ width: '100%', background: '#16a34a', color: '#fff', padding: 15, borderRadius: 13, border: 'none', fontWeight: 'bold', fontSize: 15, marginBottom: 8 }}>
               {busy ? <><span className="spin">⏳</span> Ho raha hai...</> : '⬇️ Backup Lekar Trash Karo'}
