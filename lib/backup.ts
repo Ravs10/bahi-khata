@@ -110,12 +110,23 @@ export async function restoreShopBackup(file: File) {
   const remap = (table: string, oldId: any) => (oldId ? (map[table]?.[oldId] || null) : null)
 
   try {
+    // ⭐ Naam ki jaanch khaali jagah aur bade chhote akshar hata ke karo
+    // Database bhi aise hi rokta hai, pehle code seedha naam mila raha tha
+    const { data: existing } = await supabase.from('shops').select('shop_name')
+      .eq('owner_id', user.id).is('deleted_at', null)
+    const taken = new Set((existing || []).map((x: any) => String(x.shop_name || '').trim().toLowerCase()))
+
     // 1. Dukaan banao - usi naam ki pehle se ho toh (Restored) lagao
     for (const s of backup.shops) {
-      let shopName = (s.shop_name || 'Restored Dukaan').trim()
-      const { data: same } = await supabase.from('shops').select('id')
-        .eq('owner_id', user.id).eq('shop_name', shopName).is('deleted_at', null)
-      if (same && same.length > 0) shopName = `${shopName} (Restored)`
+      const baseName = (s.shop_name || 'Restored Dukaan').trim()
+      let shopName = baseName
+      if (taken.has(shopName.toLowerCase())) shopName = `${baseName} (Restored)`
+      let n = 2
+      while (taken.has(shopName.toLowerCase())) {
+        shopName = `${baseName} (Restored ${n})`
+        n++
+      }
+      taken.add(shopName.toLowerCase())
 
       const { data: newShop, error } = await supabase.from('shops').insert({
         shop_name: shopName,
