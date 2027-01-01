@@ -1,13 +1,12 @@
 import { supabase } from './supabase'
 
 // 💾 BACKUP / RESTORE / TRASH
-// Purani super admin wali file (version 1) bhi restore hogi
-// Nayi file version 2 hai, usme supplier / purchase / day close bhi hai
-// Staff ke login backup me nahi aate, woh dobara jodne padenge
+// Staff sahit pura restore hoga, bas staff ka account maujood hona chahiye
 
 const SHOP_TABLES = [
   'products', 'customers', 'suppliers', 'sales', 'ledger',
   'expenses', 'purchases', 'supplier_payments', 'day_close', 'stock_valuations',
+  'shop_members',
 ]
 
 async function fetchAll(table: string, col: string, val: string) {
@@ -106,7 +105,6 @@ export async function restoreShopBackup(file: File) {
   const remap = (table: string, oldId: any) => (oldId ? (map[table]?.[oldId] || null) : null)
 
   try {
-    // ⭐ Trash wali dukaan ke naam bhi gino, database ka niyam unpar bhi lagta hai
     const { data: existing } = await supabase.from('shops').select('shop_name')
       .eq('owner_id', user.id)
     const taken = new Set((existing || []).map((x: any) => String(x.shop_name || '').trim().toLowerCase()))
@@ -184,6 +182,19 @@ export async function restoreShopBackup(file: File) {
         owner_id: user.id,
       }))
       await insertAll(table, rows)
+    }
+
+    // ⭐ Staff wapas jodo - account maujood hai toh jud jayega
+    // Ek staff atke toh baaki restore nahi rukega
+    for (const m of (backup.shop_members || []).filter(inBackup)) {
+      if (!m.user_id || m.user_id === user.id) continue
+      await supabase.from('shop_members').insert({
+        id: crypto.randomUUID(),
+        shop_id: shopMap[m.shop_id],
+        user_id: m.user_id,
+        role: m.role,
+        created_at: m.created_at,
+      })
     }
   } catch (e: any) {
     for (const id of createdShopIds) await deleteShopData(id).catch(() => {})
