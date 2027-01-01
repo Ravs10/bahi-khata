@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { checkPlan, startImpersonate } from '../../lib/shop'
 import { istDate } from '../../lib/ist'
+import { deleteShopForeverSuper } from '../../lib/backup'
 
 export default function SuperAdmin() {
   const [tab, setTab] = useState('dash')
