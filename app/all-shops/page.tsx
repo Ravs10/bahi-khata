@@ -372,7 +372,7 @@ export default function AllShops() {
       </div>
       <p style={{ fontSize: 11.5, color: '#94a3b8', margin: '8px 2px 0', lineHeight: 1.6 }}>
         Upar ki kataar <b>{range.label}</b> ki hai. Neeche wale Pending, Supplier aur Stock kul haal hai, tareekh se nahi badalte.
-      </p
+      </p>
               {perShop.length > 0 && (
         <div className="anim anim-4">
           <h3 style={{ margin: '20px 0 0' }}>📈 Graph - Sab Dukaan</h3>
