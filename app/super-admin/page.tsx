@@ -30,6 +30,7 @@ export default function SuperAdmin() {
   const [debugMsg, setDebugMsg] = useState('')
   const [globalMaint, setGlobalMaint] = useState(false)
   const [globalMaintMsg, setGlobalMaintMsg] = useState('Abhi Update chal raha hai - 10 Min baad aao')
+  const [ownerDelete, setOwnerDelete] = useState(false)
   const [controlOwner, setControlOwner] = useState<any>(null)
   const [waMsg, setWaMsg] = useState('Namaste! Bahi-Khata me Naya Feature aa gaya hai! App khol ke dekho 🙏')
   const [waTarget, setWaTarget] = useState('all')
@@ -109,6 +110,7 @@ export default function SuperAdmin() {
       const s = set1.data
       if (s) {
         setGlobalMaint(!!s.maintenance)
+        setOwnerDelete(!!s.owner_delete_forever)
         setGlobalMaintMsg(s.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao')
         setPaySet({ pay_upi: s.pay_upi || '', pay_name: s.pay_name || '', plan1_price: s.plan1_price ?? 999, plan1_days: s.plan1_days ?? 30, plan2_price: s.plan2_price ?? 2499, plan2_days: s.plan2_days ?? 90, plan3_price: s.plan3_price ?? 7999, plan3_days: s.plan3_days ?? 365 })
       }
@@ -344,6 +346,17 @@ export default function SuperAdmin() {
     setGlobalMaint(ns)
     await logAdmin(ns ? 'Global Maintenance ON' : 'Global Maintenance OFF', globalMaintMsg)
     alert(ns ? '🛠️ Sabki App BAND ho gayi!' : '✅ Sabki App CHALU ho gayi!'); load()
+  }
+  async function toggleOwnerDelete() {
+    const ns = !ownerDelete
+    if (!confirm(ns
+      ? '⚠️ Owner ko Hamesha Delete ka button de du?\n\nON karte hi har Owner apni Trash wali dukaan khud hamesha ke liye uda payega.'
+      : '🔒 Owner ka Hamesha Delete band kar du?\n\nFir delete sirf tumhare paas rahega, Owner ko WhatsApp wala button dikhega.')) return
+    const error = await saveSettings({ owner_delete_forever: ns })
+    if (error) return alert('Nahi hua: ' + error.message)
+    setOwnerDelete(ns)
+    await logAdmin(ns ? 'Owner Delete ON' : 'Owner Delete OFF', 'Hamesha delete wala switch')
+    alert(ns ? '☠️ Owner ko Delete ka button mil gaya' : '🔒 Owner ka Delete band, control tumhare paas')
   }
   async function saveGlobalMaintMsg() {
     const error = await saveSettings({ maintenance: globalMaint, maintenance_msg: globalMaintMsg })
@@ -1115,6 +1128,18 @@ export default function SuperAdmin() {
             </div>
           </div>
 
+          <div className="panel" style={{ marginTop: 12, border: ownerDelete ? '2px solid rgba(248,113,113,.7)' : '1px solid rgba(52,211,153,.5)' }}>
+            <h3>☠️ Owner Ka Hamesha Delete</h3>
+            <p style={{ fontSize: 13.5, margin: '0 0 12px', lineHeight: 1.7 }}>
+              {ownerDelete
+                ? 'Abhi ON hai. Har Owner apni Trash wali dukaan khud hamesha ke liye uda sakta hai.'
+                : 'Abhi OFF hai. Owner sirf Trash me bhej sakta hai aur wapas la sakta hai. Hamesha wala delete sirf tumhare paas hai, Owner ko WhatsApp wala button dikhega.'}
+            </p>
+            <button onClick={toggleOwnerDelete} className={`btn ${ownerDelete ? 'red' : 'green'}`} style={{ width: '100%', padding: 14, fontSize: 14.5 }}>
+              {ownerDelete ? '🔒 OFF Karo — Control Mere Paas Rakho' : '☠️ ON Karo — Owner Ko Delete Do'}
+            </button>
+          </div>
+
           <div className="panel" style={{ marginBottom: 12 }}>
             <h3>📲 Auto WhatsApp — Sabko Ek Saath</h3>
             <p style={{ fontSize: 13.5, margin: '0 0 10px' }}>Message likho, kisko bhejna hai chuno, button dabao. Har Owner ka WhatsApp khulega, Send dabana padega.</p>
@@ -1298,4 +1323,3 @@ export default function SuperAdmin() {
     </div>
   )
 }
-  
