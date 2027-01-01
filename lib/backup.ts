@@ -192,9 +192,26 @@ export async function restoreShopBackup(file: File) {
       await insertAll(table, rows)
     }
 
-    // ⭐ Staff wapas jodo - na jude toh wajah batao, chup mat raho
+    // ⭐ Staff wapas jodo
+    // Ek staff ek hi dukaan me reh sakta hai, isliye purani dukaan
+    // Trash me ho toh use utha kar nayi dukaan me le aao
     for (const m of (backup.shop_members || []).filter(inBackup)) {
       if (!m.user_id || m.user_id === user.id) continue
+
+      const { data: purana } = await supabase.from('shop_members')
+        .select('id, shop_id').eq('user_id', m.user_id).maybeSingle()
+
+      if (purana) {
+        const { data: puraniDukaan } = await supabase.from('shops')
+          .select('id, deleted_at, shop_name').eq('id', purana.shop_id).maybeSingle()
+
+        if (puraniDukaan && !puraniDukaan.deleted_at) {
+          staffErrors.push(`Staff abhi "${puraniDukaan.shop_name}" me hai, wahi chhod diya`)
+          continue
+        }
+        await supabase.from('shop_members').delete().eq('id', purana.id)
+      }
+
       const { error } = await supabase.from('shop_members').insert({
         id: crypto.randomUUID(),
         shop_id: shopMap[m.shop_id],
