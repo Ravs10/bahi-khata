@@ -45,8 +45,16 @@ export default function AppHeader() {
       setLoaded(true)
       try {
         if (my.role === 'super_admin' && !impersonating) {
-          const { count } = await supabase.from('payments').select('id', { count: 'exact', head: true }).eq('status', 'pending')
-          setPending(count || 0)
+          // 🔔 Payment pending + jaruri khabar, dono ki ginti
+          const seen = localStorage.getItem('bellSeen') || new Date().toISOString()
+          const [pay, khabar] = await Promise.all([
+            supabase.from('payments').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+            supabase.from('activity_logs').select('id', { count: 'exact', head: true })
+              .in('action', ['Dukaan Trash Me Bheji', 'Dukaan Trash Se Wapas Laayi', 'Dukaan Restore Ki', 'Dukaan Hamesha Ke Liye Delete', 'Backup Liya'])
+              .gt('created_at', seen)
+              .neq('user_id', my.userId),
+          ])
+          setPending((pay.count || 0) + (khabar.count || 0))
         } else if (r === 'owner') {
           const { count } = await supabase.from('approval_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')
           setPending(count || 0)
@@ -118,12 +126,11 @@ export default function AppHeader() {
     { href: '/shop-profit-graph', icon: '📈', label: 'Shop Profit Graph', show: role === 'owner' || (role === 'super_admin' && shopCount > 1) },
     { href: '/approvals', icon: '✅', label: `Approval${pending > 0 && role === 'owner' ? ` (${pending} Pending)` : ''}`, show: role === 'owner' || role === 'super_admin' },
     { href: '/pay', icon: '💳', label: 'Pay / Renew', show: role === 'owner' },
-    { href: '/super-admin', icon: '👑', label: `Super Admin${pending > 0 && role === 'super_admin' ? ` (${pending} Payment Pending)` : ''}`, show: role === 'super_admin' },
+    { href: '/super-admin', icon: '👑', label: `Super Admin${pending > 0 && role === 'super_admin' ? ` (${pending} Khabar)` : ''}`, show: role === 'super_admin' },
     { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' && !adminArea },
     { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' && !adminArea },
   ].filter(x => x.show)
-
-  return (
+    return (
     <>
       <style>{`
         @keyframes veloraFloat { 0%,100% {transform:translateY(0) rotate(0)} 50% {transform:translateY(-7px) rotate(-2deg)} }
@@ -225,8 +232,7 @@ export default function AppHeader() {
           </div>
         </div>
       )}
-
-      {devOpen && (
+            {devOpen && (
         <div onClick={() => setDevOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 990, background: 'linear-gradient(180deg,#0f172a 0%,#1c1917 55%,#431407 100%)', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
           <div onClick={e => e.stopPropagation()} className="dev-card dev-inner">
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
