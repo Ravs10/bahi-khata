@@ -16,6 +16,13 @@ export default function AppHeader() {
   const [ownerName, setOwnerName] = useState('')
   const [shopCount, setShopCount] = useState(0)
   const [loaded, setLoaded] = useState(false)
+  
+  const [bellTick, setBellTick] = useState(0)
+  useEffect(() => {
+    const suno = () => setBellTick(x => x + 1)
+    window.addEventListener('bellSeenBadla', suno)
+    return () => window.removeEventListener('bellSeenBadla', suno)
+  }, [])
 
   const hide = path === '/login' || path === '/signup'
   const onOwnerHome = path.startsWith('/all-shops')
@@ -62,7 +69,7 @@ export default function AppHeader() {
       } catch (e) { }
     }
     load()
-  }, [path, hide])
+  }, [path, hide, bellTick])
 
   if (hide) return null
 
@@ -130,7 +137,8 @@ export default function AppHeader() {
     { href: '/suppliers', icon: '🚚', label: 'Supplier / Purchase', show: role !== 'staff' && !adminArea },
     { href: '/kharcha', icon: '💸', label: 'Kharcha', show: role !== 'staff' && !adminArea },
   ].filter(x => x.show)
-    return (
+
+  return (
     <>
       <style>{`
         @keyframes veloraFloat { 0%,100% {transform:translateY(0) rotate(0)} 50% {transform:translateY(-7px) rotate(-2deg)} }
@@ -232,7 +240,8 @@ export default function AppHeader() {
           </div>
         </div>
       )}
-            {devOpen && (
+
+      {devOpen && (
         <div onClick={() => setDevOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 990, background: 'linear-gradient(180deg,#0f172a 0%,#1c1917 55%,#431407 100%)', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
           <div onClick={e => e.stopPropagation()} className="dev-card dev-inner">
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
