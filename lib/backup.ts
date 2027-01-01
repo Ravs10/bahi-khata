@@ -10,7 +10,6 @@ const SHOP_TABLES = [
   'expenses', 'purchases', 'supplier_payments', 'day_close', 'stock_valuations',
 ]
 
-// ⭐ Supabase ek baar me 1000 line deta hai, isliye tukdo me lao
 async function fetchAll(table: string, col: string, val: string) {
   const all: any[] = []
   let from = 0
@@ -46,7 +45,6 @@ async function insertAll(table: string, rows: any[]) {
   }
 }
 
-// ⬇️ EK DUKAAN KA BACKUP - purane dhang me, bas table zyada
 export async function downloadShopBackup(shopId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
@@ -72,7 +70,6 @@ export async function downloadShopBackup(shopId: string) {
 
   for (const t of SHOP_TABLES) backup[t] = await fetchAll(t, 'shop_id', shopId)
 
-  // sale_items me shop_id nahi hai, bill ke raaste lao
   const saleIds = backup.sales.map((s: any) => s.id)
   const items: any[] = []
   for (let i = 0; i < saleIds.length; i += 50) {
@@ -92,7 +89,6 @@ export async function downloadShopBackup(shopId: string) {
   return backup
 }
 
-// ⬆️ BACKUP SE DUKAAN WAPAS LAO - version 1 aur 2 dono chalenge
 export async function restoreShopBackup(file: File) {
   const text = await file.text()
   let backup: any
@@ -110,13 +106,11 @@ export async function restoreShopBackup(file: File) {
   const remap = (table: string, oldId: any) => (oldId ? (map[table]?.[oldId] || null) : null)
 
   try {
-    // ⭐ Naam ki jaanch khaali jagah aur bade chhote akshar hata ke karo
-    // Database bhi aise hi rokta hai, pehle code seedha naam mila raha tha
+    // ⭐ Trash wali dukaan ke naam bhi gino, database ka niyam unpar bhi lagta hai
     const { data: existing } = await supabase.from('shops').select('shop_name')
-      .eq('owner_id', user.id).is('deleted_at', null)
+      .eq('owner_id', user.id)
     const taken = new Set((existing || []).map((x: any) => String(x.shop_name || '').trim().toLowerCase()))
 
-    // 1. Dukaan banao - usi naam ki pehle se ho toh (Restored) lagao
     for (const s of backup.shops) {
       const baseName = (s.shop_name || 'Restored Dukaan').trim()
       let shopName = baseName
@@ -146,7 +140,6 @@ export async function restoreShopBackup(file: File) {
 
     const inBackup = (r: any) => !!shopMap[r.shop_id]
 
-    // 2. Woh table jinka naam dusre table me aata hai
     for (const table of ['products', 'customers', 'suppliers']) {
       map[table] = {}
       const rows = (backup[table] || []).filter(inBackup).map((r: any) => {
@@ -157,7 +150,6 @@ export async function restoreShopBackup(file: File) {
       await insertAll(table, rows)
     }
 
-    // 3. Bill aur unke item
     map.sales = {}
     const saleRows = (backup.sales || []).filter(inBackup).map((r: any) => {
       const id = crypto.randomUUID()
@@ -176,7 +168,6 @@ export async function restoreShopBackup(file: File) {
       .filter((r: any) => r.sale_id && r.product_id)
     await insertAll('sale_items', itemRows)
 
-    // 4. Baaki table - payments jaan bujh kar chhoda hai, woh plan ka paisa hai
     const rest: Record<string, (r: any) => any> = {
       ledger: r => ({ ...r, customer_id: remap('customers', r.customer_id), deleted_by: r.deleted_at ? user.id : null }),
       expenses: r => ({ ...r }),
@@ -195,7 +186,6 @@ export async function restoreShopBackup(file: File) {
       await insertAll(table, rows)
     }
   } catch (e: any) {
-    // Aadha kaam reh gaya toh nayi dukaan saaf kar do, ghotala na ho
     for (const id of createdShopIds) await deleteShopData(id).catch(() => {})
     throw new Error('Restore aadha reh gaya, dukaan saaf kar di. ' + e.message)
   }
@@ -203,7 +193,6 @@ export async function restoreShopBackup(file: File) {
   return createdShopIds
 }
 
-// 🗑️ TRASH ME BHEJO - data nahi udta, sirf chhup jata hai
 export async function trashShop(shopId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
@@ -213,7 +202,6 @@ export async function trashShop(shopId: string) {
   if (error) throw new Error(error.message)
 }
 
-// ↩️ TRASH SE WAPAS LAO
 export async function untrashShop(shopId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Pehle login karo')
@@ -223,7 +211,6 @@ export async function untrashShop(shopId: string) {
   if (error) throw new Error(error.message)
 }
 
-// 🗑️ TRASH WALI DUKAAN KI LIST
 export async function getTrashedShops() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return []
@@ -233,7 +220,6 @@ export async function getTrashedShops() {
   return data || []
 }
 
-// ☠️ HAMESHA KE LIYE DELETE - sirf Trash ke andar se chalega
 async function deleteShopData(shopId: string) {
   const sales = await fetchAll('sales', 'shop_id', shopId)
   const saleIds = sales.map((s: any) => s.id)
