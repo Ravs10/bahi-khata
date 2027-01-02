@@ -38,10 +38,7 @@ export default function Approvals() {
         .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       setMeriList(saari)
       setLoading(false)
-      await Promise.all([
-        supabase.from('approval_requests').update({ requester_seen: true }).eq('requested_by', user.id).neq('status', 'pending'),
-        supabase.from('staff_requests').update({ requester_seen: true }).eq('requested_by', user.id).neq('status', 'pending'),
-      ])
+      await supabase.rpc('mark_my_requests_seen')
       return
     }
     setMyRole('owner')
@@ -451,4 +448,3 @@ export default function Approvals() {
     </div>
   )
 }
-
