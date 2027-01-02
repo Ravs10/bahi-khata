@@ -551,6 +551,7 @@ export default function Home() {
     { href: '/cash-milan', show: features.profit, bg: '#0f172a', icon: '💵', label: 'Cash Milan' },
     // ⭐ BADLAV - Button sabko, naam role ke hisaab se
     { href: '/approvals', show: !isImp, bg: '#dc2626', icon: '✅', label: (myRole === 'owner' || myRole === 'super_admin') ? `Approval ${pendingApprovals > 0 ? `(${pendingApprovals})` : ''}` : `Meri Request ${meriRequest.length > 0 ? `(${meriRequest.length})` : ''}` },
+        { href: '/owner-control', show: !isImp && (myRole === 'owner' || myRole === 'super_admin'), bg: '#0f172a', icon: '👑', label: 'Control Panel' },
     { href: '/shop-setup', show: !isImp, bg: '#f59e0b', icon: '🏪', label: 'My Shops' },
     { href: '/all-shops', show: features.reports, bg: '#7c3aed', icon: '📊', label: 'All Shops Report' },
     { href: '/shop-profit-graph', show: features.profit, bg: '#ea580c', icon: '📈', label: 'Shop Profit Graph' },
