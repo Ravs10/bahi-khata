@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getEffectiveOwnerId, logKaam } from '../../lib/shop'
 import { shopTypeData } from '../../lib/shopType'
 
 export default function Customers() {
@@ -117,6 +117,7 @@ export default function Customers() {
       const ownerId = await getEffectiveOwnerId()
       const { error } = await supabase.from('customers').insert([{ name: name.trim(), phone: cleanPhone || null, shop_id: shopId, owner_id: ownerId }])
       if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai. Naya mat banao, purane wale ko chuno.' : error.message)
+      logKaam('👤 Grahak Joda', `${name.trim()}${cleanPhone ? ` - 📱 ${cleanPhone}` : ' - Number nahi'}`)
       setName(''); setPhone(''); load()
       alert('✅ Customer ban gaya')
     } finally { setSavingCustomer(false) }
@@ -133,6 +134,7 @@ export default function Customers() {
     try {
       const { error } = await supabase.from('customers').delete().eq('id', id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message.includes('foreign key') ? `🚫 ${cname} delete nahi hoga, uske naam par hisaab ya bill hai.` : error.message)
+      logKaam('🗑️ Grahak Hataya', cname)
       load()
       alert(`✅ ${cname} hat gaya`)
     } finally { setBusy(false) }
@@ -154,6 +156,8 @@ export default function Customers() {
     try {
       const { error } = await supabase.from('customers').update({ name: editName.trim(), phone: saafPhone(editPhone) || null }).eq('id', id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message.includes('customers_one_phone_per_shop') ? '⚠️ Ye number is dukaan ke kisi graahak ka pehle se hai.' : error.message)
+      const purana = customers.find((x: any) => x.id === id)
+      logKaam('✏️ Grahak Badla', `${purana?.name || ''} ${purana?.phone || ''} se ${editName.trim()} ${saafPhone(editPhone) || 'number nahi'}`)
       setEditingId(null); load()
     } finally { setBusy(false) }
   }
@@ -174,6 +178,9 @@ export default function Customers() {
         note: payType === 'jama' ? `Payment Received - ${c.name}` : `Credit Given - ${c.name}`
       }])
       if (error) return alert(error.message)
+      const pehleBaki = balance(c.id).baki
+      const abBaki = payType === 'jama' ? pehleBaki - Number(payAmount) : pehleBaki + Number(payAmount)
+      logKaam(payType === 'jama' ? '💵 Jama Aaya' : '📒 Udhaar Diya', `${c.name} - ₹${Number(payAmount).toLocaleString('en-IN')} - Baki ₹${pehleBaki.toLocaleString('en-IN')} se ₹${abBaki.toLocaleString('en-IN')}`)
       setShowPay(null); setPayAmount(''); load()
       alert(payType === 'jama' ? '✅ Payment Received!' : '🔴 Credit Added!')
     } finally { setBusy(false) }
