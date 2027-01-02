@@ -328,6 +328,7 @@ export async function approvalBhejo(shopId: string, actionType: string, actionDa
       action_data: { ...actionData, requested_email: user.email || '' }, status: 'pending',
     }])
     if (error) return { ok: false, msg: 'Request nahi gayi: ' + error.message }
+    logKaam('📩 Request Bheji', `${actionType} - ${actionData?.product_name || actionData?.name || ''}`)
     return { ok: true, msg: '📩 Request Owner ko bhej di!\n\nOwner approve karega tabhi ye kaam hoga. Tab tak sab waisa ka waisa rahega.' }
   } catch (e: any) {
     return { ok: false, msg: 'Request nahi gayi: ' + (e?.message || 'kuch gadbad hui') }
