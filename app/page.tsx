@@ -156,7 +156,7 @@ export default function Home() {
       setChecking(false)
             if (!sessionStorage.getItem('login_log')) {
         sessionStorage.setItem('login_log', '1')
-        logKaam('🔓 App Khola', `${my.role} - ${shopName}`)
+                logKaam('🔓 App Khola', `${my.role} - ${getCurrentShopName()}`)
       }
 
       const { data: myNotices } = await supabase.from('admin_notices').select('*').or(`owner_id.eq.${user.id},is_global.eq.true`).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
