@@ -333,3 +333,18 @@ export async function approvalBhejo(shopId: string, actionType: string, actionDa
     return { ok: false, msg: 'Request nahi gayi: ' + (e?.message || 'kuch gadbad hui') }
   }
 }
+
+// ⭐ NAYA - Kisne kya kiya, record rakho
+export async function logKaam(action: string, detail = '') {
+  try {
+    if (isImpersonating()) return
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    const shopId = getCurrentShopId()
+    if (!shopId) return
+    await supabase.from('activity_logs').insert([{
+      shop_id: shopId, user_id: user.id, user_email: user.email || '',
+      action, detail,
+    }])
+  } catch (e) { }
+}
