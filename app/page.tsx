@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate } from '../lib/shop'
 import { istDate, istMonth, aajIST, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
+import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate, logKaam } from '../lib/shop'
 
 export default function Home() {
   const [stats, setStats] = useState<any>({ products: 0, customers: 0, udhaar: 0, jama: 0, cashSales: 0, upiSales: 0, creditSales: 0, oldCollection: 0, pending: 0, pendingCount: 0, todaySales: 0, todayCash: 0, todayUpi: 0, monthProfit: 0, monthSales: 0, monthMargin: 0, stockSellValue: 0, stockBuyValue: 0, stockMunafa: 0, binaBuyPrice: 0, outCount: 0 })
