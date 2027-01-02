@@ -311,7 +311,7 @@ export default function Approvals() {
         ))}
       </div>
     )
-
+  } 
       return (
     <div style={{ maxWidth: 700, margin: '0 auto', padding: 16, fontFamily: 'system-ui', background: '#eef2f7', minHeight: '100vh', boxSizing: 'border-box' }}>
       <style>{`
@@ -451,4 +451,4 @@ export default function Approvals() {
     </div>
   )
 }
-} 
+
