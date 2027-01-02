@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId, logKaam } from '../../lib/shop'
 import { istMonth, istDate, aajIST, mahinaIST, tareekhSave, dikhaoTareekh } from '../../lib/ist'
 
 const CATEGORIES = [
@@ -28,8 +28,6 @@ const isDrawing = (c: string) => (c || '').toLowerCase().includes('drawing')
 const isPurchase = (c: string) => (c || '').toLowerCase().includes('purchase')
 const saafTitle = (t: string) => (t || '').replace(/\s*\[P:[^\]]*\]\s*$/, '').replace(/\s*\(UPI\)\s*$/i, '').trim()
 const supplierSeAayi = (t: string) => /\[P:[^\]]+\]/.test(t || '')
-// ⭐ NAYA - UPI se diya kharcha naam ke peeche (UPI) likha rehta hai,
-// taaki Cash Milan me galla kam na dikhe
 const upiSeDiya = (t: string) => /\(upi\)\s*$/i.test((t || '').trim()) || /\bupi\b/i.test(t || '')
 
 export default function Kharcha() {
@@ -104,6 +102,7 @@ export default function Kharcha() {
         created_at: tareekhSave(kharchaDate),
       }])
       if (error) return alert(error.message)
+      logKaam(isDrawing(category) ? '🏠 Ghar Ke Liye Nikala' : '🧾 Kharcha Joda', `${saafTitle(title.trim())} - ${category} - ₹${Number(amount).toLocaleString('en-IN')} - ${payMode === 'upi' ? 'UPI' : 'Cash'}${kharchaDate !== aajIST() ? ` - Tareekh ${kharchaDate}` : ''}`)
       setTitle(''); setAmount(''); setPayMode('cash'); setKharchaDate(aajIST()); setShowAdd(false)
       alert(isDrawing(category) ? '✅ Save ho gaya - Ye Profit me nahi katega' : `✅ Kharcha save ho gaya - Profit me kat jayega${payMode === 'upi' ? '\n📱 UPI se diya hai, galle me kam nahi dikhega' : ''}`)
       load()
@@ -121,6 +120,7 @@ export default function Kharcha() {
     try {
       const { error } = await supabase.from('expenses').delete().eq('id', e.id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      logKaam('🗑️ Kharcha Hataya', `${saafTitle(e.title)} - ${e.category} - ₹${Number(e.amount).toLocaleString('en-IN')} - ${dikhaoTareekh(e.created_at)}`)
       load()
     } finally { setBusy(false) }
   }
