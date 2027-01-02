@@ -69,7 +69,13 @@ export default function Home() {
     }
     ghantiJaacho()
     const t = setInterval(ghantiJaacho, 30000)
-    return () => clearInterval(t)
+    // ⭐ NAYA - Khabar turant, 30 second ka intezaar nahi
+    const channel = supabase.channel('ghanti-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'approval_requests' }, () => ghantiJaacho())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_requests' }, () => ghantiJaacho())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_transfers' }, () => ghantiJaacho())
+      .subscribe()
+    return () => { clearInterval(t); supabase.removeChannel(channel) }
   }, [])
     useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -161,6 +167,9 @@ export default function Home() {
         setChecking(false)
         return
       }
+
+      // ⭐ NAYA - Page pehle kholo, hisaab peeche banta rahega
+      setChecking(false)
 
       const { data: myNotices } = await supabase.from('admin_notices').select('*').or(`owner_id.eq.${user.id},is_global.eq.true`).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
       setNotices(myNotices || [])
