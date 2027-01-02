@@ -1,8 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId } from '../../lib/shop'
-import { logActivity } from '../../lib/activity'
+import { getCurrentShopId, getCurrentShopName, checkFeature, getEffectiveOwnerId, logKaam } from '../../lib/shop'
 import { aajIST, istMonth, tareekhSave, dikhaoTareekh } from '../../lib/ist'
 
 export default function Suppliers() {
@@ -78,7 +77,6 @@ export default function Suppliers() {
     const m = (n || '').match(/\[Stock:([^:]+):([\d.]+)\]/)
     return m ? { productId: m[1], qty: Number(m[2]) } : null
   }
-  // ⭐ NAYA - UPI se diya paisa note me nishan ke saath, galla kam na dikhe
   const upiSeDiya = (n: string) => /\[pay:upi\]/i.test(n || '') || /\(upi\)/i.test(n || '')
 
   function dabbaKholo(id: string) {
@@ -99,6 +97,7 @@ export default function Suppliers() {
       const ownerId = await getEffectiveOwnerId()
       const { error } = await supabase.from('suppliers').insert([{ shop_id: getCurrentShopId(), owner_id: ownerId, name: name.trim(), phone: phone.trim(), address: address.trim() }])
       if (error) return alert(error.message)
+      logKaam('🚚 Supplier Joda', `${name.trim()}${phone.trim() ? ` - 📱 ${phone.trim()}` : ''}${address.trim() ? ` - ${address.trim()}` : ''}`)
       setName(''); setPhone(''); setAddress(''); setShowAdd(false)
       alert('✅ Supplier ban gaya')
       load()
@@ -118,6 +117,7 @@ export default function Suppliers() {
     try {
       const { error } = await supabase.from('suppliers').delete().eq('id', s.id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      logKaam('🗑️ Supplier Hataya', s.name)
       load()
     } finally { setBusy(false) }
   }
@@ -178,7 +178,9 @@ export default function Suppliers() {
           : `\n📦 ${prod.name} stock ${abhiStock} → ${abhiStock + qty}${updateBuy ? `\n🏷️ Kharid daam ₹${puranaDaam} se ausat ₹${ausatDaam} ho gaya (naya maal ₹${ekKaDaam} ka pada)` : ''}`
       }
 
-      try { await logActivity('Maal Kharida', `${s.name} - ₹${amount}${noteText ? ` - ${noteText}` : ''}`) } catch (e) { }
+      const pehleDena = balanceOf(s.id).due
+      const abDena = pehleDena + Number(amount) - (Number(paidNow) || 0)
+      logKaam('📦 Maal Kharida', `${s.name}${billNo.trim() ? ` - Bill ${billNo.trim()}` : ''}${noteText ? ` - ${noteText}` : ''} - Keemat ₹${Number(amount).toLocaleString('en-IN')} - Diya ₹${(Number(paidNow) || 0).toLocaleString('en-IN')} ${paidMode === 'upi' ? 'UPI' : 'Cash'} - Dena ₹${pehleDena.toLocaleString('en-IN')} se ₹${abDena.toLocaleString('en-IN')}`)
       setBillNo(''); setNote(''); setAmount(''); setPaidNow(''); setPaidMode('cash')
       setPurProduct(''); setPurQty(''); setPurSearch(''); setPurDate(aajIST())
       alert(`✅ Purchase save ho gaya - Profit me bhi chala gaya${stockMsg}`)
@@ -201,7 +203,7 @@ export default function Suppliers() {
         amount: Number(payAmount), note: payMode === 'upi' ? 'Payment diya [Pay:UPI]' : 'Payment diya', created_at: tareekhSave(payDate),
       }])
       if (error) return alert(error.message)
-      try { await logActivity('Supplier Ko Paisa Diya', `${s.name} - ₹${payAmount}`) } catch (e) { }
+      logKaam('🏭 Supplier Ko Paisa Diya', `${s.name} - ₹${Number(payAmount).toLocaleString('en-IN')} ${payMode === 'upi' ? 'UPI' : 'Cash'} - Dena ₹${b.due.toLocaleString('en-IN')} se ₹${(b.due - Number(payAmount)).toLocaleString('en-IN')}`)
       setPayAmount(''); setPayMode('cash'); setPayDate(aajIST())
       alert(`✅ Payment save ho gaya - Dena ghat gaya, Profit par asar nahi padega${payMode === 'upi' ? '\n📱 UPI se diya hai, galla kam nahi dikhega' : ''}`)
       load()
@@ -215,6 +217,8 @@ export default function Suppliers() {
     try {
       const { error } = await supabase.from('supplier_payments').delete().eq('id', p.id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      const sup = suppliers.find((x: any) => x.id === p.supplier_id)
+      logKaam('🗑️ Supplier Payment Hataya', `${sup?.name || 'Supplier'} - ₹${Number(p.amount).toLocaleString('en-IN')} - ${dikhaoTareekh(p.created_at)}`)
       alert('✅ Payment delete ho gaya')
       load()
     } finally { setBusy(false) }
@@ -285,6 +289,8 @@ export default function Suppliers() {
       const { error } = await supabase.from('purchases').delete().eq('id', p.id).eq('shop_id', shopId)
       if (error) return alert(error.message)
 
+      const sup = suppliers.find((x: any) => x.id === p.supplier_id)
+      logKaam('🗑️ Purchase Hataya', `${sup?.name || 'Supplier'}${p.bill_no ? ` - Bill ${p.bill_no}` : ''} - ${saafNote(p.note) || 'Maal'} - ₹${Number(p.amount).toLocaleString('en-IN')}`)
       alert(`✅ Purchase delete ho gaya${hatayi > 0 ? '\n🧾 Profit se bhi hat gaya' : '\n⚠️ Profit wali line nahi mili, Kharcha page par dekh lena'}${prod ? `\n📦 ${prod.name} ka stock ghat gaya` : ''}`)
       load()
     } finally { setBusy(false) }
