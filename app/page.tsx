@@ -297,7 +297,7 @@ export default function Home() {
       })
       const lows = zindaSaaman.filter((p: any) => Number(p.stock) > 0 && Number(p.stock) <= 5)
       setLowCount(lows.length)
-      setLowNames(lows.map((p: any) => `${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} (${p.stock})`)
+            setLowNames(lows.map((p: any) => `${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} (${p.stock})`))
                         try {
         const d30 = new Date(aajIST() + 'T12:00:00+05:30')
         d30.setDate(d30.getDate() - 29)
