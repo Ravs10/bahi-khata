@@ -197,8 +197,10 @@ async function getMyRoleAsli(supabase: any) {
   if (myShopIds.length > 0) {
     return { role: 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: myShopIds, userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
-  const { data: members } = await supabase.from('shop_members').select('shop_id, role').eq('user_id', user.id)
-  if (members && members.length > 0) {
+  const { data: members } = await supabase.from('shop_members').select('shop_id, role, is_blocked').eq('user_id', user.id)
+  if (members && members.length > 0 && members[0].is_blocked) {
+    return { role: 'blocked', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id, savedShopId: '' }
+  } if (members && members.length > 0) {
     return { role: members[0].role || 'manager', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [members[0].shop_id], userId: user.id, savedShopId: profile?.current_shop_id || '' }
   }
   return { role: profile?.role || 'owner', email: profile?.email || user.email, name: profile?.full_name || user.email, shopIds: [], userId: user.id, savedShopId: profile?.current_shop_id || '' }
