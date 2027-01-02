@@ -134,23 +134,6 @@ export default function Home() {
       const profile = (planCheck as any).profile || null
       setPlanInfo(profile)
       const impNow = typeof window !== 'undefined' ? localStorage.getItem('impersonate_shop_id') : null
-      if (profile?.role !== 'super_admin' && !impNow) {
-        try {
-          const { data: set1 } = await supabase.from('app_settings').select('*').eq('id', 1).single()
-          if (set1?.maintenance) {
-            setMaintenance({ msg: set1.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' })
-            setMyEmail(user.email || '')
-            setChecking(false)
-            return
-          }
-        } catch (e) { }
-        if (profile?.maintenance) {
-          setMaintenance({ msg: profile.maintenance_msg || 'Abhi Update chal raha hai - 10 Min baad aao' })
-          setMyEmail(user.email || '')
-          setChecking(false)
-          return
-        }
-      }
       if (profile?.features) {
         setFeatures({ billing: true, reminder: true, profit: true, reports: true, download: true, ...profile.features })
       }
@@ -158,6 +141,7 @@ export default function Home() {
       await fixShopForCurrentUser(supabase)
       const my: any = await getMyRole(supabase)
       setMyRole(my.role); setMyEmail(my.email)
+      if (my.role === 'blocked') { setNoShop({ role: 'manager', email: my.email }); setChecking(false); return }
       setShopName(getCurrentShopName())
 
       if (!impNow && !getCurrentShopId()) {
