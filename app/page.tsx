@@ -1,7 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate } from '../lib/shop'
 import { istDate, istMonth, aajIST, mahinaIST, prevMonthOf, dikhaoTime } from '../lib/ist'
 import { getCurrentShopId, getCurrentShopName, fixShopForCurrentUser, getMyRole, checkPlan, stopImpersonate, logKaam } from '../lib/shop'
 
