@@ -95,7 +95,7 @@ export default function SuperAdmin() {
         supabase.from('admin_notices').select('*').order('created_at', { ascending: false }).limit(100),
         supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(500),
         supabase.from('app_settings').select('*').eq('id', 1).single(),
-        supabase.from('shops').select('id, owner_id, phone, shop_name, deleted_at').order('created_at', { ascending: true }).limit(2000),
+        supabase.from('shops').select('id, owner_id, phone, shop_name, shop_type, address, deleted_at').order('created_at', { ascending: true }).limit(2000),
         supabase.rpc('admin_top_shops', { p_limit: 10 }),
       ])
 
@@ -360,6 +360,35 @@ export default function SuperAdmin() {
     await logAdmin(ns ? 'Owner Delete ON' : 'Owner Delete OFF', 'Hamesha delete wala switch')
     alert(ns ? '☠️ Owner ko Delete ka button mil gaya' : '🔒 Owner ka Delete band, control tumhare paas')
   }
+
+  const trashShops = allShopsList.filter((s: any) => s.deleted_at)
+  function trashDinBache(s: any) {
+    const bache = Math.ceil((new Date(s.deleted_at).getTime() + 60 * 24 * 60 * 60 * 1000 - Date.now()) / (24 * 60 * 60 * 1000))
+    return Math.max(bache, 0)
+  }
+  async function trashWapasLao(s: any) {
+    const owner = users.find((x: any) => x.id === s.owner_id)
+    if (!confirm(`↩️ ${s.shop_name} (${owner?.email || ''}) ko Trash se wapas la du?`)) return
+    if (!lock()) return
+    const { error } = await supabase.from('shops').update({ deleted_at: null, deleted_by: null }).eq('id', s.id)
+    unlock()
+    if (error) return alert('Nahi hua: ' + error.message)
+    await logAdmin('Dukaan Trash Se Wapas Laayi', `Super Admin ne ${s.shop_name} (${owner?.email || ''}) wapas laayi`)
+    alert('↩️ Dukaan wapas aa gayi'); load()
+  }
+  async function trashDeleteForever(s: any) {
+    const owner = users.find((x: any) => x.id === s.owner_id)
+    const typed = prompt(`☠️ ${s.shop_name} (${owner?.email || ''}) hamesha ke liye delete ho jayegi.\nSaara data ud jayega, wapas nahi aayega.\n\nBackup le liya hai na? Pakka hai toh dukaan ka naam type karo:`)
+    if (typed === null) return
+    if (typed.trim().toLowerCase() !== String(s.shop_name).trim().toLowerCase()) return alert('❌ Naam nahi mila, delete nahi kiya')
+    if (!lock()) return
+    try {
+      await deleteShopForeverSuper(s.id)
+      alert(`☠️ ${s.shop_name} hamesha ke liye delete ho gayi`); load()
+    } catch (e: any) { alert('❌ Nahi hua: ' + e.message) }
+    unlock()
+  }
+
   async function saveGlobalMaintMsg() {
     const error = await saveSettings({ maintenance: globalMaint, maintenance_msg: globalMaintMsg })
     if (error) return alert(error.message)
@@ -666,6 +695,7 @@ export default function SuperAdmin() {
     { key: 'users', icon: '👥', label: 'Users', badge: users.length },
     { key: 'notice', icon: '📢', label: 'Notice', badge: 0 },
     { key: 'logs', icon: '📜', label: 'Log', badge: nayiKhabar },
+    { key: 'trash', icon: '🗑️', label: 'Trash', badge: trashShops.length },
     { key: 'control', icon: '🛠️', label: 'Control', badge: 0 },
   ]
   const kpis = [
@@ -1110,6 +1140,35 @@ export default function SuperAdmin() {
                     <span className="muted">{new Date(l.created_at).toLocaleString('en-IN')}</span>
                     <button onClick={() => deleteLog(l)} className="btn dark">🗑️</button>
                   </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'trash' && (
+        <div className="fade">
+          <div className="panel">
+            <h3>🗑️ Trash Wali Dukaanein ({trashShops.length})</h3>
+            <p style={{ fontSize: 13.5, margin: '0 0 12px', color: '#a8b6cf' }}>Ye dukaanein delete ki gayi hain. 60 din ke andar wapas la sakte ho, uske baad hamesha ke liye delete ho jayengi.</p>
+            {trashShops.length === 0 && <p style={{ fontSize: 13.5 }}>Abhi koi dukaan Trash me nahi hai.</p>}
+            {trashShops.map(s => {
+              const owner = users.find((x: any) => x.id === s.owner_id)
+              const dinBache = trashDinBache(s)
+              return (
+                <div key={s.id} className="list-card" style={{ border: '1px solid rgba(248,113,113,.4)' }}>
+                  <div className="row-between">
+                    <b style={{ fontSize: 15.5 }}>🏪 {s.shop_name}</b>
+                    <span className="pill red">{dinBache} Din Bache</span>
+                  </div>
+                  <p className="muted" style={{ margin: '6px 0' }}>
+                    Owner: {owner?.email || 'Unknown'} • Type: {s.shop_type || '-'} • Address: {s.address || '-'}
+                  </p>
+                  <div className="row-flex">
+                    <button onClick={() => trashWapasLao(s)} className="btn green">↩️ Wapas Lao</button>
+                    <button onClick={() => trashDeleteForever(s)} className="btn red">☠️ Hamesha Delete</button>
+                  </div>
                 </div>
               )
             })}
