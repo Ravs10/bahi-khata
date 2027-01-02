@@ -1026,7 +1026,7 @@ export default function SuperAdmin() {
         </div>
       )}
 
-            {tab === 'users' && (
+      {tab === 'users' && (
         <div className="fade">
           <div className="panel" style={{ marginBottom: 12 }}>
             <div className="row-flex">
@@ -1148,31 +1148,54 @@ export default function SuperAdmin() {
       )}
 
       {tab === 'trash' && (
-        <div className="fade">
-          <div className="panel">
-            <h3>🗑️ Trash Wali Dukaanein ({trashShops.length})</h3>
-            <p style={{ fontSize: 13.5, margin: '0 0 12px', color: '#a8b6cf' }}>Ye dukaanein delete ki gayi hain. 60 din ke andar wapas la sakte ho, uske baad hamesha ke liye delete ho jayengi.</p>
-            {trashShops.length === 0 && <p style={{ fontSize: 13.5 }}>Abhi koi dukaan Trash me nahi hai.</p>}
-            {trashShops.map(s => {
+        <div className="pop">
+          <h3 style={{ margin: '4px 0 4px' }}>🗑️ Trash ({trashShops.length})</h3>
+          <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: 12.5, lineHeight: 1.6 }}>
+            Sab owner ki Trash wali dukaan yahi hai. 60 din pure hote hi apne aap hamesha ke liye delete ho jayegi. Koi jaldi karwaye toh yahi se kar do.
+          </p>
+
+          {trashShops.length === 0 && (
+            <p style={{ textAlign: 'center', color: '#94a3b8', background: '#fff', padding: 24, borderRadius: 14 }}>🗑️ Trash khaali hai. Koi dukaan nahi padi.</p>
+          )}
+
+          {trashShops
+            .slice()
+            .sort((a: any, b: any) => new Date(a.deleted_at).getTime() - new Date(b.deleted_at).getTime())
+            .map((s: any) => {
               const owner = users.find((x: any) => x.id === s.owner_id)
-              const dinBache = trashDinBache(s)
+              const bache = trashDinBache(s)
               return (
-                <div key={s.id} className="list-card" style={{ border: '1px solid rgba(248,113,113,.4)' }}>
-                  <div className="row-between">
-                    <b style={{ fontSize: 15.5 }}>🏪 {s.shop_name}</b>
-                    <span className="pill red">{dinBache} Din Bache</span>
-                  </div>
-                  <p className="muted" style={{ margin: '6px 0' }}>
-                    Owner: {owner?.email || 'Unknown'} • Type: {s.shop_type || '-'} • Address: {s.address || '-'}
-                  </p>
-                  <div className="row-flex">
-                    <button onClick={() => trashWapasLao(s)} className="btn green">↩️ Wapas Lao</button>
-                    <button onClick={() => trashDeleteForever(s)} className="btn red">☠️ Hamesha Delete</button>
+                <div key={s.id} style={{ background: 'linear-gradient(135deg,#fff,#fef2f2)', border: '1px dashed #fca5a5', padding: 14, borderRadius: 14, marginBottom: 10 }}>
+                  <b style={{ fontSize: 16, color: '#991b1b' }}>🗑️ {s.shop_name}</b><br />
+                  <small style={{ color: '#64748b' }}>
+                    {s.shop_type || ''}{s.address ? ` • ${s.address}` : ''}{s.phone ? ` • ${s.phone}` : ''}
+                  </small><br />
+                  <small style={{ color: '#334155' }}>
+                    👤 {owner?.name || owner?.email || 'Owner nahi mila'}{owner?.name && owner?.email ? ` (${owner.email})` : ''}
+                  </small><br />
+                  <small style={{ color: '#64748b' }}>
+                    Trash me gaya {new Date(s.deleted_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                  </small><br />
+                  <small style={{ color: bache <= 7 ? '#dc2626' : '#92400e', fontWeight: 'bold' }}>
+                    ⏳ {bache} din baad hamesha ke liye delete ho jayegi
+                  </small>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                    {owner && (
+                      <button onClick={() => downloadBackup(owner)} disabled={busy} className="btn" style={{ background: '#f0fdf4', color: '#166534', padding: '10px 14px', borderRadius: 10, border: '1px solid #bbf7d0', fontWeight: 'bold' }}>
+                        ⬇️ Owner Backup
+                      </button>
+                    )}
+                    <button onClick={() => trashWapasLao(s)} disabled={busy} className="btn" style={{ background: '#16a34a', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
+                      ↩️ Wapas Lao
+                    </button>
+                    <button onClick={() => trashDeleteForever(s)} disabled={busy} className="btn" style={{ background: '#dc2626', color: '#fff', padding: '10px 14px', borderRadius: 10, border: 'none', fontWeight: 'bold' }}>
+                      ☠️ Hamesha Ke Liye Delete
+                    </button>
                   </div>
                 </div>
               )
             })}
-          </div>
         </div>
       )}
 
