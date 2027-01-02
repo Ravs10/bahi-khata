@@ -11,6 +11,7 @@ export default function OwnerControl() {
   const [busy, setBusy] = useState('')
   const [ownerName, setOwnerName] = useState('')
   const [ownerEmail, setOwnerEmail] = useState('')
+  const [logs, setLogs] = useState<any[]>([])
 
   async function load() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -39,6 +40,9 @@ export default function OwnerControl() {
         supabase.from('stock_transfers').select('id').eq('status', 'pending').in('from_shop_id', ids),
       ])
       setPending((a.data?.length || 0) + (b.data?.length || 0) + (c.data?.length || 0))
+      const { data: lg } = await supabase.from('activity_logs').select('*')
+        .in('shop_id', ids).order('created_at', { ascending: false }).limit(100)
+      setLogs(lg || [])
     }
     setLoading(false)
   }
@@ -136,6 +140,23 @@ export default function OwnerControl() {
           </div>
         )
       })}
+
+      <div className="anim card" style={{ background: '#fff', padding: 16, borderRadius: 16, marginTop: 14 }}>
+        <b style={{ fontSize: 17 }}>📜 Kisne Kya Kiya</b>
+        <span style={{ color: '#64748b', fontSize: 12 }}> • Aakhri {logs.length} kaam</span>
+        {logs.length === 0 && <p style={{ color: '#94a3b8', fontSize: 13, margin: '10px 0 0' }}>Abhi koi record nahi hai. Koi app kholega toh yaha dikhega.</p>}
+        {logs.map((l: any) => {
+          const shop = shops.find((s: any) => s.id === l.shop_id)
+          return (
+            <div key={l.id} style={{ borderBottom: '1px dashed #e2e8f0', padding: '10px 0', fontSize: 13.5, lineHeight: 1.65 }}>
+              <b>{l.action}</b>{l.detail ? ` - ${l.detail}` : ''}
+              <br /><small style={{ color: '#64748b' }}>
+                {l.user_email} • 🏪 {shop?.shop_name || ''} • {new Date(l.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              </small>
+            </div>
+          )
+        })}
+      </div>
 
       <div className="anim" style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 14, marginTop: 16, fontSize: 13, lineHeight: 1.75 }}>
         <b>⚠️ Block aur Hatane me farak</b><br />
