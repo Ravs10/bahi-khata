@@ -20,7 +20,6 @@ export default function Approvals() {
     if (!user) { window.location.href = '/login'; return }
     const { data: myShops } = await supabase.from('shops').select('*').eq('owner_id', user.id).is('deleted_at', null).order('created_at')
     if (!myShops || myShops.length === 0) {
-      // ⭐ NAYA - Manager Staff ko apni request ka haal
       const { data: member } = await supabase.from('shop_members').select('*').eq('user_id', user.id).single()
       if (!member) {
         alert('❌ Tum kisi dukaan se jude nahi ho')
@@ -62,6 +61,18 @@ export default function Approvals() {
   const shopName = (id: string) => shops.find((s: any) => s.id === id)?.shop_name || 'Dukaan'
   const who = (id: string) => people[id]?.full_name || people[id]?.email || 'Manager'
   const when = (d: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
+
+  // ⭐ NAYA - Faisle ka record usi dukaan me jayega jiski request thi
+  async function recordKar(shopId: string, action: string, detail: string) {
+    try {
+      if (localStorage.getItem('impersonate_shop_id')) return
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || !shopId) return
+      await supabase.from('activity_logs').insert([{
+        shop_id: shopId, user_id: user.id, user_email: user.email || '', action, detail,
+      }])
+    } catch (e) { }
+  }
 
   function ghateWali(a: any) {
     return a.action_type === 'sell_below_cost' || a.action_type === 'below_cost_sale'
@@ -133,19 +144,21 @@ export default function Approvals() {
       }
       const { error } = await supabase.from('approval_requests').update({ status: 'approved', requester_seen: false }).eq('id', req.id)
       if (error) return alert(error.message)
+      recordKar(req.shop_id, '✅ Request Approve', `${actionLabel(req)} - Bhejne wala: ${who(req.requested_by)}`)
       load()
     } catch (e: any) {
       alert('❌ Approve nahi hua: ' + e.message + '\nRequest pending hi rahegi, dobara try karo.')
     } finally { setBusy(false) }
   }
 
-  async function rejectAction(id: string) {
+  async function rejectAction(req: any) {
     if (busy) return
     if (!confirm('Ye request Reject kar du?\n\nManager ki ghanti me khabar chali jayegi ki mana kar diya.')) return
     setBusy(true)
     try {
-      const { error } = await supabase.from('approval_requests').update({ status: 'rejected', requester_seen: false }).eq('id', id)
+      const { error } = await supabase.from('approval_requests').update({ status: 'rejected', requester_seen: false }).eq('id', req.id)
       if (error) return alert(error.message)
+      recordKar(req.shop_id, '❌ Request Reject', `${actionLabel(req)} - Bhejne wala: ${who(req.requested_by)}`)
       alert('❌ Request Reject kar di')
       load()
     } finally { setBusy(false) }
@@ -185,18 +198,20 @@ export default function Approvals() {
         if (error) return alert(error.message.includes('duplicate') || error.message.includes('shop_members_one_user') ? '⚠️ Ye aadmi pehle se kisi dukaan me hai. Ek aadmi sirf ek dukaan ka ho sakta hai.' : error.message)
       }
       await supabase.from('staff_requests').update({ status: 'approved', requester_seen: false }).eq('id', req.id)
+      recordKar(req.shop_id, '✅ Naya Staff Approve', `${req.requested_email} - ${role === 'manager' ? 'Manager' : 'Staff'} - Bhejne wala: ${who(req.requested_by)}`)
       alert('✅ Staff Approve ho gaya!')
       load()
     } finally { setBusy(false) }
   }
 
-  async function rejectStaff(id: string) {
+  async function rejectStaff(req: any) {
     if (busy) return
     if (!confirm('Ye request Reject kar du?\n\nBhejne wale ki ghanti me khabar chali jayegi ki mana kar diya.')) return
     setBusy(true)
     try {
-      const { error } = await supabase.from('staff_requests').update({ status: 'rejected', requester_seen: false }).eq('id', id)
+      const { error } = await supabase.from('staff_requests').update({ status: 'rejected', requester_seen: false }).eq('id', req.id)
       if (error) return alert(error.message)
+      recordKar(req.shop_id, '❌ Naya Staff Reject', `${req.requested_email} - Bhejne wala: ${who(req.requested_by)}`)
       alert('❌ Request Reject kar di')
       load()
     } finally { setBusy(false) }
@@ -250,7 +265,6 @@ export default function Approvals() {
   ]
   let guideNo = 0
 
-  // ⭐ NAYA - Manager Staff ka page
   if (myRole === 'manager' || myRole === 'staff') {
     const pendingWali = meriList.filter((r: any) => r.status === 'pending').length
     return (
@@ -381,7 +395,7 @@ export default function Approvals() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button onClick={() => approveAction(a)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : ghateWali(a) ? '✅ Ijazat Do' : '✅ Approve Karo'}</button>
-            <button onClick={() => rejectAction(a.id)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#fee2e2', color: '#dc2626', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>❌ Reject Karo</button>
+            <button onClick={() => rejectAction(a)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#fee2e2', color: '#dc2626', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>❌ Reject Karo</button>
           </div>
         </div>
       ))}
@@ -399,7 +413,7 @@ export default function Approvals() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button onClick={() => approveStaff(r)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#16a34a', color: '#fff', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>{busy ? '⏳ Ruko...' : '✅ Approve Karo'}</button>
-            <button onClick={() => rejectStaff(r.id)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#fee2e2', color: '#dc2626', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>❌ Reject Karo</button>
+            <button onClick={() => rejectStaff(r)} disabled={busy} className="btn-hover" style={{ flex: 1, background: '#fee2e2', color: '#dc2626', padding: 13, borderRadius: 10, border: 'none', fontWeight: 'bold', opacity: busy ? 0.6 : 1 }}>❌ Reject Karo</button>
           </div>
         </div>
       ))}
