@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getCurrentShopId, getCurrentShopName, getMyRole, rokImpersonate, approvalBhejo } from '../../lib/shop'
+import { getCurrentShopId, getCurrentShopName, getMyRole, rokImpersonate, approvalBhejo, logKaam } from '../../lib/shop'
 import { shopTypeData } from '../../lib/shopType'
 
 const UNITS = ['pcs', 'packet', 'kg', 'gram', 'litre', 'ml', 'dozen', 'box', 'bottle', 'pouch', 'strip', 'pair', 'metre']
@@ -75,7 +75,6 @@ export default function Products() {
     loadTransferData(shopId)
   }
 
-  // ⭐ NAYA - Dashboard ki ghanti se aaye ho toh Transfer seedha khula milega
   useEffect(() => {
     load()
     try {
@@ -109,7 +108,6 @@ export default function Products() {
       setOwnerId(oid)
       setFromShopId(prev => prev || cur || curShop?.id || '')
       setToShopId(prev => prev || (shops.find((s: any) => s.id !== (cur || curShop?.id))?.id || ''))
-      // ⭐ BADLA - History dukaan se dhoondho, Owner se nahi. Maal gaya ho ya aaya ho, dono dikhega
       const dukaanIds = shops.map((s: any) => s.id).filter(Boolean)
       if (cur && !dukaanIds.includes(cur)) dukaanIds.push(cur)
       if (dukaanIds.length > 0) {
@@ -141,6 +139,19 @@ export default function Products() {
     const s = allShops.find((x: any) => x.id === id)
     return s?.shop_name || s?.name || 'Dukaan'
   }
+
+  // ⭐ NAYA - Transfer ka record dono dukaan me alag alag jayega
+  async function recordKar(shopId: string, action: string, detail: string) {
+    try {
+      if (localStorage.getItem('impersonate_shop_id')) return
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || !shopId) return
+      await supabase.from('activity_logs').insert([{
+        shop_id: shopId, user_id: user.id, user_email: user.email || '', action, detail,
+      }])
+    } catch (e) { }
+  }
+
   const cartItems = Object.keys(transferCart).map(id => ({ product: fromProducts.find((p: any) => p.id === id), qty: Number(transferCart[id]) })).filter(x => x.product && x.qty > 0)
   const pendingTransfers = transfers.filter((t: any) => t.status === 'pending')
 
@@ -156,7 +167,6 @@ export default function Products() {
       if (!src) return `"${it.product_name}" bhejne wali dukaan me mila hi nahi. Shayad hata diya gaya hai.`
       if (Number(src.stock) < qty) return `"${src.name}" ka stock kam hai. Bacha hai ${src.stock}, bhej rahe ho ${qty}. Quantity ghata ke approve karo.`
     }
-    // ⭐ NAYA - Beech me fail ho jaye toh jo hila tha wo wapas kar do
     const hoGaya: any[] = []
     async function wapasKaro() {
       for (const h of [...hoGaya].reverse()) {
@@ -176,7 +186,6 @@ export default function Products() {
       if (!dest) dest = code ? toArr.find((p: any) => String(p.barcode || '').trim() === code) : null
       if (!dest) dest = toArr.find((p: any) => String(p.name || '').trim().toLowerCase() === String(src.name || '').trim().toLowerCase())
       let nayaBana = false
-      // Pehle dusri dukaan me jodo, phir yaha se ghatao
       if (dest) {
         const { error: e2 } = await supabase.from('products').update({ stock: Number(dest.stock) + qty }).eq('id', dest.id)
         if (e2) { await wapasKaro(); return `"${src.name}" dusri dukaan me juda nahi: ${e2.message}\n\nGhabrao mat, jo stock ghata tha wo wapas kar diya hai.` }
@@ -229,8 +238,11 @@ export default function Products() {
         if (galti) { load(); return alert('⚠️ ' + galti) }
         for (const it of items) await supabase.from('stock_transfer_items').update({ qty_gaya: it.qty_gaya }).eq('id', it.id)
         await supabase.from('stock_transfers').update({ status: 'approved', decided_by: myEmail, decided_at: new Date().toISOString() }).eq('id', t.id)
+        recordKar(fromShopId, '🚚 Maal Bheja', `${shopNaam(fromShopId)} se ${shopNaam(toShopId)} - ${listText.replace(/\n/g, ', ')}`)
+        recordKar(toShopId, '📥 Maal Aaya', `${shopNaam(fromShopId)} se ${shopNaam(toShopId)} - ${listText.replace(/\n/g, ', ')}`)
         alert(`✅ Maal pahuch gaya!\n${shopNaam(fromShopId)} se ${shopNaam(toShopId)}\n\n${listText}`)
       } else {
+        recordKar(fromShopId, '📩 Transfer Request Bheji', `${shopNaam(fromShopId)} se ${shopNaam(toShopId)} - ${listText.replace(/\n/g, ', ')}`)
         alert(`📨 Request bhej di!\nOwner ko 🔔 bell me dikhega.\nApprove hone par hi maal hilega, abhi stock waisa ka waisa hai.`)
       }
       setTransferCart({})
@@ -255,6 +267,8 @@ export default function Products() {
       if (galti) { load(); return alert('⚠️ ' + galti) }
       for (const it of items) await supabase.from('stock_transfer_items').update({ qty_gaya: it.qty_gaya }).eq('id', it.id)
       await supabase.from('stock_transfers').update({ status: 'approved', decided_by: myEmail, decided_at: new Date().toISOString() }).eq('id', t.id)
+      recordKar(t.from_shop_id, '🚚 Transfer Approve - Maal Gaya', `${t.from_shop_name} se ${t.to_shop_name} - ${items.map((x: any) => `${x.product_name} x${x.qty_gaya}`).join(', ')} - Bhejne wala: ${t.requested_by}`)
+      recordKar(t.to_shop_id, '📥 Transfer Approve - Maal Aaya', `${t.from_shop_name} se ${t.to_shop_name} - ${items.map((x: any) => `${x.product_name} x${x.qty_gaya}`).join(', ')}`)
       alert('✅ Approve ho gaya, maal pahuch gaya!')
       load()
     } finally { setTransferBusy(false) }
@@ -268,6 +282,7 @@ export default function Products() {
     try {
       const { error } = await supabase.from('stock_transfers').update({ status: 'rejected', decided_by: myEmail, decided_at: new Date().toISOString() }).eq('id', t.id)
       if (error) return alert(error.message)
+      recordKar(t.from_shop_id, '❌ Transfer Reject', `${t.from_shop_name} se ${t.to_shop_name} - Bhejne wala: ${t.requested_by}`)
       alert('❌ Request reject ho gayi. Stock waisa ka waisa hai.')
       load()
     } finally { setTransferBusy(false) }
@@ -347,6 +362,7 @@ export default function Products() {
       const { data: { user } } = await supabase.auth.getUser()
       const { data: naya, error } = await supabase.from('products').insert([{ name: name.trim(), price: Number(price), buy_price: buyPrice ? Number(buyPrice) : null, unit, stock: Number(stock || 0), barcode: code || null, location: location.trim() || null, shop_id: shopId, owner_id: ownerId || user?.id }]).select().single()
       if (error) return alert(error.message)
+      logKaam('📦 Saaman Joda', `${name.trim()}${naya?.serial_no ? ` #${naya.serial_no}` : ''} - Bechna ₹${price}${buyPrice ? ` - Kharid ₹${buyPrice}` : ''} - Stock ${stock || 0} ${unit}`)
       setName(''); setPrice(''); setBuyPrice(''); setUnit(ex.unit); setStock(''); setBarcode(''); setLocation(''); load()
       if (naya?.serial_no) alert(`✅ Saaman jud gaya\n${naya.name} ka serial number hai #${naya.serial_no}\n\nAb search me #${naya.serial_no} likhne se yehi saaman aayega.`)
     } finally { setBusy(false) }
@@ -362,6 +378,7 @@ export default function Products() {
       const newStock = Math.max(0, abhi + delta)
       const { error } = await supabase.from('products').update({ stock: newStock }).eq('id', p.id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      if (newStock !== abhi) logKaam(delta > 0 ? '🔼 Stock Badhaya' : '🔽 Stock Ghataya', `${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} - ${abhi} se ${newStock} ${p.unit || 'pcs'}`)
       setList(prev => prev.map((x: any) => x.id === p.id ? { ...x, stock: newStock } : x))
     } finally { setStockBusy('') }
   }
@@ -373,13 +390,13 @@ export default function Products() {
     setList(prev => prev.map((x: any) => x.id === p.id ? { ...x, stock: v } : x))
     const { error } = await supabase.from('products').update({ stock: v }).eq('id', p.id).eq('shop_id', getCurrentShopId())
     if (error) { alert(error.message); load() }
+    else if (v !== Number(p.stock)) logKaam(v > Number(p.stock) ? '🔼 Stock Badhaya' : '🔽 Stock Ghataya', `${p.name}${p.serial_no ? ` #${p.serial_no}` : ''} - ${p.stock} se ${v} ${p.unit || 'pcs'} (seedha likha)`)
   }
 
   async function del(id: string, itemName: string) {
     if (rokImpersonate('Saaman hatana')) return
     if (busy) return
     const p = list.find((x: any) => x.id === id)
-    // ⭐ NAYA - Manager/Staff seedha delete nahi karega, Owner ko request jayegi
     if (myRole !== 'owner' && myRole !== 'super_admin') {
       if (!confirm(`📩 ${itemName} delete karne ke liye Owner ko request bheju?\n\nSaaman abhi hatega nahi. Owner approve karega tabhi hatega.`)) return
       const reason = prompt(`${itemName} delete karne ka Reason likho - Owner ko yehi dikhega:`)
@@ -402,6 +419,7 @@ export default function Products() {
     try {
       const { error } = await supabase.from('products').delete().eq('id', id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      logKaam('🗑️ Saaman Hataya', `${itemName} - Bacha stock ${p?.stock ?? '?'} - Daam ₹${p?.price ?? '?'}`)
       load()
     } finally { setBusy(false) }
   }
@@ -423,7 +441,6 @@ export default function Products() {
     const code = editBarcode.trim()
     const taken = barcodeTaken(code, id)
     if (taken) return alert(`⚠️ Ye barcode pehle se "${taken.name}" me laga hai. Ek barcode do saaman ko nahi mil sakta.`)
-    // ⭐ NAYA - Manager/Staff kharid daam seedha nahi badlega, request jayegi
     const purana = list.find((x: any) => x.id === id)
     const puranaBuy = purana?.buy_price ? Number(purana.buy_price) : null
     const nayaBuy = editBuyPrice ? Number(editBuyPrice) : null
@@ -440,6 +457,7 @@ export default function Products() {
     try {
       const { error } = await supabase.from('products').update({ name: editName.trim(), price: Number(editPrice), buy_price: ownerHai ? nayaBuy : puranaBuy, unit: editUnit, stock: Number(editStock), barcode: code || null, location: editLocation.trim() || null }).eq('id', id).eq('shop_id', getCurrentShopId())
       if (error) return alert(error.message)
+      logKaam('✏️ Saaman Badla', `${editName.trim()}${purana?.serial_no ? ` #${purana.serial_no}` : ''} - Daam ₹${purana?.price ?? '?'} se ₹${editPrice} - Stock ${purana?.stock ?? '?'} se ${editStock}`)
       if (buyBadla && !ownerHai) {
         const jawab: any = await approvalBhejo(getCurrentShopId(), 'change_buy_price', {
           product_id: id,
